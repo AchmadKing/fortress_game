@@ -553,7 +553,7 @@ func _test_h1_repair_page_shows_one_northern_defense_line_hp_bar() -> bool:
 	var rep_page: Node = v.get_page_container("PERBAIKAN_BENTENG")
 	var bars: Array = []
 	_collect_progress_bars(rep_page, bars)
-	var ok: bool = bars.size() == 1 and ("Northern Defense Line HP: 1000 / 1000" in v.get_repair_defense_line_text())
+	var ok: bool = bars.size() == 1 and ("Wall HP: 1000 / 1000" in v.get_repair_wall_text())
 	_cleanup(s)
 	return ok
 
@@ -625,7 +625,7 @@ func _test_i2_battle_page_renders_one_northern_defense_line_hp_bar() -> bool:
 	c.start_battle()
 	var bars: Array = []
 	_collect_progress_bars(v.get_page_container("BATTLE"), bars)
-	var ok: bool = bars.size() == 1 and ("NORTHERN DEFENSE LINE" in v.get_battle_defense_line_text()) and ("1000 / 1000" in v.get_battle_defense_line_text())
+	var ok: bool = bars.size() == 1 and ("WALL" in v.get_battle_wall_text()) and ("1000 / 1000" in v.get_battle_wall_text())
 	_cleanup(s)
 	return ok
 
@@ -640,16 +640,19 @@ func _test_i3_battle_page_renders_dummy_enemies_soldiers_and_heroes() -> bool:
 	ctrl.inspect_wave()
 	ctrl.start_battle()
 
-	var all_tags: Array[String] = []
+	# Enemies start in North Approach Area (outside Zones 1..6), while Soldiers & Heroes are inside Zones 1..6
+	var approach_joined: String = " | ".join(v.get_all_approach_units())
+	var zone_tags: Array[String] = []
 	for zi in range(1, 7):
 		for t in v.get_northern_zone_units(zi):
-			all_tags.append(str(t))
-	var joined: String = " | ".join(all_tags)
-	var has_enemy: bool = ("Goblin" in joined or "Orc" in joined or "Troll" in joined)
-	var has_soldier: bool = ("Swordsman" in joined)
-	var has_hero: bool = ("Knight" in joined and "Alder" in joined)
+			zone_tags.append(str(t))
+	var zones_joined: String = " | ".join(zone_tags)
+	var has_enemy_in_approach: bool = ("Goblin" in approach_joined or "Orc" in approach_joined or "Troll" in approach_joined)
+	var no_enemy_in_zones_at_spawn: bool = not ("Goblin" in zones_joined or "Orc" in zones_joined or "Troll" in zones_joined)
+	var has_soldier: bool = ("Swordsman" in zones_joined)
+	var has_hero: bool = ("Knight" in zones_joined and "Alder" in zones_joined)
 	_cleanup(s)
-	return has_enemy and has_soldier and has_hero
+	return has_enemy_in_approach and no_enemy_in_zones_at_spawn and has_soldier and has_hero
 
 
 func _test_i4_dummy_units_visibly_follow_authoritative_zone_movement() -> bool:

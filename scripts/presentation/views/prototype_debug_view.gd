@@ -130,8 +130,9 @@ var _lbl_benteng_next_wave: Label
 var _lbl_benteng_pop_soldier_hero: Label
 var _btn_benteng_primary_action: Button
 
-# Page 2: Rakyat Recruitment Buttons
+# Page 2: Rakyat Recruitment Buttons & One-Way Population Controls
 var _rakyat_recruit_buttons: Array[Button] = []
+var _btn_civ_to_worker: Button
 var _lbl_rakyat_mercenary_info: Label
 
 # Page 3: Pasukan Deployment Container
@@ -142,13 +143,17 @@ var _lbl_pasukan_role_summary: Label
 var _lbl_blacksmith_materials: Label
 var _lbl_blacksmith_recipes: Label
 
-# Page 7: Perbaikan Benteng (ONE Northern Defense Line) References
+# Page 7: Perbaikan Benteng (ONE Unified Wall HP) References
 var _bar_repair_defense_line: ProgressBar
 var _lbl_repair_defense_line: Label
 var _lbl_repair_requirements: Label
 var _btn_repair_defense_line: Button
 
-# Page 8: Battle — 6-Zone Northern Battlefield, Dummy Units & Battle Log Modal
+# Page 8: Battle — 3-Layer Layout (Enemy Approach Area + 6 Player Defensive Zones + Wall) & Pre-Battle Deployment
+var _prebattle_deployment_container: VBoxContainer
+var _enemy_approach_panel: PanelContainer
+var _enemy_approach_flows: Dictionary = {} # "LEFT"|"CENTER"|"RIGHT" -> HFlowContainer
+var _enemy_approach_tags: Dictionary = {} # "LEFT"|"CENTER"|"RIGHT" -> Array[String]
 var _northern_zone_panels: Dictionary = {} # 1..6 -> PanelContainer
 var _northern_zone_headers: Dictionary = {} # 1..6 -> Label
 var _northern_zone_unit_flows: Dictionary = {} # 1..6 -> HFlowContainer
@@ -389,19 +394,19 @@ func _build_page_benteng() -> void:
 	title.text = "🏰 BENTENG — RINGKASAN PERTAHANAN"
 	vbox.add_child(title)
 
-	# 1. Northern Defense Line Card (ONE Unified Gameplay HP Bar)
+	# 1. Wall Card (ONE Unified Gameplay Defense HP Bar)
 	var def_panel := PanelContainer.new()
-	def_panel.name = "BentengDefenseLinePanel"
+	def_panel.name = "BentengWallPanel"
 	var def_vbox := VBoxContainer.new()
 	def_panel.add_child(def_vbox)
 	vbox.add_child(def_panel)
 
 	var def_title := Label.new()
-	def_title.text = "NORTHERN DEFENSE LINE"
+	def_title.text = "WALL"
 	def_vbox.add_child(def_title)
 
 	_bar_benteng_defense_line = ProgressBar.new()
-	_bar_benteng_defense_line.name = "BarBentengDefenseLine"
+	_bar_benteng_defense_line.name = "BarBentengWall"
 	_bar_benteng_defense_line.min_value = 0
 	_bar_benteng_defense_line.max_value = 1000
 	_bar_benteng_defense_line.value = 1000
@@ -409,8 +414,8 @@ func _build_page_benteng() -> void:
 	def_vbox.add_child(_bar_benteng_defense_line)
 
 	_lbl_benteng_defense_line = Label.new()
-	_lbl_benteng_defense_line.name = "LblBentengDefenseLine"
-	_lbl_benteng_defense_line.text = "Defense Line HP: 1000 / 1000 [INTACT]"
+	_lbl_benteng_defense_line.name = "LblBentengWall"
+	_lbl_benteng_defense_line.text = "Wall HP: 1000 / 1000 [INTACT]"
 	def_vbox.add_child(_lbl_benteng_defense_line)
 
 	# 2. Next Wave Intelligence Card
@@ -550,22 +555,20 @@ func _build_page_rakyat() -> void:
 	_lbl_worker_morale_prod.text = "Moral Pekerja: 100/100 | Produktivitas: 100%"
 	wrk_vbox.add_child(_lbl_worker_morale_prod)
 
+	var pop_rule_lbl := Label.new()
+	pop_rule_lbl.name = "LblPopulationOneWayRule"
+	pop_rule_lbl.text = "Transisi Satu Arah: Sipil → Pekerja / Serdadu (Pekerja & Serdadu tidak dapat dikembalikan menjadi Sipil)"
+	wrk_vbox.add_child(pop_rule_lbl)
+
 	var pop_conv_hbox := HBoxContainer.new()
 	wrk_vbox.add_child(pop_conv_hbox)
 
-	var btn_civ_to_w := Button.new()
-	btn_civ_to_w.name = "BtnCivToWorker"
-	btn_civ_to_w.text = "+1 Pekerja (Sipil→Pekerja)"
-	btn_civ_to_w.custom_minimum_size = Vector2(180, 44)
-	btn_civ_to_w.pressed.connect(func(): _action_convert_civilian_to_worker(1))
-	pop_conv_hbox.add_child(btn_civ_to_w)
-
-	var btn_w_to_civ := Button.new()
-	btn_w_to_civ.name = "BtnWorkerToCiv"
-	btn_w_to_civ.text = "-1 Pekerja (Pekerja→Sipil)"
-	btn_w_to_civ.custom_minimum_size = Vector2(180, 44)
-	btn_w_to_civ.pressed.connect(func(): _action_convert_worker_to_civilian(1))
-	pop_conv_hbox.add_child(btn_w_to_civ)
+	_btn_civ_to_worker = Button.new()
+	_btn_civ_to_worker.name = "BtnCivToWorker"
+	_btn_civ_to_worker.text = "+1 Pekerja (Sipil → Pekerja)"
+	_btn_civ_to_worker.custom_minimum_size = Vector2(210, 44)
+	_btn_civ_to_worker.pressed.connect(func(): _action_convert_civilian_to_worker(1))
+	pop_conv_hbox.add_child(_btn_civ_to_worker)
 
 	var worker_grid := GridContainer.new()
 	worker_grid.columns = 3
@@ -809,21 +812,21 @@ func _build_page_perbaikan_benteng() -> void:
 	var vbox := _create_page_scroll_root(PAGE_PERBAIKAN_BENTENG)
 
 	var title := Label.new()
-	title.text = "🛡 PERBAIKAN BENTENG — NORTHERN DEFENSE LINE"
+	title.text = "🛡 PERBAIKAN BENTENG — WALL"
 	vbox.add_child(title)
 
 	var panel := PanelContainer.new()
-	panel.name = "DefenseLineRepairPanel"
+	panel.name = "WallRepairPanel"
 	var p_vbox := VBoxContainer.new()
 	panel.add_child(p_vbox)
 	vbox.add_child(panel)
 
 	var sub_hdr := Label.new()
-	sub_hdr.text = "NORTHERN DEFENSE LINE (ONE HP POOL)"
+	sub_hdr.text = "WALL (SATU HP PERTAHANAN)"
 	p_vbox.add_child(sub_hdr)
 
 	_bar_repair_defense_line = ProgressBar.new()
-	_bar_repair_defense_line.name = "BarRepairDefenseLine"
+	_bar_repair_defense_line.name = "BarRepairWall"
 	_bar_repair_defense_line.min_value = 0
 	_bar_repair_defense_line.max_value = 1000
 	_bar_repair_defense_line.value = 1000
@@ -831,8 +834,8 @@ func _build_page_perbaikan_benteng() -> void:
 	p_vbox.add_child(_bar_repair_defense_line)
 
 	_lbl_repair_defense_line = Label.new()
-	_lbl_repair_defense_line.name = "LblRepairDefenseLine"
-	_lbl_repair_defense_line.text = "Northern Defense Line HP: 1000 / 1000 [INTACT]"
+	_lbl_repair_defense_line.name = "LblRepairWall"
+	_lbl_repair_defense_line.text = "Wall HP: 1000 / 1000 [INTACT]"
 	p_vbox.add_child(_lbl_repair_defense_line)
 
 	_lbl_repair_requirements = Label.new()
@@ -842,7 +845,7 @@ func _build_page_perbaikan_benteng() -> void:
 
 	_btn_repair_defense_line = Button.new()
 	_btn_repair_defense_line.name = "BtnRepairDefenseLine"
-	_btn_repair_defense_line.text = "🛡 REPAIR NORTHERN DEFENSE LINE (+50 HP)"
+	_btn_repair_defense_line.text = "🛡 REPAIR WALL (+50 HP)"
 	_btn_repair_defense_line.custom_minimum_size = Vector2(260, 48)
 	_btn_repair_defense_line.pressed.connect(func(): _action_repair_defense_line(50))
 	p_vbox.add_child(_btn_repair_defense_line)
@@ -1169,11 +1172,11 @@ func _action_benteng_primary() -> void:
 func _action_repair_defense_line(hp_amount: int = 50) -> void:
 	if controller == null:
 		return
-	var ok: bool = controller.repair_defense_line(hp_amount)
+	var ok: bool = controller.repair_wall(hp_amount)
 	if ok:
-		_set_feedback("[REPARASI] Northern Defense Line berhasil diperbaiki (+%d HP)." % hp_amount)
+		_set_feedback("[REPARASI] Wall berhasil diperbaiki (+%d HP)." % hp_amount)
 	else:
-		_set_feedback("[DITOLAK] Gagal memperbaiki Northern Defense Line. Pastikan Repair Worker >= 1, Gold cukup, dan tidak dalam Battle/Game Over.")
+		_set_feedback("[DITOLAK] Gagal memperbaiki Wall. Pastikan Repair Worker >= 1, Gold cukup, dan tidak dalam Battle/Game Over.")
 
 
 # ==============================================================================
@@ -1329,6 +1332,10 @@ func _on_state_changed(snapshot: GameStateSnapshot) -> void:
 		if rb != null:
 			rb.disabled = not can_rec_soldier_phase
 
+	if _btn_civ_to_worker != null:
+		var can_civ_to_w: bool = (snapshot.game_phase != "BATTLE" and snapshot.game_phase != "GAME_OVER") and (int(p_data.get("civilians", 0)) >= 1) and (wrk_cur < wrk_cap)
+		_btn_civ_to_worker.disabled = not can_civ_to_w
+
 	_lbl_workers.text = "Workers:\n- Repair: %d\n- Blacksmith: %d\n- Construction: %d\n- Idle: %d" % [
 		int(e_data.get("repair_workers", 0)),
 		int(e_data.get("blacksmith_workers", 0)),
@@ -1401,7 +1408,7 @@ func _on_state_changed(snapshot: GameStateSnapshot) -> void:
 
 
 func _render_benteng_overview(snapshot: GameStateSnapshot) -> void:
-	var def_sum: Dictionary = controller.get_defense_line_summary() if controller != null else {}
+	var def_sum: Dictionary = controller.get_wall_summary() if controller != null else {}
 	var cur_hp: int = int(def_sum.get("current_hp", int(snapshot.fortress_data.get("current_hp", 1000))))
 	var max_hp: int = int(def_sum.get("max_hp", int(snapshot.fortress_data.get("max_hp", 1000))))
 	var status_str: String = str(def_sum.get("status", "DESTROYED" if cur_hp <= 0 else "INTACT"))
@@ -1410,7 +1417,7 @@ func _render_benteng_overview(snapshot: GameStateSnapshot) -> void:
 		_bar_benteng_defense_line.max_value = maxi(1, max_hp)
 		_bar_benteng_defense_line.value = clampi(cur_hp, 0, max_hp)
 	if _lbl_benteng_defense_line != null:
-		_lbl_benteng_defense_line.text = "Northern Defense Line HP: %d / %d [%s]" % [cur_hp, max_hp, status_str]
+		_lbl_benteng_defense_line.text = "Wall HP: %d / %d [%s]" % [cur_hp, max_hp, status_str]
 
 	if _lbl_benteng_next_wave != null:
 		var intel: Dictionary = controller.get_next_wave_intel() if controller != null else {}
@@ -1474,7 +1481,7 @@ func _render_benteng_overview(snapshot: GameStateSnapshot) -> void:
 
 
 func _render_perbaikan_benteng_page(snapshot: GameStateSnapshot) -> void:
-	var def_sum: Dictionary = controller.get_defense_line_summary() if controller != null else {}
+	var def_sum: Dictionary = controller.get_wall_summary() if controller != null else {}
 	var cur_hp: int = int(def_sum.get("current_hp", int(snapshot.fortress_data.get("current_hp", 1000))))
 	var max_hp: int = int(def_sum.get("max_hp", int(snapshot.fortress_data.get("max_hp", 1000))))
 	var status_str: String = str(def_sum.get("status", "DESTROYED" if cur_hp <= 0 else "INTACT"))
@@ -1489,7 +1496,7 @@ func _render_perbaikan_benteng_page(snapshot: GameStateSnapshot) -> void:
 		_bar_repair_defense_line.max_value = maxi(1, max_hp)
 		_bar_repair_defense_line.value = clampi(cur_hp, 0, max_hp)
 	if _lbl_repair_defense_line != null:
-		_lbl_repair_defense_line.text = "Northern Defense Line HP: %d / %d [%s]" % [cur_hp, max_hp, status_str]
+		_lbl_repair_defense_line.text = "Wall HP: %d / %d [%s]" % [cur_hp, max_hp, status_str]
 	if _lbl_repair_requirements != null:
 		var lock_note: String = ""
 		if phase == "GAME_OVER":
@@ -1499,7 +1506,7 @@ func _render_perbaikan_benteng_page(snapshot: GameStateSnapshot) -> void:
 		elif rep_workers <= 0:
 			lock_note = " | [Butuh >= 1 Repair Worker di halaman Rakyat]"
 		elif est_hp <= 0:
-			lock_note = " | [Defense Line sudah 100% utuh]"
+			lock_note = " | [Wall sudah 100% utuh]"
 		_lbl_repair_requirements.text = "Repair Workers: %d | Biaya Emas: %d Gold (0.15 G/HP) | Material: 0 | Estimasi Pemulihan: +%d HP%s" % [
 			rep_workers, est_gold, est_hp, lock_note
 		]
@@ -1510,9 +1517,9 @@ func _render_perbaikan_benteng_page(snapshot: GameStateSnapshot) -> void:
 		elif phase == "BATTLE":
 			_btn_repair_defense_line.text = "🛡 REPAIR TERKUNCI [BATTLE LOCK]"
 		elif est_hp <= 0:
-			_btn_repair_defense_line.text = "🛡 DEFENSE LINE UTUH (100%)"
+			_btn_repair_defense_line.text = "🛡 WALL UTUH (100%)"
 		else:
-			_btn_repair_defense_line.text = "🛡 REPAIR NORTHERN DEFENSE LINE (+%d HP | %d Gold)" % [est_hp, est_gold]
+			_btn_repair_defense_line.text = "🛡 REPAIR WALL (+%d HP | %d Gold)" % [est_hp, est_gold]
 
 
 func _get_phase_guidance_text(phase: String) -> String:
@@ -2689,6 +2696,10 @@ func _render_stage_actions(snapshot: GameStateSnapshot) -> void:
 		return
 
 	_battlefield_panel = null
+	_enemy_approach_panel = null
+	_enemy_approach_flows.clear()
+	_enemy_approach_tags.clear()
+	_prebattle_deployment_container = null
 	_zone_panels.clear()
 	_zone_labels.clear()
 	_zone_status_labels.clear()
@@ -2732,7 +2743,7 @@ func _render_stage_actions(snapshot: GameStateSnapshot) -> void:
 
 			var info := Label.new()
 			var dep_cnt: int = controller.get_total_deployed_soldiers() if controller != null else 0
-			info.text = "Belum ada pertempuran aktif. Atur pasukan di halaman ⚔ PASUKAN, lalu tinjau gelombang musuh dari utara sebelum bertempur.\nPasukan Ditempatkan: %d | Fase: PREPARATION" % dep_cnt
+			info.text = "Tempatkan Party & Regu Serdadu ke Zone 1–6 sebelum memulai pertempuran. Musuh datang dari utara (Approach Area) menuju Wall.\nPasukan Ditempatkan: %d | Fase: PREPARATION" % dep_cnt
 			stage_vbox.add_child(info)
 
 			var act_row := HBoxContainer.new()
@@ -2751,6 +2762,8 @@ func _render_stage_actions(snapshot: GameStateSnapshot) -> void:
 			btn_to_pasukan.pressed.connect(func(): navigate_to_page(PAGE_PASUKAN))
 			act_row.add_child(btn_to_pasukan)
 
+			_render_prebattle_deployment_panel(snapshot, _panel_stage_actions)
+
 		"WAVE_PREVIEW":
 			var prev_card := PanelContainer.new()
 			var prev_vbox := VBoxContainer.new()
@@ -2766,7 +2779,7 @@ func _render_stage_actions(snapshot: GameStateSnapshot) -> void:
 			var enemies: Dictionary = w_data.get("enemies", {})
 
 			var info_lbl := Label.new()
-			info_lbl.text = "Threat Budget: %d\nKomposisi Musuh: Goblin %d | Orc %d | Troll %d | Flying %d | Siege %d | Boss %d\nJalur Pendekatan: LEFT / CENTER / RIGHT menuju Northern Defense Line" % [
+			info_lbl.text = "Threat Budget: %d\nKomposisi Musuh: Goblin %d | Orc %d | Troll %d | Flying %d | Siege %d | Boss %d\nJalur Pendekatan: LEFT / CENTER / RIGHT (dari North Approach Area menuju Wall)" % [
 				threat,
 				int(enemies.get("MINION", 0)),
 				int(enemies.get("RAIDER", 0)),
@@ -2799,6 +2812,8 @@ func _render_stage_actions(snapshot: GameStateSnapshot) -> void:
 			btn_cancel.pressed.connect(func(): if controller: controller.cancel_wave_preview())
 			btn_hbox.add_child(btn_cancel)
 
+			_render_prebattle_deployment_panel(snapshot, _panel_stage_actions)
+
 		"BATTLE":
 			_render_tactical_battle_ui(snapshot)
 
@@ -2807,6 +2822,164 @@ func _render_stage_actions(snapshot: GameStateSnapshot) -> void:
 
 		"GAME_OVER":
 			_render_game_over_ui(snapshot)
+
+
+func _render_prebattle_deployment_panel(snapshot: GameStateSnapshot, parent_box: VBoxContainer) -> void:
+	var dep_panel := PanelContainer.new()
+	dep_panel.name = "PreBattleDeploymentPanel"
+	parent_box.add_child(dep_panel)
+
+	_prebattle_deployment_container = VBoxContainer.new()
+	_prebattle_deployment_container.name = "PreBattleDeploymentVBox"
+	dep_panel.add_child(_prebattle_deployment_container)
+
+	var hdr := Label.new()
+	hdr.text = "🛡 PARTY / FORCE DEPLOYMENT (6 PLAYER DEFENSIVE ZONES)"
+	_prebattle_deployment_container.add_child(hdr)
+
+	var sub := Label.new()
+	sub.text = "Pilih posisi awal Party 1 & Regu Serdadu di Zone 1–6 sebelum Start Battle (Zone 1–3: FRONT L/C/R | Zone 4–6: REAR L/C/R)."
+	_prebattle_deployment_container.add_child(sub)
+
+	var can_assign: bool = (snapshot.game_phase == "PREPARATION" or snapshot.game_phase == "WAVE_PREVIEW")
+
+	# 1. Party 1 Deployment Card
+	var p1_card := PanelContainer.new()
+	p1_card.name = "DeployCard_Party1"
+	var p1_vbox := VBoxContainer.new()
+	p1_card.add_child(p1_vbox)
+	_prebattle_deployment_container.add_child(p1_card)
+
+	var p1_data: Dictionary = snapshot.battle_party_data
+	var p1_tz: int = int(p1_data.get("tactical_zone", PartyModel.canonical_to_tactical_zone(str(p1_data.get("current_zone", "GATE")))))
+	var p1_members: Array = p1_data.get("member_hero_ids", [])
+	var p1_hero_lines: Array[String] = []
+	for hid in p1_members:
+		for hd in snapshot.heroes_data:
+			if str(hd.get("hero_id", "")) == str(hid):
+				p1_hero_lines.append("%s (%s)" % [str(hd.get("hero_name", hid)), str(hd.get("role", "HERO"))])
+				break
+	var p1_roster_str: String = ", ".join(p1_hero_lines) if not p1_hero_lines.is_empty() else "(Party 1 kosong — tugaskan hero di halaman 🦸 HERO)"
+
+	var lbl_p1 := Label.new()
+	lbl_p1.name = "LblDeployParty1"
+	lbl_p1.text = "Party 1 [Zone %d] — Heroes: %s" % [p1_tz, p1_roster_str]
+	p1_vbox.add_child(lbl_p1)
+
+	var p1_grid := GridContainer.new()
+	p1_grid.columns = 3
+	p1_vbox.add_child(p1_grid)
+	for zi in range(1, 7):
+		var btn_z := Button.new()
+		btn_z.name = "BtnDeployParty1_Z%d" % zi
+		btn_z.text = "[★ Zone %d]" % zi if p1_tz == zi else "Zone %d" % zi
+		btn_z.custom_minimum_size = Vector2(96, 44)
+		btn_z.disabled = not can_assign
+		btn_z.pressed.connect(func(target_zi=zi): _action_deploy_party_to_zone("party_1", target_zi))
+		p1_grid.add_child(btn_z)
+
+	# 2. Soldier Groups Deployment Cards
+	if snapshot.active_deployments_data.is_empty():
+		var no_sol := Label.new()
+		no_sol.name = "LblDeployNoSoldiers"
+		no_sol.text = "Soldier Groups: (Belum ada regu serdadu aktif — susun regu di halaman ⚔ PASUKAN)"
+		_prebattle_deployment_container.add_child(no_sol)
+	else:
+		var g_idx: int = 1
+		for dep in snapshot.active_deployments_data:
+			var comp_id: String = str(dep.get("composition_id", ""))
+			var cnt: int = int(dep.get("count", 0))
+			var role_s: String = str(dep.get("resolved_role", "SOLDIER"))
+			var prim_s: String = str(dep.get("primary_weapon", "SWORD"))
+			var sec_s: String = str(dep.get("secondary_weapon", "NONE"))
+			var arm_s: String = str(dep.get("armor", "NONE"))
+			var dep_tz: int = int(dep.get("tactical_zone", DeploymentComposition.canonical_to_tactical_zone(str(dep.get("current_zone", "GATE")))))
+
+			var g_card := PanelContainer.new()
+			g_card.name = "DeployCard_Group_%d" % g_idx
+			var g_vbox := VBoxContainer.new()
+			g_card.add_child(g_vbox)
+			_prebattle_deployment_container.add_child(g_card)
+
+			var g_lbl := Label.new()
+			g_lbl.name = "LblDeployGroup_%d" % g_idx
+			g_lbl.text = "Soldier Group %d [Zone %d] — %d %s (%s / %s / %s)" % [
+				g_idx, dep_tz, cnt, role_s, prim_s, sec_s, arm_s
+			]
+			g_vbox.add_child(g_lbl)
+
+			var g_grid := GridContainer.new()
+			g_grid.columns = 3
+			g_vbox.add_child(g_grid)
+			for zi in range(1, 7):
+				var btn_gz := Button.new()
+				btn_gz.name = "BtnDeployGroup_%d_Z%d" % [g_idx, zi]
+				btn_gz.text = "[★ Zone %d]" % zi if dep_tz == zi else "Zone %d" % zi
+				btn_gz.custom_minimum_size = Vector2(96, 44)
+				btn_gz.disabled = not can_assign
+				btn_gz.pressed.connect(func(cid=comp_id, target_zi=zi): _action_deploy_group_to_zone(cid, target_zi))
+				g_grid.add_child(btn_gz)
+			g_idx += 1
+
+	# 3. Compact 6-Zone Preview + Wall Bar (shows player forces before battle)
+	var prev_hdr := Label.new()
+	prev_hdr.text = "▲ ENEMY APPROACH AREA (NORTH — Musuh spawn di luar Zone 1–6) ▼"
+	prev_hdr.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_prebattle_deployment_container.add_child(prev_hdr)
+
+	var prev_grid := GridContainer.new()
+	prev_grid.name = "PreBattleSixZonePreview"
+	prev_grid.columns = 3
+	prev_grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_prebattle_deployment_container.add_child(prev_grid)
+
+	var z_names := {
+		1: "ZONE 1 · FRONT-L", 2: "ZONE 2 · FRONT-C", 3: "ZONE 3 · FRONT-R",
+		4: "ZONE 4 · REAR-L", 5: "ZONE 5 · REAR-C", 6: "ZONE 6 · REAR-R"
+	}
+	for zi in range(1, 7):
+		var zc := PanelContainer.new()
+		zc.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		var zv := VBoxContainer.new()
+		zc.add_child(zv)
+		var units_here: Array[String] = []
+		if p1_tz == zi and not p1_members.is_empty():
+			units_here.append("⭐ Party 1 (%d Hero)" % p1_members.size())
+		for dep in snapshot.active_deployments_data:
+			var dtz: int = int(dep.get("tactical_zone", DeploymentComposition.canonical_to_tactical_zone(str(dep.get("current_zone", "GATE")))))
+			if dtz == zi and int(dep.get("count", 0)) > 0:
+				units_here.append("⚔ %s x%d" % [str(dep.get("resolved_role", "SOLDIER")), int(dep.get("count", 0))])
+		var zl := Label.new()
+		zl.text = "%s\n%s" % [str(z_names[zi]), "\n".join(units_here) if not units_here.is_empty() else "(kosong)"]
+		zv.add_child(zl)
+		prev_grid.add_child(zc)
+
+	var cur_w_hp: int = int(snapshot.fortress_data.get("current_hp", snapshot.fortress_hp))
+	var max_w_hp: int = int(snapshot.fortress_data.get("max_hp", 1000))
+	var wall_prev := Label.new()
+	wall_prev.text = "════════ WALL · HP: %d / %d ════════" % [cur_w_hp, max_w_hp]
+	wall_prev.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_prebattle_deployment_container.add_child(wall_prev)
+
+
+func _action_deploy_party_to_zone(party_id: String, zone_index: int) -> void:
+	if controller == null:
+		return
+	var ok: bool = controller.set_party_tactical_zone(party_id, zone_index)
+	if ok:
+		_set_feedback("[DEPLOY] Party 1 ditempatkan di Zone %d." % zone_index)
+	else:
+		_set_feedback("[DITOLAK] Gagal menempatkan Party 1 di Zone %d." % zone_index)
+
+
+func _action_deploy_group_to_zone(composition_id: String, zone_index: int) -> void:
+	if controller == null:
+		return
+	var ok: bool = controller.set_deployment_tactical_zone(composition_id, zone_index)
+	if ok:
+		_set_feedback("[DEPLOY] Regu %s ditempatkan di Zone %d." % [composition_id, zone_index])
+	else:
+		_set_feedback("[DITOLAK] Gagal menempatkan regu %s di Zone %d." % [composition_id, zone_index])
 
 
 # ==============================================================================
@@ -3474,16 +3647,6 @@ func _action_convert_civilian_to_worker(count: int = 1) -> void:
 		_set_feedback("[DITOLAK] Gagal mengonversi sipil ke pekerja. Warga sipil tidak mencukupi atau sedang bertempur.")
 
 
-func _action_convert_worker_to_civilian(count: int = 1) -> void:
-	if controller == null:
-		return
-	var ok: bool = controller.convert_worker_to_civilian(count)
-	if ok:
-		_set_feedback("[POPULASI] Berhasil mengonversi %d pekerja kembali menjadi warga sipil." % count)
-	else:
-		_set_feedback("[DITOLAK] Gagal mengonversi pekerja ke sipil. Pekerja tidak mencukupi atau sedang bertempur.")
-
-
 func _action_upgrade_building(b_id: String) -> void:
 	if controller == null:
 		return
@@ -3643,13 +3806,51 @@ func _build_tactical_battle_ui() -> void:
 
 	main_vbox.add_child(HSeparator.new())
 
-	# --- 2. LOCKED 6-ZONE NORTHERN BATTLEFIELD (NORTH -> SOUTH, 3 LANES x 2 DEPTH ROWS) ---
+	# --- 2A. LAYER A: ENEMY APPROACH AREA (NORTH — OUTSIDE 6 PLAYER DEFENSIVE ZONES) ---
+	_enemy_approach_panel = PanelContainer.new()
+	_enemy_approach_panel.name = "EnemyApproachArea"
+	var app_vbox := VBoxContainer.new()
+	_enemy_approach_panel.add_child(app_vbox)
+	main_vbox.add_child(_enemy_approach_panel)
+
 	var north_banner := Label.new()
 	north_banner.name = "LblNorthernApproachBanner"
-	north_banner.text = "▲  NORTH — ENEMY ENTRY (LEFT / CENTER / RIGHT)  ▼"
+	north_banner.text = "▲  NORTH — ENEMY APPROACH AREA (DI LUAR 6 DEFENSIVE ZONES)  ▼"
 	north_banner.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	main_vbox.add_child(north_banner)
+	app_vbox.add_child(north_banner)
 
+	var app_grid := GridContainer.new()
+	app_grid.name = "EnemyApproachGrid"
+	app_grid.columns = 3
+	app_grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	app_vbox.add_child(app_grid)
+
+	_enemy_approach_flows.clear()
+	_enemy_approach_tags.clear()
+	for lane_id in ["LEFT", "CENTER", "RIGHT"]:
+		var lane_card := PanelContainer.new()
+		lane_card.name = "ApproachLanePanel_" + lane_id
+		lane_card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		lane_card.custom_minimum_size = Vector2(180, 62)
+
+		var l_vbox := VBoxContainer.new()
+		lane_card.add_child(l_vbox)
+
+		var l_hdr := Label.new()
+		l_hdr.name = "LblApproachLane_" + lane_id
+		l_hdr.text = "APPROACH %s ↓" % lane_id
+		l_vbox.add_child(l_hdr)
+
+		var l_flow := HFlowContainer.new()
+		l_flow.name = "FlowApproachLane_" + lane_id
+		l_flow.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		l_vbox.add_child(l_flow)
+
+		app_grid.add_child(lane_card)
+		_enemy_approach_flows[lane_id] = l_flow
+		_enemy_approach_tags[lane_id] = []
+
+	# --- 2B. LAYER B: SIX PLAYER DEFENSIVE ZONES (ZONE 1..6, 3 LANES x 2 DEPTH ROWS) ---
 	var north_grid := GridContainer.new()
 	north_grid.name = "NorthernBattlefieldGrid"
 	north_grid.columns = 3
@@ -3695,21 +3896,21 @@ func _build_tactical_battle_ui() -> void:
 		_northern_zone_unit_flows[zi] = z_flow
 		_northern_zone_unit_tags[zi] = []
 
-	# --- 3. ONE NORTHERN DEFENSE LINE HP BAR (WALL / GATE / FORTRESS UNIFIED PRESENTATION) ---
+	# --- 3. LAYER C: WALL (ONE UNIFIED HP BAR — NO SEPARATE GATE / FORTRESS / DEFENSE LINE BARS) ---
 	var def_line_panel := PanelContainer.new()
-	def_line_panel.name = "BattleNorthernDefenseLinePanel"
+	def_line_panel.name = "BattleWallPanel"
 	var def_line_vbox := VBoxContainer.new()
 	def_line_panel.add_child(def_line_vbox)
 	main_vbox.add_child(def_line_panel)
 
 	_lbl_battle_defense_line = Label.new()
-	_lbl_battle_defense_line.name = "LblBattleDefenseLine"
-	_lbl_battle_defense_line.text = "════════ NORTHERN DEFENSE LINE · HP 1000 / 1000 ════════"
+	_lbl_battle_defense_line.name = "LblBattleWall"
+	_lbl_battle_defense_line.text = "════════ WALL · HP: 1000 / 1000 ════════"
 	_lbl_battle_defense_line.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	def_line_vbox.add_child(_lbl_battle_defense_line)
 
 	_bar_battle_defense_line = ProgressBar.new()
-	_bar_battle_defense_line.name = "BarBattleDefenseLine"
+	_bar_battle_defense_line.name = "BarBattleWall"
 	_bar_battle_defense_line.min_value = 0
 	_bar_battle_defense_line.max_value = 1000
 	_bar_battle_defense_line.value = 1000
@@ -3802,6 +4003,11 @@ func _build_tactical_battle_ui() -> void:
 		var z: String = BattlefieldZone.CANONICAL_ZONES[i]
 		_opt_cmd_target_zone.add_item(z)
 		_opt_cmd_target_zone.set_item_metadata(i, z)
+	var base_tz_idx: int = BattlefieldZone.CANONICAL_ZONES.size()
+	for zi in range(1, 7):
+		var z_code: String = "ZONE_%d" % zi
+		_opt_cmd_target_zone.add_item("Zone %d" % zi)
+		_opt_cmd_target_zone.set_item_metadata(base_tz_idx + zi - 1, z_code)
 	for idx in range(_opt_cmd_target_zone.item_count):
 		if _opt_cmd_target_zone.get_item_text(idx) == "CENTER_APPROACH":
 			_opt_cmd_target_zone.selected = idx
@@ -3874,6 +4080,22 @@ func _build_tactical_battle_ui() -> void:
 	_btn_cmd_follow.pressed.connect(func(): _execute_selected_command("FOLLOW"))
 	btn_row.add_child(_btn_cmd_follow)
 
+	var quick_move_row := HBoxContainer.new()
+	quick_move_row.name = "QuickMoveZonesHBox"
+	cmd_vbox.add_child(quick_move_row)
+
+	var lbl_qm := Label.new()
+	lbl_qm.text = "MOVE Cepat:"
+	quick_move_row.add_child(lbl_qm)
+
+	for zi in range(1, 7):
+		var btn_qm := Button.new()
+		btn_qm.name = "BtnQuickMove_Z%d" % zi
+		btn_qm.text = "→ Z%d" % zi
+		btn_qm.custom_minimum_size = Vector2(62, 44)
+		btn_qm.pressed.connect(func(target_zi=zi): _execute_quick_move_zone(target_zi))
+		quick_move_row.add_child(btn_qm)
+
 	_lbl_cmd_feedback = Label.new()
 	_lbl_cmd_feedback.name = "LblCommandFeedback"
 	_lbl_cmd_feedback.text = "Siap menerima perintah komandan."
@@ -3936,7 +4158,8 @@ func _get_zone_status(zone_id: String, snapshot: GameStateSnapshot) -> String:
 		friendly_count += int(snapshot.battle_party_data.get("soldiers_count", 0)) + snapshot.battle_party_data.get("member_hero_ids", []).size()
 
 	for dep in snapshot.battle_deployments_data:
-		if str(dep.get("zone", "")) == zone_id and int(dep.get("count", 0)) > 0:
+		var dep_z: String = str(dep.get("current_zone", dep.get("zone", "")))
+		if dep_z == zone_id and int(dep.get("count", 0)) > 0:
 			friendly_count += int(dep.get("count", 0))
 
 	if enemy_count > 0 and friendly_count > 0:
@@ -3995,7 +4218,8 @@ func _get_zone_details_string(zone_id: String, snapshot: GameStateSnapshot) -> S
 			friendly_strs.append("Party 1 (%s | %d prajurit [%s])" % [h_label, s_cnt, form])
 
 	for dep in snapshot.battle_deployments_data:
-		if str(dep.get("zone", "")) == zone_id and int(dep.get("count", 0)) > 0:
+		var dep_z: String = str(dep.get("current_zone", dep.get("zone", "")))
+		if dep_z == zone_id and int(dep.get("count", 0)) > 0:
 			var r_name: String = str(dep.get("resolved_role", dep.get("role", "SOLDIER")))
 			var c_cnt: int = int(dep.get("count", 0))
 			var f_name: String = str(dep.get("formation", "NONE"))
@@ -4130,7 +4354,7 @@ func _update_tactical_battle_ui(snapshot: GameStateSnapshot) -> void:
 			for dep in snapshot.battle_deployments_data:
 				var r: String = str(dep.get("resolved_role", dep.get("role", "SOLDIER")))
 				var cnt: int = int(dep.get("count", 0))
-				var z: String = str(dep.get("zone", "GATE"))
+				var z: String = str(dep.get("current_zone", dep.get("zone", "GATE")))
 				var f: String = str(dep.get("formation", "NONE"))
 				p1_lines.append("  - %d %s di %s [%s]" % [cnt, r, z, f])
 
@@ -4213,6 +4437,28 @@ func _execute_selected_command(cmd_type: String) -> void:
 		_set_feedback(rej)
 
 
+func _execute_quick_move_zone(zone_index: int) -> void:
+	if controller == null:
+		return
+	var source_id: String = "party_1"
+	if _opt_cmd_source != null and _opt_cmd_source.selected >= 0:
+		var meta = _opt_cmd_source.get_item_metadata(_opt_cmd_source.selected)
+		if meta != null and not str(meta).is_empty():
+			source_id = str(meta)
+	var target_z: String = "ZONE_%d" % zone_index
+	var ok: bool = controller.command_move(source_id, target_z)
+	if ok:
+		var msg: String = "[COMMAND] Unit %s berpindah (MOVE) ke Zone %d." % [source_id, zone_index]
+		if _lbl_cmd_feedback != null:
+			_lbl_cmd_feedback.text = msg
+		_set_feedback(msg)
+	else:
+		var rej: String = "[DITOLAK] Perintah MOVE unit %s ke Zone %d ditolak (sudah berada di Zone %d atau tidak valid)." % [source_id, zone_index, zone_index]
+		if _lbl_cmd_feedback != null:
+			_lbl_cmd_feedback.text = rej
+		_set_feedback(rej)
+
+
 func _render_battle_result_ui(snapshot: GameStateSnapshot) -> void:
 	for child in _panel_stage_actions.get_children():
 		_panel_stage_actions.remove_child(child)
@@ -4247,7 +4493,7 @@ func _render_battle_result_ui(snapshot: GameStateSnapshot) -> void:
 
 	_lbl_result_body = Label.new()
 	_lbl_result_body.name = "LblResultBody"
-	_lbl_result_body.text = "• Kerusakan Benteng: %d (Sisa HP: %d / %d)\n• Korban Serdadu: %d prajurit gugur permanen\n• Perlengkapan: %d hancur permanen | %d rusak berat (-40 dur)\n• Hadiah: +%d Gold | +%d Core | +%d Material | +%d EXP per Hero" % [
+	_lbl_result_body.text = "• Kerusakan Wall: %d (Sisa Wall HP: %d / %d)\n• Korban Serdadu: %d prajurit gugur permanen\n• Perlengkapan: %d hancur permanen | %d rusak berat (-40 dur)\n• Hadiah: +%d Gold | +%d Core | +%d Material | +%d EXP per Hero" % [
 		dmg_taken, cur_hp, max_hp, dead_s, eq_lost, eq_dmg, loot_gold, loot_core, loot_mat, exp_val
 	]
 	vbox.add_child(_lbl_result_body)
@@ -4288,12 +4534,12 @@ func _render_game_over_ui(snapshot: GameStateSnapshot) -> void:
 
 	_lbl_game_over_headline = Label.new()
 	_lbl_game_over_headline.name = "LblGameOverHeadline"
-	_lbl_game_over_headline.text = "☠ GAME OVER — FORTRESS COLLAPSED ☠"
+	_lbl_game_over_headline.text = "☠ GAME OVER — WALL BREACHED / FORTRESS COLLAPSED ☠"
 	vbox.add_child(_lbl_game_over_headline)
 
 	_lbl_game_over_body = Label.new()
 	_lbl_game_over_body.name = "LblGameOverBody"
-	_lbl_game_over_body.text = "Benteng hancur total (HP 0). Pertahanan berakhir pada Wave %d." % snapshot.current_wave
+	_lbl_game_over_body.text = "Wall hancur total (HP 0). Pertahanan berakhir pada Wave %d." % snapshot.current_wave
 	vbox.add_child(_lbl_game_over_body)
 
 	_btn_game_over_restart = Button.new()
@@ -4422,28 +4668,31 @@ func is_game_over_overlay_visible() -> bool:
 # WIREFRAME 6-ZONE NORTHERN BATTLEFIELD & DUMMY UNIT VISUALIZATION
 # ==============================================================================
 
-func _map_domain_zone_to_northern_zone(domain_zone: String, lane_hint: int = 1) -> int:
+func _map_domain_zone_to_northern_zone(domain_zone: String, lane_hint: String = "CENTER") -> int:
 	var z: String = domain_zone.strip_edges().to_upper()
+	var l: String = lane_hint.strip_edges().to_upper()
 	match z:
-		"LEFT_FLANK":
-			return 1 # FRONT-L
-		"CENTER_APPROACH":
-			return 2 # FRONT-C
-		"RIGHT_FLANK":
-			return 3 # FRONT-R
 		"OUTER_FIELD":
-			# Enemy entry from NORTH distributed across FRONT-L (1), FRONT-C (2), FRONT-R (3)
-			var lane_idx: int = lane_hint % 3
-			return 1 + lane_idx
+			return 0 # North Enemy Approach Area (outside Zones 1..6)
+		"ZONE_1", "LEFT_FLANK":
+			return 1 # FRONT-L
+		"ZONE_2", "CENTER_APPROACH":
+			return 2 # FRONT-C
+		"ZONE_3", "RIGHT_FLANK":
+			return 3 # FRONT-R
+		"ZONE_4":
+			return 4 # REAR-L
+		"ZONE_5", "GATE", "FORTRESS":
+			return 5 # REAR-C
+		"ZONE_6":
+			return 6 # REAR-R
 		"WALL":
-			return 4 if (lane_hint % 2 == 0) else 6 # REAR-L / REAR-R
-		"GATE", "FORTRESS":
-			return 5 # REAR-C (directly in front of Northern Defense Line)
+			return 6 if l == "RIGHT" else 4
 		_:
-			return 2
+			return 5
 
 
-func _format_enemy_dummy_badge(archetype: String, qty: int, is_boss: bool, is_approaching: bool) -> String:
+func _format_enemy_dummy_badge(archetype: String, qty: int, is_boss: bool, lane: String, stage_tag: String) -> String:
 	var arch: String = archetype.strip_edges().to_upper()
 	var icon_name: String = ""
 	match arch:
@@ -4465,11 +4714,10 @@ func _format_enemy_dummy_badge(archetype: String, qty: int, is_boss: bool, is_ap
 			icon_name = "👹 " + arch.capitalize()
 	if is_boss and arch != "BOSS":
 		icon_name = "👑 " + icon_name
-	var suffix: String = " [N↓]" if is_approaching else ""
-	return "%s x%d%s" % [icon_name, qty, suffix]
+	return "%s x%d [%s·%s]" % [icon_name, qty, lane, stage_tag]
 
 
-func _format_soldier_dummy_badge(role_name: String, qty: int) -> String:
+func _format_soldier_dummy_badge(role_name: String, qty: int, primary_eq: String = "", zone_idx: int = 0) -> String:
 	var r: String = role_name.strip_edges().to_upper()
 	var icon_name: String = ""
 	match r:
@@ -4485,10 +4733,15 @@ func _format_soldier_dummy_badge(role_name: String, qty: int) -> String:
 			icon_name = "🪖 Heavy"
 		_:
 			icon_name = "⚔ " + r.capitalize()
-	return "%s x%d" % [icon_name, qty]
+	var meta: String = ""
+	if not primary_eq.is_empty() and zone_idx > 0:
+		meta = " [%s·Z%d]" % [primary_eq, zone_idx]
+	elif zone_idx > 0:
+		meta = " [Z%d]" % zone_idx
+	return "%s x%d%s" % [icon_name, qty, meta]
 
 
-func _format_hero_dummy_badge(hero_name: String, role_name: String, is_alive: bool) -> String:
+func _format_hero_dummy_badge(hero_name: String, role_name: String, is_alive: bool, zone_idx: int = 0) -> String:
 	var r: String = role_name.strip_edges().to_upper()
 	var icon_name: String = ""
 	match r:
@@ -4503,7 +4756,8 @@ func _format_hero_dummy_badge(hero_name: String, role_name: String, is_alive: bo
 		_:
 			icon_name = "⭐ " + r.capitalize()
 	var status_mark: String = "" if is_alive else " †"
-	return "%s (%s)%s" % [icon_name, hero_name, status_mark]
+	var z_mark: String = (" [P1·Z%d]" % zone_idx) if zone_idx > 0 else " [P1]"
+	return "%s (%s)%s%s" % [icon_name, hero_name, z_mark, status_mark]
 
 
 func _create_dummy_unit_chip(label_text: String, unit_category: String) -> PanelContainer:
@@ -4523,19 +4777,27 @@ func _create_dummy_unit_chip(label_text: String, unit_category: String) -> Panel
 
 
 func _update_northern_six_zone_battlefield(snapshot: GameStateSnapshot) -> void:
-	# 1. Update unified Northern Defense Line HP bar on Battle page
+	# 1. Layer C: Update unified Wall HP bar on Battle page
 	var max_hp: int = int(snapshot.fortress_data.get("max_hp", 1000))
 	var cur_hp: int = clampi(snapshot.fortress_hp, 0, maxi(1, max_hp))
 	if _bar_battle_defense_line != null:
 		_bar_battle_defense_line.max_value = maxi(1, max_hp)
 		_bar_battle_defense_line.value = cur_hp
 	if _lbl_battle_defense_line != null:
-		_lbl_battle_defense_line.text = "════════ NORTHERN DEFENSE LINE · HP %d / %d ════════" % [cur_hp, max_hp]
+		_lbl_battle_defense_line.text = "════════ WALL · HP: %d / %d ════════" % [cur_hp, max_hp]
 
 	if _northern_zone_unit_flows.is_empty():
 		return
 
-	# 2. Clear existing dummy chips in all 6 zones
+	# 2. Clear Layer A (Enemy Approach Area) & Layer B (6 Player Defensive Zones)
+	for lane_id in ["LEFT", "CENTER", "RIGHT"]:
+		var af: HFlowContainer = _enemy_approach_flows.get(lane_id, null)
+		if af != null:
+			for child in af.get_children():
+				af.remove_child(child)
+				child.queue_free()
+		_enemy_approach_tags[lane_id] = []
+
 	var zone_enemy_counts: Dictionary = {1: 0, 2: 0, 3: 0, 4: 0, 5: 0, 6: 0}
 	var zone_ally_counts: Dictionary = {1: 0, 2: 0, 3: 0, 4: 0, 5: 0, 6: 0}
 	for zi in range(1, 7):
@@ -4546,29 +4808,62 @@ func _update_northern_six_zone_battlefield(snapshot: GameStateSnapshot) -> void:
 				child.queue_free()
 		_northern_zone_unit_tags[zi] = []
 
-	# 3. Render Authoritative Enemy Groups as Dummy Units in Zones 1..6
-	var eg_idx: int = 0
+	# 3. Render Authoritative Enemy Groups:
+	#    - tactical_zone == 0 (OUTER_FIELD) -> Layer A (North Approach Area, OUTSIDE Zones 1..6)
+	#    - tactical_zone in 1..6 -> Layer B (corresponding Defensive Zone, strictly on enemy's lane)
 	for eg in snapshot.enemy_groups_data:
 		var q_eg: int = int(eg.get("quantity", eg.get("count", 0)))
 		var hp_eg: int = int(eg.get("current_hp_pool", 0))
 		if q_eg <= 0 or hp_eg <= 0:
-			eg_idx += 1
 			continue
 		var dom_z: String = str(eg.get("current_zone", "OUTER_FIELD"))
-		var zi: int = _map_domain_zone_to_northern_zone(dom_z, eg_idx)
+		var lane_s: String = str(eg.get("lane", "CENTER")).strip_edges().to_upper()
+		if not (lane_s in ["LEFT", "CENTER", "RIGHT"]):
+			lane_s = "CENTER"
+		var tz: int = _map_domain_zone_to_northern_zone(dom_z, lane_s)
+		if eg.has("tactical_zone") and dom_z != "OUTER_FIELD":
+			var raw_tz: int = int(eg.get("tactical_zone", tz))
+			if raw_tz >= 1 and raw_tz <= 6 and _map_domain_zone_to_northern_zone(dom_z, lane_s) == raw_tz:
+				tz = raw_tz
+			elif dom_z == "WALL" and raw_tz in [4, 6]:
+				tz = raw_tz
 		var arch: String = str(eg.get("enemy_type", eg.get("archetype", "MINION")))
 		var is_boss: bool = bool(eg.get("is_boss", false))
-		var badge: String = _format_enemy_dummy_badge(arch, q_eg, is_boss, dom_z == "OUTER_FIELD")
-		var flow: HFlowContainer = _northern_zone_unit_flows.get(zi, null)
-		if flow != null:
-			flow.add_child(_create_dummy_unit_chip(badge, "ENEMY"))
-		(_northern_zone_unit_tags[zi] as Array).append(badge)
-		zone_enemy_counts[zi] = int(zone_enemy_counts[zi]) + q_eg
-		eg_idx += 1
+		var stage_tag: String = str(eg.get("approach_stage", "APPROACH" if tz == 0 else ("AT_WALL" if bool(eg.get("at_wall", false)) else "Z%d" % tz)))
+		var badge: String = _format_enemy_dummy_badge(arch, q_eg, is_boss, lane_s, stage_tag)
 
-	# 4. Render Authoritative Party 1 Heroes as Dummy Units in their mapped Northern Zone
+		if tz == 0:
+			var app_flow: HFlowContainer = _enemy_approach_flows.get(lane_s, null)
+			if app_flow != null:
+				app_flow.add_child(_create_dummy_unit_chip(badge, "ENEMY"))
+			(_enemy_approach_tags[lane_s] as Array).append(badge)
+		else:
+			var flow: HFlowContainer = _northern_zone_unit_flows.get(tz, null)
+			if flow != null:
+				flow.add_child(_create_dummy_unit_chip(badge, "ENEMY"))
+			(_northern_zone_unit_tags[tz] as Array).append(badge)
+			zone_enemy_counts[tz] = int(zone_enemy_counts[tz]) + q_eg
+
+	# Empty placeholder for Approach Lanes
+	for lane_id in ["LEFT", "CENTER", "RIGHT"]:
+		var af: HFlowContainer = _enemy_approach_flows.get(lane_id, null)
+		if af != null and af.get_child_count() == 0:
+			var emp := Label.new()
+			emp.text = "(clear)"
+			af.add_child(emp)
+
+	# 4. Render Authoritative Party 1 Heroes as Dummy Units in their Defensive Zone (1..6)
 	var p1_dom_zone: String = str(snapshot.battle_party_data.get("current_zone", "GATE"))
-	var p1_zi: int = _map_domain_zone_to_northern_zone(p1_dom_zone, 0)
+	var p1_zi: int = _map_domain_zone_to_northern_zone(p1_dom_zone, "CENTER")
+	if snapshot.battle_party_data.has("tactical_zone"):
+		var raw_p1_tz: int = int(snapshot.battle_party_data.get("tactical_zone", p1_zi))
+		if raw_p1_tz >= 1 and raw_p1_tz <= 6:
+			if p1_dom_zone == "WALL" and raw_p1_tz in [4, 6]:
+				p1_zi = raw_p1_tz
+			elif _map_domain_zone_to_northern_zone(p1_dom_zone, "CENTER") == raw_p1_tz:
+				p1_zi = raw_p1_tz
+	if p1_zi < 1 or p1_zi > 6:
+		p1_zi = 5
 	var p1_members: Array = snapshot.battle_party_data.get("member_hero_ids", [])
 	for hid in p1_members:
 		for hd in snapshot.heroes_data:
@@ -4576,7 +4871,8 @@ func _update_northern_six_zone_battlefield(snapshot: GameStateSnapshot) -> void:
 				var h_badge: String = _format_hero_dummy_badge(
 					str(hd.get("hero_name", hid)),
 					str(hd.get("role", "KNIGHT")),
-					bool(hd.get("is_alive", true))
+					bool(hd.get("is_alive", true)),
+					p1_zi
 				)
 				var flow: HFlowContainer = _northern_zone_unit_flows.get(p1_zi, null)
 				if flow != null:
@@ -4585,23 +4881,30 @@ func _update_northern_six_zone_battlefield(snapshot: GameStateSnapshot) -> void:
 				zone_ally_counts[p1_zi] = int(zone_ally_counts[p1_zi]) + 1
 				break
 
-	# 5. Render Authoritative Soldier Deployments as Dummy Units in their mapped Northern Zones
-	var dep_idx: int = 0
+	# 5. Render Authoritative Soldier Deployments as Dummy Units in their Defensive Zones (1..6)
 	for dep in snapshot.battle_deployments_data:
 		var cnt: int = int(dep.get("count", 0))
 		if cnt <= 0:
-			dep_idx += 1
 			continue
 		var dep_dom_z: String = str(dep.get("current_zone", dep.get("zone", "GATE")))
-		var d_zi: int = _map_domain_zone_to_northern_zone(dep_dom_z, dep_idx)
+		var d_zi: int = _map_domain_zone_to_northern_zone(dep_dom_z, "LEFT")
+		if dep.has("tactical_zone"):
+			var raw_d_tz: int = int(dep.get("tactical_zone", d_zi))
+			if raw_d_tz >= 1 and raw_d_tz <= 6:
+				if dep_dom_z == "WALL" and raw_d_tz in [4, 6]:
+					d_zi = raw_d_tz
+				elif _map_domain_zone_to_northern_zone(dep_dom_z, "LEFT") == raw_d_tz:
+					d_zi = raw_d_tz
+		if d_zi < 1 or d_zi > 6:
+			d_zi = 5
 		var role_str: String = str(dep.get("resolved_role", dep.get("role", "SWORDSMAN")))
-		var s_badge: String = _format_soldier_dummy_badge(role_str, cnt)
+		var prim_eq: String = str(dep.get("primary_weapon", ""))
+		var s_badge: String = _format_soldier_dummy_badge(role_str, cnt, prim_eq, d_zi)
 		var flow: HFlowContainer = _northern_zone_unit_flows.get(d_zi, null)
 		if flow != null:
 			flow.add_child(_create_dummy_unit_chip(s_badge, "SOLDIER"))
 		(_northern_zone_unit_tags[d_zi] as Array).append(s_badge)
 		zone_ally_counts[d_zi] = int(zone_ally_counts[d_zi]) + cnt
-		dep_idx += 1
 
 	# 6. Update Zone Headers & Empty Placeholder
 	var zone_titles := {
@@ -4659,20 +4962,52 @@ func get_header_summary_text() -> String:
 	return "%s | %s | %s" % [r, p, s]
 
 
-func get_benteng_defense_line_text() -> String:
+func get_benteng_wall_text() -> String:
 	return _lbl_benteng_defense_line.text if _lbl_benteng_defense_line != null else ""
+
+
+func get_benteng_defense_line_text() -> String:
+	return get_benteng_wall_text()
 
 
 func get_benteng_next_wave_text() -> String:
 	return _lbl_benteng_next_wave.text if _lbl_benteng_next_wave != null else ""
 
 
-func get_repair_defense_line_text() -> String:
+func get_repair_wall_text() -> String:
 	return _lbl_repair_defense_line.text if _lbl_repair_defense_line != null else ""
 
 
-func get_battle_defense_line_text() -> String:
+func get_repair_defense_line_text() -> String:
+	return get_repair_wall_text()
+
+
+func get_battle_wall_text() -> String:
 	return _lbl_battle_defense_line.text if _lbl_battle_defense_line != null else ""
+
+
+func get_battle_defense_line_text() -> String:
+	return get_battle_wall_text()
+
+
+func get_enemy_approach_container() -> Control:
+	return _enemy_approach_panel
+
+
+func get_prebattle_deployment_container() -> Control:
+	return _prebattle_deployment_container
+
+
+func get_approach_lane_units(lane_id: String) -> Array:
+	var raw = _enemy_approach_tags.get(lane_id.strip_edges().to_upper(), [])
+	return (raw as Array).duplicate() if raw is Array else []
+
+
+func get_all_approach_units() -> Array:
+	var out: Array = []
+	for lane_id in ["LEFT", "CENTER", "RIGHT"]:
+		out.append_array(get_approach_lane_units(lane_id))
+	return out
 
 
 func get_northern_zone_count() -> int:

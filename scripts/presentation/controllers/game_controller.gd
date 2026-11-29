@@ -693,6 +693,12 @@ func set_deployment_zone(composition_id: String, zone: String) -> bool:
 	return coordinator.set_deployment_zone(composition_id, zone)
 
 
+func set_deployment_tactical_zone(composition_id: String, zone_index: int) -> bool:
+	if coordinator == null:
+		return false
+	return coordinator.set_deployment_tactical_zone(composition_id, zone_index)
+
+
 func set_deployment_formation(composition_id: String, formation: String) -> bool:
 	if coordinator == null:
 		return false
@@ -703,6 +709,12 @@ func set_party_zone(party_id: String, zone: String) -> bool:
 	if coordinator == null:
 		return false
 	return coordinator.set_party_zone(party_id, zone)
+
+
+func set_party_tactical_zone(party_id: String, zone_index: int) -> bool:
+	if coordinator == null:
+		return false
+	return coordinator.set_party_tactical_zone(party_id, zone_index)
 
 
 func set_party_formation(party_id: String, formation: String) -> bool:
@@ -1052,6 +1064,18 @@ func get_next_wave_intel() -> Dictionary:
 	if coordinator == null:
 		return {}
 	return coordinator.get_next_wave_intel()
+
+
+func get_wall_summary() -> Dictionary:
+	if coordinator == null:
+		return {}
+	return coordinator.get_wall_summary()
+
+
+func repair_wall(hp_amount: int = 50) -> bool:
+	if coordinator == null:
+		return false
+	return coordinator.repair_wall(hp_amount)
 
 
 func get_defense_line_summary() -> Dictionary:

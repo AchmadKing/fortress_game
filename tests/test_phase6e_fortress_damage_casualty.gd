@@ -959,10 +959,24 @@ func _test_v3_zero_hp_fortress_rejects_further_damage() -> bool:
 
 func _test_w1_1000_tick_tactical_battle_stress_simulation() -> bool:
 	var coord := _create_tactical_coord("p6e_stress", 54321)
-	for i in range(1, 1001):
-		var ok = coord.step_simulation()
+	var total_ticks: int = 0
+	var battles_completed: int = 0
+	for _i in range(1000):
+		if coord.get_current_state().game_phase != "BATTLE":
+			battles_completed += 1
+			if coord.get_current_state().game_phase == "RESULT":
+				coord.proceed_from_result()
+			if coord.get_current_state().game_phase == "GAME_OVER":
+				coord.start_new_session("p6e_stress_cont_%d" % battles_completed, 54321 + battles_completed)
+				coord.assign_hero_to_party("hero_alder", "party_1")
+				coord.create_deployment(4, "SWORD")
+			if coord.get_current_state().game_phase == "PREPARATION":
+				coord.inspect_wave()
+				coord.start_battle(true)
+		var ok: bool = coord.step_simulation()
 		if not ok:
-			printerr("Stress tick %d failed" % i)
+			printerr("Stress tick %d failed in phase %s" % [total_ticks + 1, coord.get_current_state().game_phase])
 			return false
+		total_ticks += 1
 	var snap = coord.get_current_state()
-	return snap.battle_tick == 1000 and snap.fortress_hp >= 0
+	return total_ticks == 1000 and battles_completed >= 1 and snap.fortress_hp >= 0

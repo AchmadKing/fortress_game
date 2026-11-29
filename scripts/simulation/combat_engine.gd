@@ -61,206 +61,252 @@ func step_simulation_tick(current_tick: int, battle_context: Dictionary = {}) ->
 	var accumulated_pressure: Dictionary = battle_context.get("accumulated_pressure", {}).duplicate(true)
 	var battle_seed: int = int(battle_context.get("battle_seed", 42))
 	var party_zone: String = str(battle_context.get("party_zone", BattlefieldZoneScript.ZONE_GATE)).to_upper().strip_edges()
+	var party_tactical_zone: int = int(battle_context.get("party_tactical_zone", 0))
+	if party_tactical_zone < 1 or party_tactical_zone > 6:
+		party_tactical_zone = _canonical_zone_to_tactical_zone(party_zone)
 
 	var events: Array[Dictionary] = []
 	var zone_pressure: Dictionary = {}
 	var casualties: Dictionary = {}
+	var wall_damage_this_tick: int = 0
 
-	# 1. Pergerakan Musuh Berdasarkan Kecepatan Arketipe (Ticks Until Advance)
+	# 1. Pergerakan Musuh Berdasarkan Lane Persisten & Prioritas (Player Unit -> Wall)
+	# Aturan:
+	# - Musuh di North Approach (tactical_zone == 0 / OUTER_FIELD) mendekat dulu sebelum masuk Zone 1..3 sesuai lane.
+	# - Jika ada player unit hidup di defensive zone (1..6) tempat musuh berada -> ENGAGE (berhenti maju).
+	# - Jika TIDAK ada player unit hidup di zone tersebut -> terus maju pada lane yang sama menuju Wall.
+	# - Tidak ada teleport antar-lane (LEFT -> 1 -> 4 -> Wall, CENTER -> 2 -> 5 -> Wall, RIGHT -> 3 -> 6 -> Wall).
 	for g in enemy_groups:
 		if g is EnemyGroup:
 			var eg: EnemyGroup = g as EnemyGroup
 			if not eg.is_defeated():
+				var engaged_in_zone: bool = eg.tactical_zone >= 1 and _has_living_defender_in_tactical_zone(
+					eg.tactical_zone, deployments, party_heroes, party_tactical_zone
+				)
+				if engaged_in_zone:
+					continue
+
 				eg.ticks_until_advance -= 1
 				if eg.ticks_until_advance <= 0:
 					eg.ticks_until_advance = maxi(1, eg.move_speed_ticks)
 					var curr_z: String = eg.current_zone
-					var target_z: String = curr_z
+					var curr_tz: int = eg.tactical_zone
 
-					match curr_z:
-						BattlefieldZoneScript.ZONE_OUTER_FIELD:
-							if eg.target_priority == "GATE" or eg.enemy_type == EnemyArchetypeScript.ARCHETYPE_ORC_FRONTLINE or eg.enemy_type == EnemyArchetypeScript.ARCHETYPE_TROLL_TANK or eg.enemy_type == EnemyArchetypeScript.ARCHETYPE_SIEGE_MONSTER:
-								target_z = BattlefieldZoneScript.ZONE_CENTER_APPROACH
-							elif eg.special_trait.begins_with("FLYING"):
-								target_z = BattlefieldZoneScript.ZONE_CENTER_APPROACH
-							else:
-								var roll_idx: int = abs(eg.group_id.hash() + next_tick) % 3
-								match roll_idx:
-									0: target_z = BattlefieldZoneScript.ZONE_LEFT_FLANK
-									1: target_z = BattlefieldZoneScript.ZONE_CENTER_APPROACH
-									2: target_z = BattlefieldZoneScript.ZONE_RIGHT_FLANK
-						BattlefieldZoneScript.ZONE_CENTER_APPROACH:
-							target_z = BattlefieldZoneScript.ZONE_GATE
-						BattlefieldZoneScript.ZONE_LEFT_FLANK, BattlefieldZoneScript.ZONE_RIGHT_FLANK:
-							target_z = BattlefieldZoneScript.ZONE_WALL
-						BattlefieldZoneScript.ZONE_GATE:
-							if fortress != null and fortress.is_gate_breached():
-								target_z = BattlefieldZoneScript.ZONE_FORTRESS
-						BattlefieldZoneScript.ZONE_WALL:
-							if fortress != null and fortress.is_wall_breached():
-								target_z = BattlefieldZoneScript.ZONE_FORTRESS
-						BattlefieldZoneScript.ZONE_FORTRESS:
-							target_z = BattlefieldZoneScript.ZONE_FORTRESS
-
-					if target_z != curr_z:
-						eg.current_zone = target_z
+					if curr_z == BattlefieldZoneScript.ZONE_OUTER_FIELD or curr_tz == 0:
+						if eg.approach_distance > 0:
+							eg.approach_distance -= 1
+							events.append({
+								"type": "ENEMY_APPROACH",
+								"group_id": eg.group_id,
+								"lane": eg.lane,
+								"approach_distance": eg.approach_distance,
+								"tick": next_tick
+							})
+						else:
+							var front_z: String = eg.get_front_zone_for_lane()
+							var front_tz: int = eg.get_front_tactical_zone_for_lane()
+							eg.current_zone = front_z
+							eg.tactical_zone = front_tz
+							eg.at_wall = false
+							events.append({
+								"type": "ENEMY_ADVANCE",
+								"group_id": eg.group_id,
+								"lane": eg.lane,
+								"from": curr_z,
+								"to": front_z,
+								"tactical_zone": front_tz,
+								"tick": next_tick
+							})
+					elif curr_tz in [1, 2, 3]:
+						var rear_z: String = eg.get_rear_zone_for_lane()
+						var rear_tz: int = eg.get_rear_tactical_zone_for_lane()
+						eg.current_zone = rear_z
+						eg.tactical_zone = rear_tz
+						eg.at_wall = true
 						events.append({
 							"type": "ENEMY_ADVANCE",
 							"group_id": eg.group_id,
+							"lane": eg.lane,
 							"from": curr_z,
-							"to": target_z,
+							"to": rear_z,
+							"tactical_zone": rear_tz,
 							"tick": next_tick
 						})
+					elif curr_tz in [4, 5, 6]:
+						# Sudah mencapai zona belakang tepat di depan Wall pada lane masing-masing
+						eg.at_wall = true
 
-	# 2. Evaluasi Tekanan Musuh, Pertahanan Kawan, Kerusakan Struktur & Korban per Zona
-	for zone_id in BattlefieldZoneScript.VALID_ZONES:
-		var raw_enemy_press: int = calculate_zone_enemy_pressure(enemy_groups, zone_id)
-		zone_pressure[zone_id] = raw_enemy_press
+	# 2. Evaluasi Pertempuran, Intersepsi Player Unit, Korban & Kerusakan Wall per Defensive Zone (1..6)
+	for tz in range(1, 7):
+		var canonical_z: String = _tactical_zone_to_canonical_zone(tz)
+		var living_in_tz: Array[EnemyGroup] = []
+		var raw_enemy_press: int = 0
+		for g in enemy_groups:
+			if g is EnemyGroup:
+				var eg: EnemyGroup = g as EnemyGroup
+				if eg.tactical_zone == tz and not eg.is_defeated():
+					living_in_tz.append(eg)
+					raw_enemy_press += _calculate_single_group_pressure(eg)
 
-		# Cari apakah ada Party 1 di zona ini
-		var heroes_in_this_zone: Array = []
-		if party_zone == zone_id:
-			heroes_in_this_zone = party_heroes
+		var heroes_in_this_tz: Array = []
+		if party_tactical_zone == tz:
+			for h in party_heroes:
+				if h is HeroModel and (h as HeroModel).is_alive:
+					heroes_in_this_tz.append(h)
 
-		var def_power: Dictionary = calculate_zone_defender_power(deployments, heroes_in_this_zone, zone_id, commander_intents)
+		var deps_in_this_tz: Array = []
+		for comp in deployments:
+			if comp is DeploymentComposition:
+				var dc: DeploymentComposition = comp as DeploymentComposition
+				if dc.count > 0 and dc.tactical_zone == tz:
+					deps_in_this_tz.append(dc)
+
+		var def_power: Dictionary = _calculate_tactical_zone_defender_power(deps_in_this_tz, heroes_in_this_tz, canonical_z, commander_intents)
 		var total_atk: float = float(def_power.get("total_atk", 0.0))
 		var total_def: float = float(def_power.get("total_def", 0.0))
 		var total_soldiers: int = int(def_power.get("total_soldiers", 0))
+		var has_living_defenders: bool = (total_soldiers > 0) or (not heroes_in_this_tz.is_empty())
 
-		# A. Defender menyerang musuh di zona ini
-		if total_atk > 0.0:
-			var living_in_zone: Array[EnemyGroup] = []
-			for g in enemy_groups:
-				if g is EnemyGroup and (g as EnemyGroup).current_zone == zone_id and not (g as EnemyGroup).is_defeated():
-					living_in_zone.append(g as EnemyGroup)
+		# A. Defender menyerang musuh di defensive zone ini
+		if total_atk > 0.0 and not living_in_tz.is_empty():
+			var focus_target: String = ""
+			for c_id in commander_intents:
+				var intent_data: Dictionary = commander_intents[c_id]
+				if intent_data.get("intent") in [CommanderCommandScript.TYPE_FOCUS_TARGET, "FOCUS"]:
+					focus_target = str(intent_data.get("focus_target", "")).to_upper().strip_edges()
+					break
 
-			if not living_in_zone.is_empty():
-				# Cek target prioritas FOCUS_TARGET dari perintah komandan
-				var focus_target: String = ""
-				for c_id in commander_intents:
-					var intent_data: Dictionary = commander_intents[c_id]
-					if intent_data.get("intent") in [CommanderCommandScript.TYPE_FOCUS_TARGET, "FOCUS"]:
-						focus_target = str(intent_data.get("focus_target", "")).to_upper().strip_edges()
+			var primary_target: EnemyGroup = null
+			if not focus_target.is_empty():
+				for eg in living_in_tz:
+					if eg.enemy_type == focus_target or eg.group_id == focus_target:
+						primary_target = eg
 						break
 
-				var primary_target: EnemyGroup = null
-				if not focus_target.is_empty():
-					for eg in living_in_zone:
-						if eg.enemy_type == focus_target or eg.group_id == focus_target:
-							primary_target = eg
-							break
-
-				var dmg_pool: int = maxi(1, int(ceil(total_atk * 0.20)))
-				if primary_target != null:
-					var dealt: int = primary_target.apply_damage(dmg_pool)
-					if primary_target.is_defeated():
+			var dmg_pool: int = maxi(1, int(ceil(total_atk * 0.25)))
+			if primary_target != null:
+				primary_target.apply_damage(dmg_pool)
+				if primary_target.is_defeated():
+					events.append({
+						"type": "ENEMY_DEFEATED",
+						"group_id": primary_target.group_id,
+						"zone": canonical_z,
+						"tactical_zone": tz,
+						"lane": primary_target.lane,
+						"tick": next_tick
+					})
+			else:
+				var share: int = maxi(1, dmg_pool / living_in_tz.size())
+				for eg in living_in_tz:
+					eg.apply_damage(share)
+					if eg.is_defeated():
 						events.append({
 							"type": "ENEMY_DEFEATED",
-							"group_id": primary_target.group_id,
-							"zone": zone_id,
+							"group_id": eg.group_id,
+							"zone": canonical_z,
+							"tactical_zone": tz,
+							"lane": eg.lane,
 							"tick": next_tick
 						})
-				else:
-					var share: int = maxi(1, dmg_pool / living_in_zone.size())
-					for eg in living_in_zone:
-						eg.apply_damage(share)
-						if eg.is_defeated():
-							events.append({
-								"type": "ENEMY_DEFEATED",
-								"group_id": eg.group_id,
-								"zone": zone_id,
-								"tick": next_tick
-							})
 
-		# B. Tekanan musuh terhadap struktur dan serdadu
-		if raw_enemy_press > 0:
-			var absorbed: int = mini(raw_enemy_press, int(floor(total_def * 0.40)))
-			var net_press: int = maxi(0, raw_enemy_press - absorbed)
+		# Recalculate living enemy pressure after defender volley
+		var surviving_press: int = 0
+		for eg in living_in_tz:
+			if not eg.is_defeated():
+				surviving_press += _calculate_single_group_pressure(eg)
 
-			# Kerusakan Struktur Benteng (GATE, WALL, FORTRESS)
-			if zone_id in [BattlefieldZoneScript.ZONE_GATE, BattlefieldZoneScript.ZONE_WALL, BattlefieldZoneScript.ZONE_FORTRESS]:
-				if fortress != null:
-					var struct_raw: int = maxi(1, int(ceil(float(net_press) * 0.35))) if net_press > 0 else 0
-					if struct_raw > 0:
-						var route_res: Dictionary = route_damage_to_fortress(fortress, zone_id, struct_raw)
-						if route_res["damage"] > 0:
-							events.append({
-								"type": "FORTRESS_DAMAGE",
-								"target": route_res["target"],
-								"damage": route_res["damage"],
-								"breached": route_res.get("breached", false),
-								"destroyed": route_res.get("destroyed", false),
-								"tick": next_tick
-							})
-							# Pertahanan pasif struktur benteng memberikan counter-damage ke musuh yang membentur
-							var fort_recoil: int = maxi(1, int(ceil(float(route_res["damage"]) * 0.75)))
-							for g in enemy_groups:
-								if g is EnemyGroup and (g as EnemyGroup).current_zone == zone_id and not (g as EnemyGroup).is_defeated():
-									(g as EnemyGroup).apply_damage(fort_recoil)
-									if (g as EnemyGroup).is_defeated():
-										events.append({
-											"type": "ENEMY_DEFEATED",
-											"group_id": (g as EnemyGroup).group_id,
-											"zone": zone_id,
-											"tick": next_tick
-										})
+		# B. Tekanan musuh terhadap player unit (jika ada) atau langsung ke WALL (jika rear zone 4..6 kosong)
+		if surviving_press > 0:
+			var absorbed: int = mini(surviving_press, int(floor(total_def * 0.40)))
+			var net_press: int = maxi(0, surviving_press - absorbed)
 
-			# Korban Jiwa Serdadu (Casualties)
-			if total_soldiers > 0 and net_press > 0:
-				var curr_acc: int = int(accumulated_pressure.get(zone_id, 0)) + net_press
-				accumulated_pressure[zone_id] = curr_acc
+			if has_living_defenders:
+				# Enemy engages player unit in this zone (tidak memotong Wall selama di-intercept defender)
+				if total_soldiers > 0 and net_press > 0:
+					var acc_key: String = "ZONE_%d" % tz
+					var curr_acc: int = int(accumulated_pressure.get(acc_key, accumulated_pressure.get(canonical_z, 0))) + net_press
+					accumulated_pressure[acc_key] = curr_acc
+					accumulated_pressure[canonical_z] = curr_acc
 
-				for comp in deployments:
-					if comp is DeploymentComposition and (comp as DeploymentComposition).current_zone == zone_id and (comp as DeploymentComposition).count > 0:
-						var dep: DeploymentComposition = comp as DeploymentComposition
-						var cas_res: Dictionary = resolve_soldier_casualties(dep, int(accumulated_pressure.get(zone_id, 0)))
-						if cas_res["casualties"] > 0:
-							var r_type: String = str(cas_res["role"])
-							var deaths_count: int = int(cas_res["casualties"])
-							casualties[r_type] = int(casualties.get(r_type, 0)) + deaths_count
-							accumulated_pressure[zone_id] = int(cas_res["remaining_pressure"])
-							dep.count = maxi(0, dep.count - deaths_count)
-							events.append({
-								"type": "SOLDIER_CASUALTY",
-								"role": r_type,
-								"count": deaths_count,
-								"zone": zone_id,
-								"tick": next_tick
-							})
+					for dep in deps_in_this_tz:
+						if dep.count > 0:
+							var cas_res: Dictionary = resolve_soldier_casualties(dep, int(accumulated_pressure.get(acc_key, 0)))
+							if cas_res["casualties"] > 0:
+								var r_type: String = str(cas_res["role"])
+								var deaths_count: int = int(cas_res["casualties"])
+								casualties[r_type] = int(casualties.get(r_type, 0)) + deaths_count
+								accumulated_pressure[acc_key] = int(cas_res["remaining_pressure"])
+								accumulated_pressure[canonical_z] = int(cas_res["remaining_pressure"])
+								dep.count = maxi(0, dep.count - deaths_count)
+								events.append({
+									"type": "SOLDIER_CASUALTY",
+									"role": r_type,
+									"count": deaths_count,
+									"zone": canonical_z,
+									"tactical_zone": tz,
+									"tick": next_tick
+								})
 
-			# Bahaya Pahlawan (Hero Danger & Death)
-			if not heroes_in_this_zone.is_empty() and net_press > 0:
-				for h in heroes_in_this_zone:
-					if h is HeroModel and (h as HeroModel).is_alive:
-						var hero_obj: HeroModel = h as HeroModel
-						hero_obj.add_fatigue(1)
-						var died: bool = resolve_hero_danger(
-							hero_obj,
-							net_press,
-							100,
-							fortress != null and fortress.is_destroyed(),
-							next_tick,
-							battle_seed
-						)
-						if died:
-							events.append({
-								"type": "HERO_DEATH",
-								"hero_id": hero_obj.hero_id,
-								"zone": zone_id,
-								"tick": next_tick
-							})
+				if not heroes_in_this_tz.is_empty() and net_press > 0:
+					for h in heroes_in_this_tz:
+						if h is HeroModel and (h as HeroModel).is_alive:
+							var hero_obj: HeroModel = h as HeroModel
+							hero_obj.add_fatigue(1)
+							var died: bool = resolve_hero_danger(
+								hero_obj,
+								net_press,
+								100,
+								fortress != null and fortress.is_destroyed(),
+								next_tick,
+								battle_seed
+							)
+							if died:
+								events.append({
+									"type": "HERO_DEATH",
+									"hero_id": hero_obj.hero_id,
+									"zone": canonical_z,
+									"tactical_zone": tz,
+									"tick": next_tick
+								})
+			elif tz in [4, 5, 6] and fortress != null:
+				# Tidak ada player unit di Rear Zone (4/5/6): musuh langsung menghantam WALL!
+				var wall_raw: int = maxi(1, int(ceil(float(surviving_press) * 0.45)))
+				var actual_wall_dmg: int = fortress.take_damage(wall_raw)
+				# Sinkronkan telemetri struktural internal (hanya untuk Debug / backward compatibility)
+				if canonical_z == BattlefieldZoneScript.ZONE_WALL and fortress.wall_hp > 0:
+					fortress.damage_wall(mini(fortress.wall_hp, actual_wall_dmg))
+				elif canonical_z == BattlefieldZoneScript.ZONE_GATE and fortress.gate_hp > 0:
+					fortress.damage_gate(mini(fortress.gate_hp, actual_wall_dmg))
 
-	# 3. Status Penyelesaian Pertempuran (Victory / Defeat)
+				if actual_wall_dmg > 0:
+					wall_damage_this_tick += actual_wall_dmg
+					events.append({
+						"type": "WALL_DAMAGE",
+						"target": "WALL",
+						"damage": actual_wall_dmg,
+						"tactical_zone": tz,
+						"destroyed": fortress.is_destroyed(),
+						"tick": next_tick
+					})
+
+	# Populasi canonical 7-zone pressure map untuk kompatibilitas telemetri Phase 6E/6F/Debug
+	for zone_id in BattlefieldZoneScript.VALID_ZONES:
+		zone_pressure[zone_id] = calculate_zone_enemy_pressure(enemy_groups, zone_id)
+
+	# 3. Status Penyelesaian Pertempuran (Victory / Defeat / Game Over)
+	# Priority / Tie-breaker deterministik:
+	# - Wall HP <= 0 -> GAME OVER (mengalahkan Victory jika terjadi pada tick yang sama, kompatibel Phase 6E _test_o2)
+	# - Semua musuh defeated & Wall HP > 0 -> VICTORY
 	var all_enemies_defeated: bool = true
 	for g in enemy_groups:
 		if g is EnemyGroup and not (g as EnemyGroup).is_defeated():
 			all_enemies_defeated = false
 			break
 
-	var fortress_destroyed: bool = fortress != null and fortress.is_destroyed()
-	var is_finished: bool = all_enemies_defeated or fortress_destroyed
-	var is_victory: bool = all_enemies_defeated and not fortress_destroyed
-	var is_game_over: bool = fortress_destroyed
+	var wall_destroyed: bool = fortress != null and fortress.is_destroyed()
+	var is_finished: bool = all_enemies_defeated or wall_destroyed
+	var is_victory: bool = all_enemies_defeated and not wall_destroyed
+	var is_game_over: bool = wall_destroyed
 
 	return {
 		"tick": next_tick,
@@ -268,9 +314,151 @@ func step_simulation_tick(current_tick: int, battle_context: Dictionary = {}) ->
 		"zone_pressure": zone_pressure,
 		"accumulated_pressure": accumulated_pressure,
 		"casualties": casualties,
+		"wall_damage": wall_damage_this_tick,
+		"all_enemies_defeated": all_enemies_defeated,
 		"is_finished": is_finished,
 		"victory": is_victory,
 		"game_over": is_game_over
+	}
+
+
+func _canonical_zone_to_tactical_zone(zone_id: String) -> int:
+	match zone_id.strip_edges().to_upper():
+		BattlefieldZoneScript.ZONE_LEFT_FLANK, "ZONE_1": return 1
+		BattlefieldZoneScript.ZONE_CENTER_APPROACH, "ZONE_2": return 2
+		BattlefieldZoneScript.ZONE_RIGHT_FLANK, "ZONE_3": return 3
+		BattlefieldZoneScript.ZONE_WALL, "ZONE_4": return 4
+		BattlefieldZoneScript.ZONE_GATE, BattlefieldZoneScript.ZONE_FORTRESS, "ZONE_5": return 5
+		"ZONE_6": return 6
+		_: return 5
+
+
+func _tactical_zone_to_canonical_zone(tz: int) -> String:
+	match tz:
+		1: return BattlefieldZoneScript.ZONE_LEFT_FLANK
+		2: return BattlefieldZoneScript.ZONE_CENTER_APPROACH
+		3: return BattlefieldZoneScript.ZONE_RIGHT_FLANK
+		4: return BattlefieldZoneScript.ZONE_WALL
+		5: return BattlefieldZoneScript.ZONE_GATE
+		6: return BattlefieldZoneScript.ZONE_WALL
+		_: return BattlefieldZoneScript.ZONE_GATE
+
+
+func _has_living_defender_in_tactical_zone(tz: int, deployments: Array, party_heroes: Array, party_tz: int) -> bool:
+	if tz < 1 or tz > 6:
+		return false
+	if party_tz == tz:
+		for h in party_heroes:
+			if h is HeroModel and (h as HeroModel).is_alive:
+				return true
+	for comp in deployments:
+		if comp is DeploymentComposition:
+			var dc: DeploymentComposition = comp as DeploymentComposition
+			if dc.count > 0 and dc.tactical_zone == tz:
+				return true
+	return false
+
+
+func _calculate_single_group_pressure(eg: EnemyGroup) -> int:
+	if eg == null or eg.is_defeated():
+		return 0
+	var unit_atk: int = eg.base_atk_per_unit
+	var trait_mult: float = 1.0
+	if eg.special_trait.begins_with("SIEGE") or eg.special_trait.find("STRUCTURE") != -1 or eg.enemy_type == EnemyArchetypeScript.ARCHETYPE_SIEGE_MONSTER:
+		trait_mult = 1.5
+	elif eg.special_trait.begins_with("BOSS") or eg.is_boss:
+		trait_mult = 1.25
+	return maxi(0, int(ceil(float(eg.quantity * unit_atk) * trait_mult)))
+
+
+func _calculate_tactical_zone_defender_power(
+	deps_in_zone: Array,
+	heroes_in_zone: Array,
+	canonical_zone: String,
+	commander_intents: Dictionary = {}
+) -> Dictionary:
+	var total_atk: float = 0.0
+	var total_def: float = 0.0
+	var total_soldiers: int = 0
+	var frontline_present: bool = false
+
+	for comp in deps_in_zone:
+		if comp is DeploymentComposition:
+			var c: DeploymentComposition = comp as DeploymentComposition
+			if c.count > 0:
+				total_soldiers += c.count
+				var base_atk: float = 12.0
+				var base_def: float = 10.0
+				match c.resolved_role:
+					"SWORDSMAN":
+						base_atk = 14.0
+						base_def = 8.0
+					"SHIELD_INFANTRY":
+						base_atk = 8.0
+						base_def = 18.0
+					"SPEARMAN":
+						base_atk = 12.0
+						base_def = 10.0
+					"ARCHER":
+						base_atk = 16.0
+						base_def = 6.0
+					"HEAVY_INFANTRY":
+						base_atk = 16.0
+						base_def = 20.0
+
+				var formation_atk_mod: float = 1.0
+				var formation_def_mod: float = 1.0
+				match c.formation:
+					"FRONTLINE":
+						frontline_present = true
+						formation_def_mod = 1.20
+						formation_atk_mod = 1.10
+					"BACKLINE":
+						formation_atk_mod = 1.20
+						formation_def_mod = 0.85
+					"SUPPORT":
+						formation_def_mod = 1.10
+
+				var intent: String = ""
+				if commander_intents.has(c.composition_id):
+					intent = str(commander_intents[c.composition_id].get("intent", ""))
+				match intent:
+					CommanderCommandScript.TYPE_HOLD_POSITION, "HOLD":
+						formation_def_mod += 0.15
+					CommanderCommandScript.TYPE_PROTECT:
+						formation_def_mod += 0.20
+					CommanderCommandScript.TYPE_FOCUS_TARGET, "FOCUS":
+						formation_atk_mod += 0.25
+
+				total_atk += float(c.count) * base_atk * formation_atk_mod
+				total_def += float(c.count) * base_def * formation_def_mod
+
+	var party_hero_atk: float = 0.0
+	var party_hero_def: float = 0.0
+	var party_ids: Array = []
+	for h in heroes_in_zone:
+		if h is HeroModel and (h as HeroModel).is_alive:
+			party_ids.append((h as HeroModel).hero_id)
+
+	for h in heroes_in_zone:
+		if h is HeroModel and (h as HeroModel).is_alive:
+			var hero: HeroModel = h as HeroModel
+			party_hero_atk += float(hero.get_effective_atk(party_ids))
+			party_hero_def += float(hero.get_effective_def())
+
+	var auras: Dictionary = calculate_party_auras(heroes_in_zone, canonical_zone)
+	var atk_mult: float = float(auras.get("atk_multiplier", 1.0))
+	var def_mult: float = float(auras.get("def_multiplier", 1.0))
+
+	total_atk = (total_atk + party_hero_atk) * atk_mult
+	total_def = (total_def + party_hero_def) * def_mult
+
+	return {
+		"zone": canonical_zone,
+		"total_atk": total_atk,
+		"total_def": total_def,
+		"total_soldiers": total_soldiers,
+		"frontline_present": frontline_present
 	}
 
 

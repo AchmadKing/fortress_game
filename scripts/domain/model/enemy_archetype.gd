@@ -198,12 +198,53 @@ static func create(type_id: String) -> EnemyArchetype:
 	)
 
 
-static func map_wave_to_enemy_groups(wave_data: Dictionary, _seed_val: int = 0) -> Array:
+static func distribute_count_across_lanes(total_count: int, seed_val: int, salt: String = "") -> Dictionary:
+	var dist: Dictionary = {
+		EnemyGroup.LANE_LEFT: 0,
+		EnemyGroup.LANE_CENTER: 0,
+		EnemyGroup.LANE_RIGHT: 0
+	}
+	if total_count <= 0:
+		return dist
+
+	var rng := RandomNumberGenerator.new()
+	var seed_str: String = "%d|%s|%d" % [seed_val, salt, total_count]
+	rng.seed = abs(seed_str.hash()) + 17
+
+	var lanes: Array[String] = [EnemyGroup.LANE_LEFT, EnemyGroup.LANE_CENTER, EnemyGroup.LANE_RIGHT]
+	if total_count == 1:
+		var chosen: String = lanes[rng.randi_range(0, 2)]
+		dist[chosen] = 1
+		return dist
+
+	# Randomized positive weights per lane so each wave/seed varies naturally while preserving exact conservation
+	var w_left: float = rng.randf_range(0.20, 1.0)
+	var w_center: float = rng.randf_range(0.20, 1.0)
+	var w_right: float = rng.randf_range(0.20, 1.0)
+	var w_sum: float = w_left + w_center + w_right
+	var p_left: float = w_left / w_sum
+	var p_center_cum: float = (w_left + w_center) / w_sum
+
+	for _i in range(total_count):
+		var r: float = rng.randf()
+		if r < p_left:
+			dist[EnemyGroup.LANE_LEFT] = int(dist[EnemyGroup.LANE_LEFT]) + 1
+		elif r < p_center_cum:
+			dist[EnemyGroup.LANE_CENTER] = int(dist[EnemyGroup.LANE_CENTER]) + 1
+		else:
+			dist[EnemyGroup.LANE_RIGHT] = int(dist[EnemyGroup.LANE_RIGHT]) + 1
+
+	return dist
+
+
+static func map_wave_to_enemy_groups(wave_data: Dictionary, seed_val: int = 0, initial_approach_distance: int = 2) -> Array:
 	var groups: Array = []
 	if wave_data.is_empty():
 		return groups
 	
 	var wave_num: int = int(wave_data.get("wave", 1))
+	var threat_val: int = int(wave_data.get("threat_budget", 0))
+	var eff_seed: int = seed_val if seed_val != 0 else (wave_num * 1009 + threat_val * 37 + 13)
 	var enemies_dict: Dictionary = wave_data.get("enemies", {})
 	
 	# Urutan iterasi kanonikal deterministik
@@ -219,6 +260,7 @@ static func map_wave_to_enemy_groups(wave_data: Dictionary, _seed_val: int = 0) 
 	]
 	
 	var processed_keys: Dictionary = {}
+	var lanes: Array[String] = [EnemyGroup.LANE_LEFT, EnemyGroup.LANE_CENTER, EnemyGroup.LANE_RIGHT]
 	
 	for key in processing_order:
 		if enemies_dict.has(key):
@@ -227,15 +269,21 @@ static func map_wave_to_enemy_groups(wave_data: Dictionary, _seed_val: int = 0) 
 				var is_boss: bool = (key == LEGACY_BOSS)
 				var arch_type: String = map_legacy_enemy_type(key)
 				if arch_type != "":
-					var group_id: String = "enemy_wave_%d_%s" % [wave_num, key.to_lower()]
-					var group = EnemyGroup.new(
-						group_id,
-						arch_type,
-						count,
-						BattlefieldZone.ZONE_OUTER_FIELD,
-						is_boss
-					)
-					groups.append(group)
+					var lane_dist: Dictionary = distribute_count_across_lanes(count, eff_seed, "%d_%s" % [wave_num, key])
+					for lane_id in lanes:
+						var lane_qty: int = int(lane_dist.get(lane_id, 0))
+						if lane_qty > 0:
+							var group_id: String = "enemy_wave_%d_%s_%s" % [wave_num, key.to_lower(), lane_id.to_lower()]
+							var group = EnemyGroup.new(
+								group_id,
+								arch_type,
+								lane_qty,
+								BattlefieldZone.ZONE_OUTER_FIELD,
+								is_boss,
+								lane_id,
+								initial_approach_distance
+							)
+							groups.append(group)
 				processed_keys[key] = true
 	
 	# Tangani tipe tambahan apa pun yang belum termasuk dalam urutan canonical
@@ -249,15 +297,21 @@ static func map_wave_to_enemy_groups(wave_data: Dictionary, _seed_val: int = 0) 
 				var arch_type: String = map_legacy_enemy_type(k_str)
 				if arch_type != "":
 					var is_boss: bool = (k_str == LEGACY_BOSS)
-					var group_id: String = "enemy_wave_%d_%s" % [wave_num, k_str.to_lower()]
-					var group = EnemyGroup.new(
-						group_id,
-						arch_type,
-						count,
-						BattlefieldZone.ZONE_OUTER_FIELD,
-						is_boss
-					)
-					groups.append(group)
+					var lane_dist: Dictionary = distribute_count_across_lanes(count, eff_seed, "%d_%s" % [wave_num, k_str])
+					for lane_id in lanes:
+						var lane_qty: int = int(lane_dist.get(lane_id, 0))
+						if lane_qty > 0:
+							var group_id: String = "enemy_wave_%d_%s_%s" % [wave_num, k_str.to_lower(), lane_id.to_lower()]
+							var group = EnemyGroup.new(
+								group_id,
+								arch_type,
+								lane_qty,
+								BattlefieldZone.ZONE_OUTER_FIELD,
+								is_boss,
+								lane_id,
+								initial_approach_distance
+							)
+							groups.append(group)
 				processed_keys[k_str] = true
 				
 	return groups

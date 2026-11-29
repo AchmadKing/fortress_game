@@ -80,6 +80,8 @@ var _battle_casualties: Dictionary = {}
 var _battle_heroes_killed: Array = []
 var _battle_is_finished: bool = false
 var _battle_victory: bool = false
+var _battle_initial_wall_hp: int = 1000
+var _battle_initial_deployment_counts: Dictionary = {}
 var _battle_speed: float = 1.0
 var _battle_paused: bool = false
 var _battle_tick: int = 0
@@ -442,13 +444,14 @@ func reconfigure_deployment(old_composition_id: String, new_count: int, new_prim
 # PHASE 6C: BATTLEFIELD FORMATIONS, PLACEMENT & AURA DELEGATION
 # ==============================================================================
 
-## Mengubah zona penempatan regu prajurit (Phase 6C).
+## Mengubah zona penempatan regu prajurit (Phase 6C & 6-Zone Defensive Placement).
 ## Ditolak keras jika pertempuran aktif (Battle Lock) atau jika zona tidak sah/OUTER_FIELD.
 func set_deployment_zone(composition_id: String, zone: String) -> bool:
 	if _state_machine.current_state == GameplayStateMachine.STATE_BATTLE:
 		return false
 	var z: String = zone.to_upper().strip_edges()
-	if z == "OUTER_FIELD" or not BattlefieldZone.is_valid_zone(z):
+	var is_six_zone: bool = z in ["ZONE_1", "ZONE_2", "ZONE_3", "ZONE_4", "ZONE_5", "ZONE_6"]
+	if z == "OUTER_FIELD" or (not is_six_zone and not BattlefieldZone.is_valid_zone(z)):
 		return false
 	for comp in _active_deployments:
 		if comp is DeploymentComposition and (comp as DeploymentComposition).composition_id == composition_id:
@@ -458,6 +461,12 @@ func set_deployment_zone(composition_id: String, zone: String) -> bool:
 				state_changed.emit(_current_state.clone())
 			return ok
 	return false
+
+
+func set_deployment_tactical_zone(composition_id: String, zone_index: int) -> bool:
+	if zone_index < 1 or zone_index > 6:
+		return false
+	return set_deployment_zone(composition_id, "ZONE_%d" % zone_index)
 
 
 ## Mengubah formasi taktis regu prajurit (Phase 6C).
@@ -478,7 +487,7 @@ func set_deployment_formation(composition_id: String, formation: String) -> bool
 	return false
 
 
-## Mengubah zona penempatan Party 1 di medan tempur (Phase 6C).
+## Mengubah zona penempatan Party 1 di medan tempur (Phase 6C & 6-Zone Defensive Placement).
 ## Hanya Party 1 yang diizinkan bertempur; Party 2 dan Reserve terisolasi penuh.
 func set_party_zone(party_id: String, zone: String) -> bool:
 	if _state_machine.current_state == GameplayStateMachine.STATE_BATTLE:
@@ -486,7 +495,8 @@ func set_party_zone(party_id: String, zone: String) -> bool:
 	if party_id.strip_edges().to_lower() != PartyModel.PARTY_1_ID:
 		return false
 	var z: String = zone.to_upper().strip_edges()
-	if z == "OUTER_FIELD" or not BattlefieldZone.is_valid_zone(z):
+	var is_six_zone: bool = z in ["ZONE_1", "ZONE_2", "ZONE_3", "ZONE_4", "ZONE_5", "ZONE_6"]
+	if z == "OUTER_FIELD" or (not is_six_zone and not BattlefieldZone.is_valid_zone(z)):
 		return false
 	var p: PartyModel = get_party(party_id)
 	if p != null:
@@ -496,6 +506,12 @@ func set_party_zone(party_id: String, zone: String) -> bool:
 			state_changed.emit(_current_state.clone())
 		return ok
 	return false
+
+
+func set_party_tactical_zone(party_id: String, zone_index: int) -> bool:
+	if zone_index < 1 or zone_index > 6:
+		return false
+	return set_party_zone(party_id, "ZONE_%d" % zone_index)
 
 
 ## Mengubah formasi/posisi taktis Party 1 (Phase 6C).
@@ -1914,6 +1930,12 @@ func start_battle(enable_tactical_sim: bool = false) -> bool:
 	_time_accumulator = 0.0
 	_battle_paused = false
 	_current_state.battle_phase_name = "RANGED_VOLLEY"
+	_battle_initial_wall_hp = _fortress.current_hp if _fortress != null else 1000
+	_battle_initial_deployment_counts.clear()
+	for comp in _active_deployments:
+		if comp is DeploymentComposition:
+			var dc: DeploymentComposition = comp as DeploymentComposition
+			_battle_initial_deployment_counts[dc.composition_id] = dc.count
 
 	if enable_tactical_sim:
 		init_battlefield()
@@ -2100,22 +2122,38 @@ func send_commander_command(command: CommanderCommand) -> bool:
 						target_z = "CENTER_APPROACH"
 					"WALL":
 						target_z = "LEFT_FLANK"
-			if target_z.is_empty() or not BattlefieldZone.is_valid_zone(target_z):
+			if target_z.is_empty():
 				return false
-			if target_z == "OUTER_FIELD":
-				return false # Pasukan player dilarang masuk ke zona luar (OUTER_FIELD)
-			if target_z == current_zone:
-				return false # Berpindah ke zona yang sama ditolak
-			var neighbors: Array[String] = BattlefieldZone.get_canonical_adjacency(current_zone)
-			if not (target_z in neighbors):
-				return false # Bukan tetangga yang sah dalam topologi medan perang
-			if party_target != null:
-				party_target.set_zone(target_z)
-				party_target.tactical_intent = c_type
+
+			if target_z in ["ZONE_1", "ZONE_2", "ZONE_3", "ZONE_4", "ZONE_5", "ZONE_6"]:
+				var target_tz: int = int(target_z.substr(5))
+				var curr_tz: int = party_target.tactical_zone if party_target != null else deployment_target.tactical_zone
+				if target_tz == curr_tz:
+					return false # Berpindah ke zona yang sama ditolak
+				if party_target != null:
+					party_target.set_tactical_zone(target_tz)
+					party_target.tactical_intent = c_type
+				else:
+					deployment_target.set_tactical_zone(target_tz)
+					deployment_target.tactical_intent = c_type
+				command.target_zone = target_z
 			else:
-				deployment_target.set_zone(target_z)
-				deployment_target.tactical_intent = c_type
-			command.target_zone = target_z
+				if not BattlefieldZone.is_valid_zone(target_z):
+					return false
+				if target_z == "OUTER_FIELD":
+					return false # Pasukan player dilarang masuk ke zona luar (OUTER_FIELD)
+				if target_z == current_zone:
+					return false # Berpindah ke zona yang sama ditolak
+				var neighbors: Array[String] = BattlefieldZone.get_canonical_adjacency(current_zone)
+				if not (target_z in neighbors):
+					return false # Bukan tetangga yang sah dalam topologi medan perang
+				if party_target != null:
+					party_target.set_zone(target_z)
+					party_target.tactical_intent = c_type
+				else:
+					deployment_target.set_zone(target_z)
+					deployment_target.tactical_intent = c_type
+				command.target_zone = target_z
 
 		CommanderCommand.TYPE_HOLD_POSITION, CommanderCommand.TYPE_HOLD:
 			if party_target != null:
@@ -2273,10 +2311,11 @@ func step_simulation() -> bool:
 	if _combat_engine != null and _battlefield_active:
 		# Inisialisasi kelompok musuh jika belum ada tapi berada dalam wave aktif
 		if _battle_enemy_groups.is_empty() and not _current_wave_data.is_empty():
-			_battle_enemy_groups = EnemyArchetype.map_wave_to_enemy_groups(_current_wave_data)
+			_battle_enemy_groups = EnemyArchetype.map_wave_to_enemy_groups(_current_wave_data, _session_seed + _current_wave_num * 131)
 
 		var p1 := get_party(PartyModel.PARTY_1_ID)
 		var p_zone: String = p1.current_zone if p1 != null else BattlefieldZone.ZONE_GATE
+		var p_tz: int = p1.tactical_zone if p1 != null else 5
 
 		var battle_ctx: Dictionary = {
 			"enemy_groups": _battle_enemy_groups,
@@ -2286,7 +2325,8 @@ func step_simulation() -> bool:
 			"commander_intents": _active_commander_intents,
 			"accumulated_pressure": _accumulated_pressure,
 			"battle_seed": _session_seed + _current_wave_num + _battle_tick,
-			"party_zone": p_zone
+			"party_zone": p_zone,
+			"party_tactical_zone": p_tz
 		}
 
 		var step_res: Dictionary = _combat_engine.step_simulation_tick(_battle_tick - 1, battle_ctx)
@@ -2299,9 +2339,13 @@ func step_simulation() -> bool:
 			var deaths: int = int(step_cas[r])
 			if deaths > 0:
 				_battle_casualties[r] = int(_battle_casualties.get(r, 0)) + deaths
+				_battle_casualties["dead_soldiers"] = int(_battle_casualties.get("dead_soldiers", 0)) + deaths
 				if _population != null:
 					_population.apply_casualties({r: deaths})
-					_available_soldiers = _population.get_total_soldiers()
+					_available_soldiers = maxi(0, _population.get_total_soldiers() - get_total_deployed_soldiers())
+
+		if _fortress != null:
+			_battle_casualties["fortress_damage"] = maxi(0, _battle_initial_wall_hp - _fortress.current_hp)
 
 		# Proses event kematian pahlawan (Permadeath & gear return exactly once)
 		for ev in step_res.get("events", []):
@@ -2320,15 +2364,16 @@ func step_simulation() -> bool:
 							p1.remove_member(h_id)
 						h_obj.clear_party_assignment()
 
-		_battle_is_finished = bool(step_res.get("is_finished", false))
-		_battle_victory = bool(step_res.get("victory", false))
-		if bool(step_res.get("game_over", false)) or (_fortress != null and _fortress.is_destroyed()):
-			if _state_machine.current_state == GameplayStateMachine.STATE_BATTLE:
-				_state_machine.transition_to(GameplayStateMachine.STATE_RESULT)
-			if _state_machine.current_state == GameplayStateMachine.STATE_RESULT:
-				_state_machine.transition_to(GameplayStateMachine.STATE_GAME_OVER)
-			_last_battle_result["game_over"] = true
-			_last_battle_result["victory"] = false
+		var wall_destroyed: bool = bool(step_res.get("game_over", false)) or (_fortress != null and _fortress.is_destroyed())
+		var all_enemies_dead: bool = bool(step_res.get("all_enemies_defeated", false)) or _are_all_battle_enemies_defeated()
+		var finished_now: bool = bool(step_res.get("is_finished", false)) or wall_destroyed or all_enemies_dead
+		var victory_now: bool = all_enemies_dead and (not wall_destroyed)
+
+		_battle_is_finished = finished_now
+		_battle_victory = victory_now
+
+		if finished_now:
+			_finalize_tactical_battle(victory_now, wall_destroyed)
 	elif _combat_engine != null:
 		# Mode clock-only untuk backward compatibility Phase 6B
 		_combat_engine.step_simulation_tick(_battle_tick - 1)
@@ -2336,6 +2381,117 @@ func step_simulation() -> bool:
 	_update_snapshot()
 	state_changed.emit(_current_state.clone())
 	return true
+
+
+func _are_all_battle_enemies_defeated() -> bool:
+	for g in _battle_enemy_groups:
+		if g is EnemyGroup and not (g as EnemyGroup).is_defeated():
+			return false
+	return true
+
+
+## Menyelesaikan pertempuran taktis secara deterministik saat semua musuh habis (VICTORY) atau Wall HP <= 0 (GAME OVER).
+func _finalize_tactical_battle(is_victory: bool, is_wall_destroyed: bool) -> void:
+	_battlefield_active = false
+	_current_state.battle_phase_name = "RESOLVED"
+
+	var threat_budget: int = int(_current_wave_data.get("threat_budget", 50))
+	var wave_enemies: Dictionary = (_current_wave_data.get("enemies", {}) as Dictionary).duplicate(true)
+	var wall_damage_taken: int = maxi(0, _battle_initial_wall_hp - (_fortress.current_hp if _fortress != null else 0))
+
+	var role_casualties: Dictionary = {
+		"SWORDSMAN": int(_battle_casualties.get("SWORDSMAN", 0)),
+		"SHIELD_INFANTRY": int(_battle_casualties.get("SHIELD_INFANTRY", 0)),
+		"SPEARMAN": int(_battle_casualties.get("SPEARMAN", 0)),
+		"ARCHER": int(_battle_casualties.get("ARCHER", 0)),
+		"HEAVY_INFANTRY": int(_battle_casualties.get("HEAVY_INFANTRY", 0))
+	}
+	var total_dead_soldiers: int = 0
+	for k in role_casualties:
+		total_dead_soldiers += int(role_casualties[k])
+
+	var defeated_enemies_map: Dictionary = wave_enemies.duplicate(true) if is_victory else {}
+	var total_defeated_count: int = 0
+	if is_victory:
+		for k in defeated_enemies_map:
+			if str(k) != "is_boss":
+				total_defeated_count += maxi(0, int(defeated_enemies_map[k]))
+
+	var rewards: Dictionary = _combat_engine.calculate_battle_rewards(
+		threat_budget,
+		defeated_enemies_map,
+		is_victory,
+		is_wall_destroyed
+	)
+
+	var surviving_heroes: Array = []
+	var surviving_hero_ids: Array = []
+	for h in get_active_battle_heroes():
+		if h is HeroModel and (h as HeroModel).is_alive:
+			surviving_heroes.append(h as HeroModel)
+			surviving_hero_ids.append((h as HeroModel).hero_id)
+
+	var total_battle_exp: int = 0
+	var exp_distribution: Dictionary = {}
+	var exp_per_hero: int = 0
+	if is_victory and not is_wall_destroyed:
+		total_battle_exp = CombatEngine.calculate_battle_exp(_current_wave_num)
+		exp_distribution = CombatEngine.distribute_battle_exp(total_battle_exp, surviving_heroes)
+		exp_per_hero = total_battle_exp / maxi(1, surviving_heroes.size()) if not surviving_heroes.is_empty() else 0
+		# Chemistry gain (+2 per surviving pair)
+		for i in range(surviving_heroes.size()):
+			var ha: HeroModel = surviving_heroes[i] as HeroModel
+			for j in range(i + 1, surviving_heroes.size()):
+				var hb: HeroModel = surviving_heroes[j] as HeroModel
+				ha.add_chemistry(hb.hero_id, 2)
+				hb.add_chemistry(ha.hero_id, 2)
+		if _population != null:
+			_population.morale = clampi(_population.morale + 2, 50, 150)
+	else:
+		if _population != null:
+			_population.morale = clampi(_population.morale - 12, 30, 150)
+
+	var settlement_id: String = "wave_%d_tactical_seed_%d" % [_current_wave_num, _session_seed + _current_wave_num]
+	_last_battle_result = {
+		"victory": is_victory and (not is_wall_destroyed),
+		"defeat": (not is_victory) and (not is_wall_destroyed),
+		"game_over": is_wall_destroyed,
+		"wave": _current_wave_num,
+		"threat_budget": threat_budget,
+		"enemy_casualties": defeated_enemies_map,
+		"enemies_defeated_total": total_defeated_count,
+		"reward_eligibility": bool(rewards.get("reward_eligibility", false)),
+		"initial_fortress_hp": _battle_initial_wall_hp,
+		"final_fortress_hp": _fortress.current_hp if _fortress != null else 0,
+		"fortress_damage_taken": wall_damage_taken,
+		"wall_damage_taken": wall_damage_taken,
+		"total_dead_soldiers": total_dead_soldiers,
+		"casualties_by_role": role_casualties,
+		"casualties": role_casualties,
+		"breach_threat": wall_damage_taken,
+		"loot_gold": int(rewards.get("loot_gold", 0)),
+		"loot_monster_core": int(rewards.get("loot_monster_core", 0)),
+		"loot_monster_material": int(rewards.get("loot_monster_material", 0)),
+		"exp_per_hero": exp_per_hero,
+		"battle_exp_total": total_battle_exp,
+		"exp_distribution": exp_distribution,
+		"equipment_lost": 0,
+		"equipment_damaged": 0,
+		"heroes_killed": _battle_heroes_killed.duplicate(),
+		"heroes_survived": surviving_hero_ids,
+		"settlement_id": settlement_id,
+		"is_settled": false,
+		"tactical_resolved": true
+	}
+
+	if is_wall_destroyed:
+		if _state_machine.current_state == GameplayStateMachine.STATE_BATTLE:
+			_state_machine.transition_to(GameplayStateMachine.STATE_RESULT)
+		if _state_machine.current_state == GameplayStateMachine.STATE_RESULT:
+			_state_machine.transition_to(GameplayStateMachine.STATE_GAME_OVER)
+	else:
+		if _state_machine.current_state == GameplayStateMachine.STATE_BATTLE:
+			_state_machine.transition_to(GameplayStateMachine.STATE_RESULT)
 
 
 ## Akumulator waktu deterministik berbasis delta waktu nyata (Phase 6B).
@@ -2424,7 +2580,8 @@ func proceed_from_result() -> bool:
 		
 		# 5. Pasca-tempur Phase 3B: Kembalikan perlengkapan aktif & proses korban jiwa
 		var casualties: Dictionary = _last_battle_result.get("casualties", {})
-		if not casualties.is_empty():
+		var was_tactical_resolved: bool = bool(_last_battle_result.get("tactical_resolved", false))
+		if not casualties.is_empty() and not was_tactical_resolved:
 			_population.apply_casualties(casualties)
 
 		if not _active_deployments.is_empty():
@@ -2434,10 +2591,17 @@ func proceed_from_result() -> bool:
 			for comp in _active_deployments:
 				if comp is DeploymentComposition:
 					var c: DeploymentComposition = comp as DeploymentComposition
-					var role_deaths: int = int(remaining_deaths.get(c.resolved_role, 0))
-					var group_deaths: int = mini(c.count, role_deaths)
-					var group_survivors: int = c.count - group_deaths
-					remaining_deaths[c.resolved_role] = role_deaths - group_deaths
+					var group_deaths: int = 0
+					var group_survivors: int = 0
+					if was_tactical_resolved:
+						var init_cnt: int = int(_battle_initial_deployment_counts.get(c.composition_id, c.count))
+						group_survivors = clampi(c.count, 0, init_cnt)
+						group_deaths = maxi(0, init_cnt - group_survivors)
+					else:
+						var role_deaths: int = int(remaining_deaths.get(c.resolved_role, 0))
+						group_deaths = mini(c.count, role_deaths)
+						group_survivors = c.count - group_deaths
+						remaining_deaths[c.resolved_role] = role_deaths - group_deaths
 					
 					var carried_slots: Array[String] = [c.primary_weapon]
 					if c.secondary_weapon != "NONE":
@@ -2937,19 +3101,19 @@ func get_next_wave_intel() -> Dictionary:
 		"enemies": enemies,
 		"total_enemies": total_qty,
 		"special_traits": traits,
-		"arrival": "NORTH -> SOUTH (Lanes: LEFT / CENTER / RIGHT)"
+		"arrival": "NORTH -> SOUTH (Approach Lanes: LEFT / CENTER / RIGHT -> Wall)"
 	}
 
 
-## Read-model terpadu Northern Defense Line (1 HP pool otoritatif dari FortressModel tanpa sistem HP kedua)
-func get_defense_line_summary() -> Dictionary:
+## Read-model terpadu Wall (1 HP pool otoritatif dari FortressModel tanpa sistem HP kedua)
+func get_wall_summary() -> Dictionary:
 	var cur_hp: int = _fortress.current_hp if _fortress != null else 0
 	var max_hp: int = _fortress.max_hp if _fortress != null else 1000
 	var wall_dmg: int = (_fortress.wall_max_hp - _fortress.wall_hp) if _fortress != null else 0
 	var gate_dmg: int = (_fortress.gate_max_hp - _fortress.gate_hp) if _fortress != null else 0
-	var fort_dmg: int = maxi(0, max_hp - cur_hp)
+	var missing_hp: int = maxi(0, max_hp - cur_hp)
 	var target: String = "FORTRESS"
-	var needed: int = fort_dmg
+	var needed: int = missing_hp
 	if needed <= 0 and wall_dmg > 0:
 		target = "WALL"
 		needed = wall_dmg
@@ -2959,11 +3123,11 @@ func get_defense_line_summary() -> Dictionary:
 	var est_hp: int = mini(50, needed)
 	var est_cost: int = int(ceil(float(est_hp) * 0.15)) if est_hp > 0 else 0
 	var rep_workers: int = _worker_model.repair_workers if _worker_model != null else (_economy.repair_workers if _economy != null else 0)
-	var status: String = "DESTROYED" if cur_hp <= 0 else ("DAMAGED" if (fort_dmg > 0 or wall_dmg > 0 or gate_dmg > 0) else "INTACT")
+	var status: String = "DESTROYED" if cur_hp <= 0 else ("DAMAGED" if (missing_hp > 0 or wall_dmg > 0 or gate_dmg > 0) else "INTACT")
 	return {
 		"current_hp": cur_hp,
 		"max_hp": max_hp,
-		"missing_hp": fort_dmg,
+		"missing_hp": missing_hp,
 		"outer_damage_total": wall_dmg + gate_dmg,
 		"status": status,
 		"repair_workers": rep_workers,
@@ -2975,11 +3139,21 @@ func get_defense_line_summary() -> Dictionary:
 	}
 
 
-## Reparasi terpadu Northern Defense Line (mendelegasikan langsung ke repair_structure eksisting)
-func repair_defense_line(hp_amount: int = 50) -> bool:
-	var summary: Dictionary = get_defense_line_summary()
+## Reparasi terpadu Wall (mendelegasikan langsung ke repair_structure eksisting)
+func repair_wall(hp_amount: int = 50) -> bool:
+	var summary: Dictionary = get_wall_summary()
 	var target: String = str(summary.get("next_repair_target", "FORTRESS"))
 	return repair_structure(target, hp_amount)
+
+
+## Backward-compatible alias untuk get_wall_summary()
+func get_defense_line_summary() -> Dictionary:
+	return get_wall_summary()
+
+
+## Backward-compatible alias untuk repair_wall()
+func repair_defense_line(hp_amount: int = 50) -> bool:
+	return repair_wall(hp_amount)
 
 
 ## Cek kelayakan memulai proyek konstruksi
@@ -3339,6 +3513,7 @@ func _update_snapshot() -> void:
 		_active_commander_intents[PartyModel.PARTY_1_ID] = {
 			"intent": p1.tactical_intent,
 			"current_zone": p1.current_zone,
+			"tactical_zone": p1.tactical_zone,
 			"protected_target": p1.protected_target,
 			"focus_target": p1.focus_target,
 			"following_target": p1.following_target
@@ -3349,6 +3524,7 @@ func _update_snapshot() -> void:
 			_active_commander_intents[c.composition_id] = {
 				"intent": c.tactical_intent,
 				"current_zone": c.current_zone,
+				"tactical_zone": c.tactical_zone,
 				"protected_target": c.protected_target,
 				"focus_target": c.focus_target,
 				"following_target": c.following_target
@@ -3384,7 +3560,14 @@ func init_battlefield(wave_data: Dictionary = {}) -> void:
 	elif _current_wave_data.is_empty():
 		_current_wave_data = _simulation_runner.prepare_wave(_current_wave_num, _session_seed + _current_wave_num)
 
-	_battle_enemy_groups = EnemyArchetype.map_wave_to_enemy_groups(_current_wave_data)
+	_battle_initial_wall_hp = _fortress.current_hp if _fortress != null else 1000
+	_battle_initial_deployment_counts.clear()
+	for comp in _active_deployments:
+		if comp is DeploymentComposition:
+			var dc: DeploymentComposition = comp as DeploymentComposition
+			_battle_initial_deployment_counts[dc.composition_id] = dc.count
+
+	_battle_enemy_groups = EnemyArchetype.map_wave_to_enemy_groups(_current_wave_data, _session_seed + _current_wave_num * 131)
 	_battle_zone_pressure = {}
 	_accumulated_pressure = {}
 	_battle_casualties = {}

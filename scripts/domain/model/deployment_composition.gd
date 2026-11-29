@@ -26,6 +26,7 @@ var composition_id: String = ""         # Canonical identity: primary|secondary|
 var resolved_role: String = "SWORDSMAN" # Derived role for CombatEngine
 var reserved_equipment: Array = []      # Array[EquipmentModel] instances reserved for this group
 var current_zone: String = "GATE"       # Canonical battlefield zone (Phase 6C)
+var tactical_zone: int = 5              # 1..6 Player Defensive Zones (1..3 Front L/C/R, 4..6 Rear L/C/R)
 var formation: String = FORMATION_FRONTLINE # Canonical tactical stance (Phase 6C)
 var tactical_intent: String = "HOLD_POSITION" # Canonical commander intent (Phase 6D)
 var protected_target: String = ""
@@ -67,6 +68,7 @@ func _init(
 	resolved_role = resolve_role(primary_weapon, secondary_weapon, armor)
 	reserved_equipment = []
 	current_zone = p_zone.to_upper().strip_edges() if not p_zone.is_empty() else resolve_default_zone(resolved_role)
+	tactical_zone = canonical_to_tactical_zone(current_zone)
 	formation = p_formation.to_upper().strip_edges() if not p_formation.is_empty() else resolve_default_formation(resolved_role)
 
 
@@ -88,14 +90,51 @@ static func resolve_default_zone(role: String) -> String:
 			return "GATE"
 
 
+static func tactical_zone_to_canonical(tz: int) -> String:
+	match tz:
+		1: return "LEFT_FLANK"
+		2: return "CENTER_APPROACH"
+		3: return "RIGHT_FLANK"
+		4: return "WALL"
+		5: return "GATE"
+		6: return "WALL"
+		_: return "GATE"
+
+
+static func canonical_to_tactical_zone(zone_str: String, current_tz: int = 5) -> int:
+	match zone_str.strip_edges().to_upper():
+		"ZONE_1", "LEFT_FLANK": return 1
+		"ZONE_2", "CENTER_APPROACH": return 2
+		"ZONE_3", "RIGHT_FLANK": return 3
+		"ZONE_4": return 4
+		"ZONE_5", "GATE", "FORTRESS": return 5
+		"ZONE_6": return 6
+		"WALL": return 6 if current_tz == 6 else 4
+		_: return 5
+
+
+func set_tactical_zone(tz: int) -> bool:
+	if tz < 1 or tz > 6:
+		return false
+	tactical_zone = tz
+	current_zone = tactical_zone_to_canonical(tz)
+	return true
+
+
 func set_zone(new_zone: String) -> bool:
 	var z: String = new_zone.to_upper().strip_edges()
 	if z == "OUTER_FIELD" or z.is_empty():
+		return false
+	if z.begins_with("ZONE_"):
+		var num_str: String = z.substr(5)
+		if num_str.is_valid_int():
+			return set_tactical_zone(int(num_str))
 		return false
 	var valid_zones: Array[String] = ["LEFT_FLANK", "CENTER_APPROACH", "RIGHT_FLANK", "WALL", "GATE", "FORTRESS"]
 	if not (z in valid_zones):
 		return false
 	current_zone = z
+	tactical_zone = canonical_to_tactical_zone(z, tactical_zone)
 	return true
 
 
@@ -146,6 +185,7 @@ func clone() -> RefCounted:
 	copy.composition_id = composition_id
 	copy.resolved_role = resolved_role
 	copy.current_zone = current_zone
+	copy.tactical_zone = tactical_zone
 	copy.formation = formation
 	copy.tactical_intent = tactical_intent
 	copy.protected_target = protected_target
@@ -178,6 +218,7 @@ func to_dictionary() -> Dictionary:
 		"composition_id": composition_id,
 		"resolved_role": resolved_role,
 		"current_zone": current_zone,
+		"tactical_zone": tactical_zone,
 		"formation": formation,
 		"tactical_intent": tactical_intent,
 		"protected_target": protected_target,
@@ -200,6 +241,7 @@ static func from_dictionary(data: Dictionary) -> RefCounted:
 	comp.composition_id = str(data.get("composition_id", comp.composition_id))
 	comp.resolved_role = str(data.get("resolved_role", comp.resolved_role))
 	comp.current_zone = p_zone
+	comp.tactical_zone = clampi(int(data.get("tactical_zone", canonical_to_tactical_zone(p_zone))), 1, 6)
 	comp.formation = p_formation
 	comp.tactical_intent = str(data.get("tactical_intent", "HOLD_POSITION"))
 	comp.protected_target = str(data.get("protected_target", ""))
