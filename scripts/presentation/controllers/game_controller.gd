@@ -946,3 +946,97 @@ func refresh_merchant_stock(custom_seed: int = -1, custom_wave: int = -1) -> boo
 	if coordinator == null:
 		return false
 	return coordinator.refresh_merchant_stock(custom_seed, custom_wave)
+
+
+# ==============================================================================
+# PHASE 7E FORTRESS & HERO PROGRESSION ECONOMY DELEGATION
+# ==============================================================================
+
+func get_fortress_level() -> int:
+	if coordinator == null:
+		return 1
+	return coordinator.get_fortress_level()
+
+
+func get_soldier_capacity() -> int:
+	if coordinator == null:
+		return 18
+	return coordinator.get_soldier_capacity()
+
+
+func get_worker_capacity() -> int:
+	if coordinator == null:
+		return 18
+	return coordinator.get_worker_capacity()
+
+
+func get_warehouse_capacity() -> int:
+	if coordinator == null:
+		return 100
+	return coordinator.get_warehouse_capacity()
+
+
+func get_warehouse_used_capacity() -> int:
+	if coordinator == null:
+		return 0
+	return coordinator.get_warehouse_used_capacity()
+
+
+func get_hero_roster_capacity() -> int:
+	if coordinator == null:
+		return 6
+	return coordinator.get_hero_roster_capacity()
+
+
+func get_training_exp_yield() -> int:
+	if coordinator == null:
+		return 40
+	return coordinator.get_training_exp_yield()
+
+
+func get_blacksmith_max_tier() -> int:
+	if coordinator == null:
+		return 1
+	return coordinator.get_blacksmith_max_tier()
+
+
+func get_progression_summary() -> Dictionary:
+	if coordinator == null:
+		return {}
+	return coordinator.get_progression_summary()
+
+
+func get_building_upgrade_preview(building_id: String) -> Dictionary:
+	if coordinator == null:
+		return {}
+	return coordinator.get_building_upgrade_preview(building_id)
+
+
+func upgrade_building_with_result(building_id: String) -> Dictionary:
+	if coordinator == null:
+		return {"success": false, "reason": "NO_COORDINATOR"}
+	return coordinator.upgrade_building_with_result(building_id)
+
+
+func can_upgrade_fortress() -> bool:
+	if coordinator == null:
+		return false
+	return coordinator.can_upgrade_fortress()
+
+
+func upgrade_fortress() -> bool:
+	if coordinator == null:
+		return false
+	return coordinator.upgrade_fortress()
+
+
+func get_hero_ascension_preview(hero_id: String) -> Dictionary:
+	if coordinator == null:
+		return {}
+	return coordinator.get_hero_ascension_preview(hero_id)
+
+
+func ascend_hero_with_result(hero_id: String) -> Dictionary:
+	if coordinator == null:
+		return {"success": false, "reason": "NO_COORDINATOR"}
+	return coordinator.ascend_hero_with_result(hero_id)

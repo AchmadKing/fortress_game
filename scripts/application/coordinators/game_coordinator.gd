@@ -32,6 +32,7 @@ const EnemyArchetype = preload("res://scripts/domain/model/enemy_archetype.gd")
 const EnemyGroup = preload("res://scripts/domain/model/enemy_group.gd")
 const ResourceLedger = preload("res://scripts/domain/model/resource_ledger.gd")
 const MerchantModel = preload("res://scripts/domain/model/merchant_model.gd")
+const ProgressionRules = preload("res://scripts/domain/model/progression_rules.gd")
 
 const HERO_RECRUITMENT_COST_DEFAULT: int = 500
 
@@ -166,6 +167,10 @@ func start_new_session(session_id: String = "session_proto", seed_val: int = 123
 	_unpaid_upkeep_amount = 0
 	_last_upkeep_attempt.clear()
 	_current_state.merchant_data = {}
+	_current_state.buildings_data = []
+	_current_state.fortress_data = {}
+	_current_state.population_data = {}
+	_current_state.progression_data = {}
 
 	_init_default_domain_models()
 
@@ -192,10 +197,14 @@ func allocate_workers(repair: int, blacksmith: int, construction: int) -> bool:
 	return ok
 
 
-## Rekrutmen serdadu dari warga sipil secara zero-sum
+## Rekrutmen serdadu dari warga sipil secara zero-sum (mematuhi kapasitas Barak Phase 7E)
 func recruit_soldier(role: String, count: int = 1) -> bool:
 	if _state_machine.current_state != GameplayStateMachine.STATE_PREPARATION:
 		push_warning("recruit_soldier hanya diizinkan pada fase PREPARATION")
+		return false
+	if is_game_over() or _population == null or count < 1:
+		return false
+	if _population.get_total_soldiers() + count > get_soldier_capacity():
 		return false
 	var ok: bool = _population.recruit_soldier(role, count)
 	if ok:
@@ -1018,7 +1027,11 @@ func get_blacksmith_workers() -> int:
 
 
 func get_blacksmith_discount() -> float:
-	return _economy.get_blacksmith_discount() if _economy != null else 0.0
+	var worker_disc: float = _economy.get_blacksmith_discount() if _economy != null else 0.0
+	var smith_b: BuildingModel = get_building("blacksmith")
+	var smith_lvl: int = smith_b.level if smith_b != null else 1
+	var level_bonus: float = ProgressionRules.get_blacksmith_bonus_discount(smith_lvl)
+	return clampf(worker_disc + level_bonus, 0.0, ProgressionRules.PROVISIONAL_BLACKSMITH_TOTAL_DISCOUNT_CAP)
 
 
 func get_equipment_repair_cost(eq_type: String, count: int = 1) -> int:
@@ -1187,60 +1200,138 @@ func swap_hero_equipment(hero_id: String, slot: String, new_eq_type: String) -> 
 	return equip_hero(hero_id, slot, eq)
 
 
-## Melakukan ascension bintang hero secara atomik (membutuhkan gold dan syarat ascension terpenuhi)
-func ascend_hero(hero_id: String) -> bool:
-	if _state_machine.current_state == GameplayStateMachine.STATE_BATTLE:
+## Pratinjau persyaratan dan biaya ascension pahlawan (Phase 7E)
+func get_hero_ascension_preview(hero_id: String) -> Dictionary:
+	var hero := get_hero(hero_id)
+	if hero == null:
+		return {
+			"valid": false,
+			"can_ascend": false,
+			"reason": "INVALID_HERO",
+			"hero_id": hero_id,
+			"costs": {}
+		}
+	var cur_star: int = hero.current_star
+	var pot_star: int = hero.potential_star
+	var costs: Dictionary = ProgressionRules.get_hero_ascension_total_cost(cur_star)
+	var reason: String = "OK"
+	var eligible: bool = true
+
+	if is_game_over():
+		eligible = false
+		reason = "GAME_OVER_LOCKED"
+	elif _state_machine != null and _state_machine.current_state == GameplayStateMachine.STATE_BATTLE:
+		eligible = false
+		reason = "BATTLE_LOCKED"
+	elif not _is_progression_state_valid():
+		eligible = false
+		reason = "INVALID_STATE"
+	elif not hero.is_alive or hero.lifecycle_state == HeroLifecycleState.PERMADEATH:
+		eligible = false
+		reason = "HERO_DEAD"
+	elif cur_star >= pot_star or cur_star >= 5:
+		eligible = false
+		reason = "MAX_POTENTIAL_STAR"
+	elif not hero.can_ascend():
+		eligible = false
+		reason = "LEVEL_CAP_NOT_REACHED"
+	elif costs.is_empty():
+		eligible = false
+		reason = "INVALID_COST"
+	elif not can_afford_resources(costs):
+		eligible = false
+		var gold_need: int = int(costs.get(ResourceLedger.RESOURCE_GOLD, 0))
+		if not can_afford_resource(ResourceLedger.RESOURCE_GOLD, gold_need):
+			reason = "INSUFFICIENT_GOLD"
+		else:
+			reason = "INSUFFICIENT_MATERIAL"
+
+	return {
+		"valid": true,
+		"can_ascend": eligible,
+		"reason": reason,
+		"hero_id": hero.hero_id,
+		"current_star": cur_star,
+		"target_star": mini(cur_star + 1, pot_star),
+		"potential_star": pot_star,
+		"level": hero.level,
+		"required_level": hero.get_level_cap(),
+		"gold_cost": int(costs.get(ResourceLedger.RESOURCE_GOLD, 0)),
+		"costs": costs.duplicate(true)
+	}
+
+
+## Melakukan ascension bintang hero secara atomik dengan hasil terstruktur (Phase 7E)
+func ascend_hero_with_result(hero_id: String) -> Dictionary:
+	var preview: Dictionary = get_hero_ascension_preview(hero_id)
+	var res_before: Dictionary = get_all_resources()
+	var result: Dictionary = {
+		"success": false,
+		"reason": str(preview.get("reason", "INVALID")),
+		"hero_id": hero_id,
+		"star_before": int(preview.get("current_star", 0)),
+		"star_after": int(preview.get("current_star", 0)),
+		"costs": (preview.get("costs", {}) as Dictionary).duplicate(true),
+		"resources_before": res_before.duplicate(true),
+		"resources_after": res_before.duplicate(true)
+	}
+
+	if _state_machine != null and _state_machine.current_state == GameplayStateMachine.STATE_BATTLE:
 		push_warning("ascend_hero dilarang pada fase BATTLE (Battle Lock)")
-		return false
+		return result
+	if is_game_over():
+		push_warning("ascend_hero dilarang pada status GAME_OVER")
+		return result
+	if not bool(preview.get("can_ascend", false)):
+		return result
 
 	var hero := get_hero(hero_id)
-	if hero == null or not hero.is_alive:
-		return false
+	var costs: Dictionary = preview["costs"]
+	var prev_star: int = hero.current_star
 
-	if not hero.can_ascend():
-		return false
+	# Transaksi multi-resource atomik via ResourceLedger (Gold kanonikal + material provisi bintang tinggi)
+	if not _resource_ledger.spend_resources(costs):
+		result["reason"] = "RESOURCE_SPEND_FAILED"
+		return result
 
-	var cost: int = hero.get_ascension_cost()
-	if not can_afford_resource(ResourceLedger.RESOURCE_GOLD, cost):
-		return false
-
-	# Transaksi atomik via ResourceLedger:
-	if not spend_resource(ResourceLedger.RESOURCE_GOLD, cost):
-		return false
-	var success: bool = hero.ascend()
-	if not success:
-		add_resource(ResourceLedger.RESOURCE_GOLD, cost)
-		return false
+	var ok_asc: bool = hero.ascend()
+	if not ok_asc or hero.current_star != prev_star + 1 or not hero.validate_invariants():
+		hero.current_star = prev_star
+		_resource_ledger.add_resources(costs)
+		result["reason"] = "ASCENSION_MUTATION_FAILED"
+		return result
 
 	_update_snapshot()
 	state_changed.emit(_current_state.clone())
-	return true
+
+	result["success"] = true
+	result["reason"] = "OK"
+	result["star_after"] = hero.current_star
+	result["resources_after"] = get_all_resources()
+	return result
+
+
+## Melakukan ascension bintang hero secara atomik (membutuhkan gold + syarat material bintang tinggi)
+func ascend_hero(hero_id: String) -> bool:
+	return bool(ascend_hero_with_result(hero_id).get("success", false))
 
 
 ## Memvalidasi apakah pahlawan memenuhi syarat untuk ascension bintang
 func can_ascend_hero(hero_id: String) -> bool:
-	if _state_machine.current_state == GameplayStateMachine.STATE_BATTLE:
-		return false
-	if is_game_over():
-		return false
-	var hero := get_hero(hero_id)
-	if hero == null or not hero.is_alive or hero.lifecycle_state == HeroLifecycleState.PERMADEATH:
-		return false
-	if not hero.can_ascend():
-		return false
-	var cost: int = hero.get_ascension_cost()
-	return can_afford_resource(ResourceLedger.RESOURCE_GOLD, cost)
+	return bool(get_hero_ascension_preview(hero_id).get("can_ascend", false))
 
 
 # ==============================================================================
 # PHASE 4C HERO RECRUITMENT & ROSTER MANAGEMENT
 # ==============================================================================
 
-## Memvalidasi apakah benteng dapat merekrut pahlawan baru (biaya 500 gold dan bukan fase BATTLE)
+## Memvalidasi apakah benteng dapat merekrut pahlawan baru (biaya 500 gold, kapasitas guild, dan bukan fase BATTLE)
 func can_recruit_hero() -> bool:
 	if _state_machine.current_state == GameplayStateMachine.STATE_BATTLE:
 		return false
 	if is_game_over():
+		return false
+	if get_living_hero_count() >= get_hero_roster_capacity():
 		return false
 	return can_afford_resource(ResourceLedger.RESOURCE_GOLD, HERO_RECRUITMENT_COST_DEFAULT)
 
@@ -1348,9 +1439,13 @@ func recruit_hero(
 	p_id: String = "",
 	p_name: String = ""
 ) -> HeroModel:
-	# 1. Validasi Battle Lock
+	# 1. Validasi Battle Lock, Game Over & Kapasitas Mercenary Guild
 	if _state_machine.current_state == GameplayStateMachine.STATE_BATTLE:
 		push_warning("recruit_hero dilarang pada fase BATTLE (Battle Lock)")
+		return null
+	if is_game_over():
+		return null
+	if get_living_hero_count() >= get_hero_roster_capacity():
 		return null
 
 	# 2. Tentukan kandidat HeroModel
@@ -1447,7 +1542,7 @@ func train_hero(hero_id: String) -> bool:
 		return false
 
 	# Eksekusi latihan secara atomik
-	hero.train(40, 15)
+	hero.train(get_training_exp_yield(), 15)
 	_hero_training_wave_tracker[hero.hero_id] = _current_wave_num
 
 	_update_snapshot()
@@ -2377,12 +2472,14 @@ func proceed_from_result() -> bool:
 # PHASE 5: FORTRESS, POPULATION, WORKER, BUILDING, REPAIR & CONSTRUCTION
 # ==============================================================================
 
-## Konversi warga sipil menjadi tenaga kerja (Zero-Sum)
+## Konversi warga sipil menjadi tenaga kerja (Zero-Sum, mematuhi kapasitas Construction Area Phase 7E)
 func convert_civilian_to_worker(count: int = 1) -> bool:
 	if _state_machine.current_state == GameplayStateMachine.STATE_BATTLE:
 		push_warning("convert_civilian_to_worker dilarang pada fase BATTLE (Battle Lock)")
 		return false
-	if count < 1 or _population == null or _population.civilians < count:
+	if is_game_over() or count < 1 or _population == null or _population.civilians < count:
+		return false
+	if _population.workers + count > get_worker_capacity():
 		return false
 	var ok: bool = _population.civilian_to_worker(count)
 	if ok:
@@ -2466,25 +2563,257 @@ func get_buildings() -> Array:
 	return _buildings.values()
 
 
-## Cek kelayakan peningkatan fasilitas
+# ==============================================================================
+# PHASE 7E: FORTRESS, BUILDING & CAPACITY PROGRESSION ECONOMY
+# ==============================================================================
+
+func _is_progression_state_valid() -> bool:
+	if _state_machine == null:
+		return false
+	var st: String = _state_machine.current_state
+	return st == GameplayStateMachine.STATE_PREPARATION or st == GameplayStateMachine.STATE_RECOVERY or st == GameplayStateMachine.STATE_WAVE_PREVIEW
+
+
+func get_fortress_level() -> int:
+	var f_b: BuildingModel = get_building("fortress_main")
+	return f_b.level if f_b != null else (_fortress.upgrade_tier if _fortress != null else 1)
+
+
+func get_soldier_capacity() -> int:
+	var b: BuildingModel = get_building("barracks")
+	return ProgressionRules.get_soldier_capacity(b.level if b != null else 1)
+
+
+func get_worker_capacity() -> int:
+	var b: BuildingModel = get_building("construction_area")
+	return ProgressionRules.get_worker_capacity(b.level if b != null else 1)
+
+
+func get_warehouse_capacity() -> int:
+	var b: BuildingModel = get_building("warehouse")
+	return ProgressionRules.get_warehouse_capacity(b.level if b != null else 1)
+
+
+func get_warehouse_used_capacity() -> int:
+	var total: int = 0
+	for item in _warehouse:
+		if item is EquipmentModel:
+			total += (item as EquipmentModel).quantity
+	return total
+
+
+func get_hero_roster_capacity() -> int:
+	var b: BuildingModel = get_building("mercenary_guild")
+	return ProgressionRules.get_hero_roster_capacity(b.level if b != null else 1)
+
+
+func get_living_hero_count() -> int:
+	var total: int = 0
+	for h in _heroes:
+		if h is HeroModel and (h as HeroModel).is_alive and (h as HeroModel).lifecycle_state != HeroLifecycleState.PERMADEATH:
+			total += 1
+	return total
+
+
+func get_training_exp_yield() -> int:
+	var b: BuildingModel = get_building("training_facility")
+	return ProgressionRules.get_training_exp_yield(b.level if b != null else 1)
+
+
+func get_blacksmith_max_tier() -> int:
+	var b: BuildingModel = get_building("blacksmith")
+	return ProgressionRules.get_blacksmith_max_tier(b.level if b != null else 1)
+
+
+func get_progression_summary() -> Dictionary:
+	var smith_b: BuildingModel = get_building("blacksmith")
+	var smith_lvl: int = smith_b.level if smith_b != null else 1
+	return {
+		"fortress_level": get_fortress_level(),
+		"soldier_capacity": get_soldier_capacity(),
+		"worker_capacity": get_worker_capacity(),
+		"warehouse_capacity": get_warehouse_capacity(),
+		"warehouse_used": get_warehouse_used_capacity(),
+		"hero_roster_capacity": get_hero_roster_capacity(),
+		"living_heroes": get_living_hero_count(),
+		"housing_capacity": _population.housing_capacity if _population != null else ProgressionRules.get_housing_capacity(get_fortress_level()),
+		"training_exp_yield": get_training_exp_yield(),
+		"blacksmith_level_bonus_discount": ProgressionRules.get_blacksmith_bonus_discount(smith_lvl),
+		"blacksmith_total_discount": get_blacksmith_discount(),
+		"blacksmith_max_tier": get_blacksmith_max_tier()
+	}
+
+
+## Pratinjau lengkap biaya, prasyarat, efek, dan kelayakan peningkatan bangunan (Phase 7E)
+func get_building_upgrade_preview(building_id: String) -> Dictionary:
+	var b: BuildingModel = get_building(building_id)
+	if b == null:
+		return {
+			"valid": false,
+			"can_upgrade": false,
+			"reason": "INVALID_BUILDING",
+			"building_id": building_id,
+			"costs": {}
+		}
+
+	var cur_lvl: int = b.level
+	var max_lvl: int = b.max_level
+	var target_lvl: int = cur_lvl + 1
+	var f_lvl: int = get_fortress_level()
+	var req_fortress: int = ProgressionRules.get_required_fortress_level(b.building_type, target_lvl)
+	var meets_req: bool = ProgressionRules.meets_fortress_requirement(b.building_type, target_lvl, f_lvl)
+	var costs: Dictionary = ProgressionRules.get_building_upgrade_cost(b.building_type, cur_lvl, max_lvl)
+	var effect: Dictionary = ProgressionRules.get_building_level_effect(b.building_type, mini(target_lvl, max_lvl))
+
+	var eligible: bool = true
+	var reason: String = "OK"
+
+	if is_game_over():
+		eligible = false
+		reason = "GAME_OVER_LOCKED"
+	elif _state_machine != null and _state_machine.current_state == GameplayStateMachine.STATE_BATTLE:
+		eligible = false
+		reason = "BATTLE_LOCKED"
+	elif not _is_progression_state_valid():
+		eligible = false
+		reason = "INVALID_STATE"
+	elif not b.is_built:
+		eligible = false
+		reason = "BUILDING_NOT_BUILT"
+	elif not b.can_upgrade() or cur_lvl >= max_lvl:
+		eligible = false
+		reason = "MAX_LEVEL_REACHED"
+	elif not meets_req:
+		eligible = false
+		reason = "FORTRESS_LEVEL_REQUIRED"
+	elif costs.is_empty():
+		eligible = false
+		reason = "INVALID_COST"
+	elif not can_afford_resources(costs):
+		eligible = false
+		if not can_afford_resource(ResourceLedger.RESOURCE_GOLD, int(costs.get(ResourceLedger.RESOURCE_GOLD, 0))):
+			reason = "INSUFFICIENT_GOLD"
+		elif not can_afford_resource(ResourceLedger.RESOURCE_BASIC_MATERIAL, int(costs.get(ResourceLedger.RESOURCE_BASIC_MATERIAL, 0))):
+			reason = "INSUFFICIENT_BASIC_MATERIAL"
+		elif not can_afford_resource(ResourceLedger.RESOURCE_RARE_MATERIAL, int(costs.get(ResourceLedger.RESOURCE_RARE_MATERIAL, 0))):
+			reason = "INSUFFICIENT_RARE_MATERIAL"
+		else:
+			reason = "INSUFFICIENT_RESOURCES"
+
+	return {
+		"valid": true,
+		"can_upgrade": eligible,
+		"reason": reason,
+		"building_id": b.building_id,
+		"building_type": b.building_type,
+		"building_name": b.building_name,
+		"current_level": cur_lvl,
+		"target_level": mini(target_lvl, max_lvl),
+		"max_level": max_lvl,
+		"required_fortress_level": req_fortress,
+		"meets_fortress_requirement": meets_req,
+		"costs": costs.duplicate(true),
+		"effect": effect.duplicate(true)
+	}
+
+
+## Cek kelayakan peningkatan fasilitas (memvalidasi state, prasyarat benteng, dan kecukupan resource)
 func can_upgrade_building(building_id: String) -> bool:
-	var b: BuildingModel = get_building(building_id)
-	return b != null and b.can_upgrade()
+	return bool(get_building_upgrade_preview(building_id).get("can_upgrade", false))
 
 
-## Tingkatkan fasilitas gedung secara langsung
-func upgrade_building(building_id: String) -> bool:
-	if _state_machine.current_state == GameplayStateMachine.STATE_BATTLE:
+## Menerapkan efek fungsional deterministik pasca kenaikan level bangunan (dipakai oleh upgrade & construction)
+func _apply_building_level_effect(b: BuildingModel) -> void:
+	if b == null:
+		return
+	match b.building_type:
+		BuildingModel.TYPE_FORTRESS:
+			if _fortress != null:
+				_fortress.upgrade_fortress(
+					ProgressionRules.PROVISIONAL_FORTRESS_HP_BONUS_PER_LEVEL,
+					ProgressionRules.PROVISIONAL_FORTRESS_ARMOR_BONUS_PER_LEVEL
+				)
+				_fortress.upgrade_tier = b.level
+			if _population != null:
+				_population.housing_capacity = ProgressionRules.get_housing_capacity(b.level)
+		BuildingModel.TYPE_WALL:
+			if _fortress != null:
+				_fortress.upgrade_wall(ProgressionRules.PROVISIONAL_WALL_HP_BONUS_PER_LEVEL)
+		BuildingModel.TYPE_GATE:
+			if _fortress != null:
+				_fortress.upgrade_gate(ProgressionRules.PROVISIONAL_GATE_HP_BONUS_PER_LEVEL)
+
+
+## Eksekusi peningkatan bangunan secara atomik dengan hasil transaksi terstruktur (Phase 7E)
+func upgrade_building_with_result(building_id: String) -> Dictionary:
+	var preview: Dictionary = get_building_upgrade_preview(building_id)
+	var res_before: Dictionary = get_all_resources()
+	var result: Dictionary = {
+		"success": false,
+		"reason": str(preview.get("reason", "INVALID")),
+		"building_id": building_id,
+		"building_type": str(preview.get("building_type", "")),
+		"level_before": int(preview.get("current_level", 0)),
+		"level_after": int(preview.get("current_level", 0)),
+		"costs": (preview.get("costs", {}) as Dictionary).duplicate(true),
+		"effect": (preview.get("effect", {}) as Dictionary).duplicate(true),
+		"resources_before": res_before.duplicate(true),
+		"resources_after": res_before.duplicate(true)
+	}
+
+	if _state_machine != null and _state_machine.current_state == GameplayStateMachine.STATE_BATTLE:
 		push_warning("upgrade_building dilarang pada fase BATTLE (Battle Lock)")
-		return false
+		return result
+	if is_game_over():
+		push_warning("upgrade_building dilarang pada status GAME_OVER")
+		return result
+	if not bool(preview.get("can_upgrade", false)):
+		return result
+
 	var b: BuildingModel = get_building(building_id)
-	if b == null or not b.can_upgrade():
-		return false
-	var ok: bool = b.upgrade()
-	if ok:
-		_update_snapshot()
-		state_changed.emit(_current_state.clone())
-	return ok
+	var costs: Dictionary = preview["costs"]
+	var prev_lvl: int = b.level
+
+	# 1. Spend multi-resource atomik melalui ResourceLedger
+	if not _resource_ledger.spend_resources(costs):
+		result["reason"] = "RESOURCE_SPEND_FAILED"
+		return result
+
+	# 2. Mutasi level bangunan & verifikasi post-condition
+	var ok_up: bool = b.upgrade()
+	if not ok_up or b.level != prev_lvl + 1 or not b.validate_invariants():
+		b.level = prev_lvl
+		_resource_ledger.add_resources(costs)
+		result["reason"] = "UPGRADE_MUTATION_FAILED"
+		return result
+
+	# 3. Terapkan efek deterministik (Fortress/Wall/Gate HP, Armor, Housing, dll.)
+	_apply_building_level_effect(b)
+
+	# 4. Sinkronkan snapshot & pancarkan sinyal reaktif
+	_update_snapshot()
+	state_changed.emit(_current_state.clone())
+
+	result["success"] = true
+	result["reason"] = "OK"
+	result["level_after"] = b.level
+	result["resources_after"] = get_all_resources()
+	return result
+
+
+## Tingkatkan fasilitas gedung secara atomik via ResourceLedger
+func upgrade_building(building_id: String) -> bool:
+	return bool(upgrade_building_with_result(building_id).get("success", false))
+
+
+## Cek kelayakan peningkatan benteng utama (mendelegasikan ke fortress_main tanpa duplikasi)
+func can_upgrade_fortress() -> bool:
+	return can_upgrade_building("fortress_main")
+
+
+## Tingkatkan benteng utama secara atomik (mendelegasikan ke fortress_main tanpa duplikasi)
+func upgrade_fortress() -> bool:
+	return upgrade_building("fortress_main")
 
 
 ## Validasi kelayakan perbaikan struktur fisik benteng (Fortress, Wall, Gate)
@@ -2557,7 +2886,7 @@ func repair_structure(target: String, hp_amount: int) -> bool:
 
 ## Cek kelayakan memulai proyek konstruksi
 func can_start_construction(target_building_id: String, gold_cost: int, target_progress: int) -> bool:
-	if _state_machine.current_state == GameplayStateMachine.STATE_BATTLE:
+	if _state_machine.current_state == GameplayStateMachine.STATE_BATTLE or is_game_over():
 		return false
 	if gold_cost < 0 or target_progress <= 0:
 		return false
@@ -2602,7 +2931,8 @@ func advance_construction(progress_delta: int) -> bool:
 		var bid: String = str(_active_construction.get("target_building_id", ""))
 		var b: BuildingModel = get_building(bid)
 		if b != null and b.can_upgrade():
-			b.upgrade()
+			if b.upgrade():
+				_apply_building_level_effect(b)
 	_update_snapshot()
 	state_changed.emit(_current_state.clone())
 	return true
@@ -2610,8 +2940,8 @@ func advance_construction(progress_delta: int) -> bool:
 
 ## Membatalkan proyek konstruksi aktif dan melakukan refund kas emas
 func cancel_construction() -> bool:
-	if _state_machine.current_state == GameplayStateMachine.STATE_BATTLE:
-		push_warning("cancel_construction dilarang pada fase BATTLE (Battle Lock)")
+	if _state_machine.current_state == GameplayStateMachine.STATE_BATTLE or is_game_over():
+		push_warning("cancel_construction dilarang pada fase BATTLE atau GAME_OVER")
 		return false
 	if _active_construction.is_empty():
 		return false
@@ -2693,6 +3023,41 @@ func _init_default_domain_models() -> void:
 		"mercenary_guild": BuildingModel.new("mercenary_guild", BuildingModel.TYPE_MERCENARY_GUILD, "Mercenary Guild", 1, true, 5),
 		"construction_area": BuildingModel.new("construction_area", BuildingModel.TYPE_CONSTRUCTION_AREA, "Area Pembangunan", 1, true, 5),
 	}
+
+	# Phase 7E: Pulihkan level bangunan, stat benteng, & kapasitas housing jika snapshot membawa state tersimpan
+	if _current_state != null:
+		if not _current_state.buildings_data.is_empty():
+			for bd in _current_state.buildings_data:
+				if bd is Dictionary:
+					var bid: String = str(bd.get("building_id", ""))
+					if _buildings.has(bid):
+						var restored_b: BuildingModel = BuildingModel.from_dictionary(bd as Dictionary)
+						if restored_b != null and restored_b.validate_invariants():
+							_buildings[bid] = restored_b
+		if not _current_state.fortress_data.is_empty() and _fortress != null:
+			var fd: Dictionary = _current_state.fortress_data
+			_fortress.max_hp = maxi(100, int(fd.get("max_hp", _fortress.max_hp)))
+			_fortress.current_hp = clampi(int(fd.get("current_hp", _fortress.max_hp)), 0, _fortress.max_hp)
+			_fortress.armor = maxi(0, int(fd.get("armor", _fortress.armor)))
+			_fortress.upgrade_tier = maxi(1, int(fd.get("upgrade_tier", get_fortress_level())))
+			_fortress.wall_max_hp = maxi(50, int(fd.get("wall_max_hp", _fortress.wall_max_hp)))
+			_fortress.wall_hp = clampi(int(fd.get("wall_hp", _fortress.wall_max_hp)), 0, _fortress.wall_max_hp)
+			_fortress.gate_max_hp = maxi(50, int(fd.get("gate_max_hp", _fortress.gate_max_hp)))
+			_fortress.gate_hp = clampi(int(fd.get("gate_hp", _fortress.gate_max_hp)), 0, _fortress.gate_max_hp)
+		if not _current_state.population_data.is_empty() and _population != null:
+			var pd: Dictionary = _current_state.population_data
+			_population.housing_capacity = maxi(10, int(pd.get("housing_capacity", ProgressionRules.get_housing_capacity(get_fortress_level()))))
+		if not _current_state.heroes_data.is_empty():
+			for hd in _current_state.heroes_data:
+				if hd is Dictionary:
+					var hid: String = str(hd.get("hero_id", ""))
+					var existing_h: HeroModel = get_hero(hid)
+					if existing_h != null:
+						existing_h.current_star = clampi(int(hd.get("current_star", existing_h.current_star)), 1, 5)
+						existing_h.potential_star = clampi(int(hd.get("potential_star", existing_h.potential_star)), existing_h.current_star, 5)
+						existing_h.level = maxi(1, int(hd.get("level", existing_h.level)))
+						existing_h.current_exp = maxi(0, int(hd.get("current_exp", existing_h.current_exp)))
+
 	_worker_model = WorkerModel.new(_population.workers, 100)
 	_active_repair = {}
 	_active_construction = {}
@@ -2786,6 +3151,7 @@ func _update_snapshot() -> void:
 				"level_cap": hero.get_level_cap(),
 				"can_ascend": hero.can_ascend(),
 				"ascension_cost": hero.get_ascension_cost(),
+				"ascension_resource_cost": ProgressionRules.get_hero_ascension_total_cost(hero.current_star),
 				"fatigue": hero.fatigue,
 				"morale": hero.morale,
 				"trained_this_wave": has_hero_trained_this_wave(hero.hero_id),
@@ -2839,9 +3205,19 @@ func _update_snapshot() -> void:
 	_current_state.worker_data = _worker_model.to_dictionary() if _worker_model != null else {}
 
 	_current_state.buildings_data = []
+	var cur_fortress_lvl: int = get_fortress_level()
 	for b in _buildings.values():
 		if b is BuildingModel:
-			_current_state.buildings_data.append((b as BuildingModel).to_dictionary())
+			var b_obj: BuildingModel = b as BuildingModel
+			var b_dict: Dictionary = b_obj.to_dictionary()
+			var next_cost: Dictionary = ProgressionRules.get_building_upgrade_cost(b_obj.building_type, b_obj.level, b_obj.max_level)
+			var req_ok: bool = ProgressionRules.meets_fortress_requirement(b_obj.building_type, b_obj.level + 1, cur_fortress_lvl)
+			b_dict["next_upgrade_cost"] = next_cost
+			b_dict["meets_fortress_requirement"] = req_ok
+			b_dict["can_upgrade_now"] = can_upgrade_building(b_obj.building_id)
+			_current_state.buildings_data.append(b_dict)
+
+	_current_state.progression_data = get_progression_summary()
 
 	_current_state.active_repair_data = _active_repair.duplicate(true)
 	_current_state.active_construction_data = _active_construction.duplicate(true)

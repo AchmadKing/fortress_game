@@ -65,8 +65,13 @@ Tujuan tahap ini adalah membuat proyek mudah dikembangkan, mudah dipahami AI, mu
       - Pembelian tunggal & bulk atomik melalui `GameController → GameCoordinator → MerchantModel → ResourceLedger` dengan strict rollback.
       - Penyegaran stok deterministik berbasis wave & seed tanpa real-time timer, terkunci saat `BATTLE` & `GAME_OVER`.
       - Isolasi snapshot deep-copy `merchant_data` dan integrasi panel debug `MERCHANT / SUPPLY DEPOT` di `PrototypeDebugView`.
-    - `Sub-Phase 7E — Fortress & Hero Progression Economy`: **NEXT / LOCKED (PENDING APPROVAL)**
-    - `Sub-Phase 7F — Economy & Merchant UX Integration`: **PLANNED / LOCKED**
+    - `Sub-Phase 7E — Fortress & Hero Progression Economy`: **COMPLETED / VERIFIED** (54/54 tests PASS).
+      - Otoritas aturan progresi murni `ProgressionRules` dengan konfigurasi biaya & kapasitas terpusat (**PROVISIONAL / CONFIG CANDIDATE**).
+      - Upgrade atomik multi-resource 9 fasilitas benteng (Lv 1–5) via `ResourceLedger` dengan gerbang level `fortress_main` dan rollback penuh.
+      - Kurva kapasitas deterministik (Soldier, Worker, Warehouse, Hero Roster, Housing), bonus stat Fortress/Wall/Gate, diskon Blacksmith, dan efisiensi Training Facility.
+      - Integrasi ascension pahlawan bintang tinggi (`3★→5★`) sambil mempertahankan formula Gold kanonikal `current_star * 150`.
+      - Isolasi snapshot deep-copy `progression_data`, kunci state (`BATTLE`/`GAME_OVER`), dan referensi teknis `plans/PHASE_7E_PROGRESSION_IMPLEMENTATION.md`.
+    - `Sub-Phase 7F — Economy & Merchant UX Integration`: **NEXT / LOCKED (PENDING APPROVAL)**
     - `Sub-Phase 7G — Full Economy Verification & Phase 7 Exit Gate`: **PLANNED / LOCKED**
 - **Fase Berikutnya (Locked)**:
   - `Phase 8 — Content Implementation`: **LOCKED**

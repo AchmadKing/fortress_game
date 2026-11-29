@@ -10,8 +10,8 @@
   - **Sub-Phase 7B — Battle Reward Settlement & Loot Engine**: **COMPLETED / VERIFIED** (35/35 tests PASS).
   - **Sub-Phase 7C — Expense Normalization & Dynamic Sinks**: **COMPLETED / VERIFIED** (38/38 tests PASS).
   - **Sub-Phase 7D — Merchant & Supply Depot System**: **COMPLETED / VERIFIED** (50/50 tests PASS).
-  - **Sub-Phase 7E — Fortress & Hero Progression Economy**: **NEXT / LOCKED (PENDING APPROVAL)**
-  - **Sub-Phase 7F — Economy & Merchant UX Integration**: **PLANNED / LOCKED**
+  - **Sub-Phase 7E — Fortress & Hero Progression Economy**: **COMPLETED / VERIFIED** (54/54 tests PASS).
+  - **Sub-Phase 7F — Economy & Merchant UX Integration**: **NEXT / LOCKED (PENDING APPROVAL)**
   - **Sub-Phase 7G — Full Economy Verification & Phase 7 Exit Gate**: **PLANNED / LOCKED**
 - **Phase 8 — Content Implementation**: **LOCKED**
 - **Phase 9 — Visual / UI / Pixel Art Integration**: **LOCKED**
@@ -42,7 +42,8 @@ Dokumen perencanaan Phase 6 tersedia di [plans/PHASE_6_TACTICAL_BATTLE_PLAN.md](
   - **Phase 7B — Battle Reward Settlement & Loot Engine**: **COMPLETED / VERIFIED** (35/35 tests PASS, 26 suites Full Regression PASS, Smoke Playtest PASS).
   - **Phase 7C — Expense Normalization & Dynamic Sinks**: **COMPLETED / VERIFIED** (38/38 tests PASS, 27 suites Full Regression PASS, Smoke Playtest PASS).
   - **Phase 7D — Merchant & Supply Depot System**: **COMPLETED / VERIFIED** (50/50 tests PASS, 28 suites Full Regression PASS, 1.127 tests + Smoke Playtest PASS).
-  - **Phase 7E s/d 7G**: **PLANNED / LOCKED**
+  - **Phase 7E — Fortress & Hero Progression Economy**: **COMPLETED / VERIFIED** (54/54 tests PASS, 29 suites Full Regression PASS, 1.181 tests + Smoke Playtest PASS).
+  - **Phase 7F s/d 7G**: **PLANNED / LOCKED**
 - **Phase 8 — Content Implementation**: **LOCKED**
 - **Phase 9 — Visual / UI / Pixel Art Integration**: **LOCKED**
 - **Phase 10 — Save/Load, Mobile Optimization & Polish**: **LOCKED**
@@ -52,8 +53,8 @@ Dokumen perencanaan Phase 6 tersedia di [plans/PHASE_6_TACTICAL_BATTLE_PLAN.md](
 ### Aturan & Batasan Saat Ini
 
 > [!IMPORTANT]
-> **SUB-FASE 7D TELAH SELESAI DAN TERVERIFIKASI (COMPLETED / VERIFIED).**
-> **SUB-FASE 7E (Fortress & Hero Progression Economy) BERSTATUS NEXT / LOCKED.**
-> **DILARANG KERAS memulai implementasi kode Sub-Fase 7E sebelum ada persetujuan eksplisit dari developer (*explicit developer approval*).**
-> **PHASE 7F s/d 7G serta PHASE 8, 9, 10 TETAP BERSTATUS LOCKED.**
+> **SUB-FASE 7E TELAH SELESAI DAN TERVERIFIKASI (COMPLETED / VERIFIED).**
+> **SUB-FASE 7F (Economy & Merchant UX Integration) BERSTATUS NEXT / LOCKED.**
+> **DILARANG KERAS memulai implementasi kode Sub-Fase 7F sebelum ada persetujuan eksplisit dari developer (*explicit developer approval*).**
+> **PHASE 7G serta PHASE 8, 9, 10 TETAP BERSTATUS LOCKED.**
 > **Single Source of Truth `ResourceLedger` wajib dipatuhi tanpa menduplikasi sistem ekonomi atau gudang.**

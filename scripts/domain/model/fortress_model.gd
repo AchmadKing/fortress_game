@@ -101,6 +101,20 @@ func upgrade_fortress(hp_bonus: int = 350, armor_bonus: int = 15) -> void:
 	upgrade_tier += 1
 
 
+func upgrade_wall(hp_bonus: int = 150) -> void:
+	if hp_bonus <= 0:
+		return
+	wall_max_hp += hp_bonus
+	wall_hp = clampi(wall_hp + hp_bonus, 0, wall_max_hp)
+
+
+func upgrade_gate(hp_bonus: int = 100) -> void:
+	if hp_bonus <= 0:
+		return
+	gate_max_hp += hp_bonus
+	gate_hp = clampi(gate_hp + hp_bonus, 0, gate_max_hp)
+
+
 func validate_invariants() -> bool:
 	if max_hp <= 0 or current_hp < 0 or current_hp > max_hp:
 		return false

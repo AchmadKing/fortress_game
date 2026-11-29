@@ -1335,11 +1335,11 @@ func _action_recruit_hero() -> void:
 func _action_ascend_hero(hero_id: String) -> void:
 	if controller == null:
 		return
-	var ok: bool = controller.ascend_hero(hero_id)
-	if ok:
-		_set_feedback("[ASCENSION] Pahlawan %s berhasil naik bintang (+1★)!" % hero_id)
+	var res: Dictionary = controller.ascend_hero_with_result(hero_id)
+	if bool(res.get("success", false)):
+		_set_feedback("[ASCENSION] Pahlawan %s berhasil naik bintang ke %d★!" % [hero_id, int(res.get("star_after", 1))])
 	else:
-		_set_feedback("[DITOLAK] Ascension %s ditolak: Syarat level cap / emas belum terpenuhi atau Battle Lock aktif." % hero_id)
+		_set_feedback("[DITOLAK] Ascension %s ditolak (%s)." % [hero_id, str(res.get("reason", "INVALID"))])
 
 
 func _action_train_hero(hero_id: String) -> void:
@@ -2264,23 +2264,46 @@ func _render_buildings_panel(snapshot: GameStateSnapshot) -> void:
 	for c in _buildings_container.get_children():
 		c.queue_free()
 
+	var prog: Dictionary = snapshot.progression_data
+	if not prog.is_empty():
+		var cap_lbl := Label.new()
+		cap_lbl.text = "Cap: Sol %d | Wrk %d | WH %d/%d | Hero %d/%d | Train +%d EXP" % [
+			int(prog.get("soldier_capacity", 18)),
+			int(prog.get("worker_capacity", 18)),
+			int(prog.get("warehouse_used", 0)),
+			int(prog.get("warehouse_capacity", 100)),
+			int(prog.get("living_heroes", 0)),
+			int(prog.get("hero_roster_capacity", 6)),
+			int(prog.get("training_exp_yield", 40))
+		]
+		_buildings_container.add_child(cap_lbl)
+
 	for b_dict in snapshot.buildings_data:
 		var b_id: String = str(b_dict.get("building_id", ""))
 		var b_name: String = str(b_dict.get("building_name", ""))
 		var b_lvl: int = int(b_dict.get("level", 1))
 		var b_max: int = int(b_dict.get("max_level", 5))
-		var can_up: bool = bool(b_dict.get("can_upgrade", false))
+		var can_up: bool = bool(b_dict.get("can_upgrade_now", b_dict.get("can_upgrade", false)))
+		var next_cost: Dictionary = b_dict.get("next_upgrade_cost", {})
+		var cost_parts: Array[String] = []
+		if int(next_cost.get("GOLD", 0)) > 0:
+			cost_parts.append("%dG" % int(next_cost.get("GOLD", 0)))
+		if int(next_cost.get("BASIC_MATERIAL", 0)) > 0:
+			cost_parts.append("%dB" % int(next_cost.get("BASIC_MATERIAL", 0)))
+		if int(next_cost.get("RARE_MATERIAL", 0)) > 0:
+			cost_parts.append("%dR" % int(next_cost.get("RARE_MATERIAL", 0)))
+		var cost_str: String = " [MAX]" if b_lvl >= b_max else (" [%s]" % "+".join(cost_parts) if not cost_parts.is_empty() else "")
 
 		var row := HBoxContainer.new()
 		var lbl := Label.new()
-		lbl.text = "- %s (Lv %d/%d)" % [b_name, b_lvl, b_max]
+		lbl.text = "- %s (Lv %d/%d)%s" % [b_name, b_lvl, b_max, cost_str]
 		lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		row.add_child(lbl)
 
 		var btn_up := Button.new()
 		btn_up.text = "Tingkatkan"
 		btn_up.name = "BtnUp_" + b_id
-		btn_up.disabled = (not can_up) or (snapshot.game_phase == "BATTLE")
+		btn_up.disabled = (not can_up) or (snapshot.game_phase == "BATTLE") or (snapshot.game_phase == "GAME_OVER")
 		btn_up.pressed.connect(func(): _action_upgrade_building(b_id))
 		row.add_child(btn_up)
 
@@ -2335,11 +2358,11 @@ func _action_convert_worker_to_civilian(count: int = 1) -> void:
 func _action_upgrade_building(b_id: String) -> void:
 	if controller == null:
 		return
-	var ok: bool = controller.upgrade_building(b_id)
-	if ok:
-		_set_feedback("[BANGUNAN] Fasilitas %s berhasil ditingkatkan tingkatnya." % b_id)
+	var res: Dictionary = controller.upgrade_building_with_result(b_id)
+	if bool(res.get("success", false)):
+		_set_feedback("[BANGUNAN] Fasilitas %s ditingkatkan ke Lv %d." % [b_id, int(res.get("level_after", 1))])
 	else:
-		_set_feedback("[DITOLAK] Gagal meningkatkan fasilitas %s. Level sudah maksimal atau sedang dalam pertempuran." % b_id)
+		_set_feedback("[DITOLAK] Gagal meningkatkan %s (%s)." % [b_id, str(res.get("reason", "INVALID"))])
 
 
 func _action_start_construction(b_id: String, gold_cost: int = 50, target_progress: int = 100) -> void:

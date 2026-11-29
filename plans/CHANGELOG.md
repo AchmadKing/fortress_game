@@ -4,6 +4,40 @@ Semua perubahan pada proyek dicatat dalam dokumen ini. Format mengacu pada prins
 
 ---
 
+## [0.7.5] - Phase 7E: Fortress & Hero Progression Economy
+
+### Added
+- **Pure Domain Progression Authority** (`scripts/domain/model/progression_rules.gd`):
+  - Otoritas aturan progresi murni `ProgressionRules` (stateless, deterministik 0 randomness, tanpa wallet sendiri).
+  - Tabel terpusat biaya upgrade 9 fasilitas benteng Lv 1 → Lv 5 (**PROVISIONAL / CONFIG CANDIDATE**): Lv 1→2 (`75 G + 5 Basic`), Lv 2→3 (`160 G + 12 Basic`), Lv 3→4 (`320 G + 20 Basic + 1 Rare`), Lv 4→5 (`600 G + 35 Basic + 2 Rare`).
+  - Aturan dependensi sederhana: `target_level <= fortress_main.level` untuk semua bangunan selain `fortress_main`.
+  - Kurva kapasitas & efek deterministik (**PROVISIONAL / CONFIG CANDIDATE**): `soldier_capacity` (18→28→40→55→75), `worker_capacity` (18→24→32→42→55), `warehouse_capacity` (100→150→220→300→400), `hero_roster_capacity` (6→8→10→12→15), `housing_capacity` (30→70), `training_exp_yield` (40→80), dan bonus diskon `blacksmith` (+0%→+20%, total cap 75%).
+  - Syarat material ascension pahlawan bintang tinggi: `1★→2★` & `2★→3★` tetap Gold-only kanonikal (`150 G`, `300 G`), `3★→4★` (`450 G + 1 Rare Material`), `4★→5★` (`600 G + 2 Rare Material + 1 Monster Core`).
+- **Fortress Structural Upgrade Helpers** (`scripts/domain/model/fortress_model.gd`):
+  - Penambahan `upgrade_wall(hp_bonus)` dan `upgrade_gate(hp_bonus)` melengkapi `upgrade_fortress()`.
+- **Atomic Progression & Capacity Integration** (`scripts/application/coordinators/game_coordinator.gd`):
+  - Transaksi upgrade atomik multi-resource melalui `ResourceLedger.spend_resources()` dengan rollback penuh: `get_building_upgrade_preview()`, `can_upgrade_building()`, `upgrade_building_with_result()`, `upgrade_building()`, `can_upgrade_fortress()`, `upgrade_fortress()`.
+  - Efek terpadu `_apply_building_level_effect()` digunakan bersama oleh `upgrade_building()` dan penyelesaian `advance_construction()`.
+  - Penegakan kapasitas pada `recruit_soldier()` (Barracks), `convert_civilian_to_worker()` (Construction Area), dan `recruit_hero()` (Mercenary Guild).
+  - Integrasi `get_blacksmith_discount()` (+bonus level Blacksmith) dan `train_hero()` (yield EXP Training Facility).
+  - Integrasi `get_hero_ascension_preview()` dan `ascend_hero_with_result()` dengan transaksi multi-resource atomik dan state locks (`PREPARATION`, `RECOVERY`, `WAVE_PREVIEW` diizinkan; `BATTLE`, `RESULT`, `BOOT`, `GAME_OVER` ditolak).
+  - Pemulihan level bangunan, stat benteng, kapasitas housing, dan progresi bintang hero pada inisialisasi dari snapshot.
+- **Snapshot, Controller & Minimal Debug UI**:
+  - Field `progression_data: Dictionary` pada `GameStateSnapshot` (`_init`, `clone`, `to_dictionary`, `from_dictionary`) serta pengayaan `buildings_data` dan `heroes_data`.
+  - Delegasi penuh API progresi di `GameController`.
+  - Telemetri kapasitas & biaya upgrade di `_render_buildings_panel()` dan umpan balik alasan kegagalan di `PrototypeDebugView`.
+- **Technical Reference & Dedicated Test Suite**:
+  - Dokumentasi teknis `plans/PHASE_7E_PROGRESSION_IMPLEMENTATION.md`.
+  - Suite `tests/test_phase7e_progression_economy.gd` (**54 tests**, Group A–Q).
+
+### Verified
+- **Test Suite Phase 7E**: 54/54 tests PASS.
+- **Phase 7A / 7B / 7C / 7D Regression**: 27/27, 35/35, 38/38, 50/50 PASS.
+- **Full Regression Test Suite**: 29/29 suites PASS (1.181 unit/integration tests + Smoke Playtest).
+- **Prototype Scene Smoke Playtest**: ALL PASS, 0 ERRORS.
+
+---
+
 ## [0.7.4] - Phase 7D: Merchant & Material Supply / Supply Depot
 
 ### Added

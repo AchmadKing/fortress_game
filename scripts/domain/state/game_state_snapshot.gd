@@ -76,6 +76,9 @@ var last_upkeep_attempt: Dictionary = {}
 # Phase 7D Merchant & Material Supply Fields
 var merchant_data: Dictionary = {}
 
+# Phase 7E Fortress & Hero Progression Economy Fields
+var progression_data: Dictionary = {}
+
 
 func _init(p_tick: int = 0, p_session_id: String = "", p_state_name: String = "INITIAL", p_metadata: Dictionary = {}) -> void:
 	tick = p_tick
@@ -115,6 +118,7 @@ func _init(p_tick: int = 0, p_session_id: String = "", p_state_name: String = "I
 	unpaid_upkeep_amount = 0
 	last_upkeep_attempt = {}
 	merchant_data = {}
+	progression_data = {}
 
 
 func clone() -> GameStateSnapshot:
@@ -162,6 +166,7 @@ func clone() -> GameStateSnapshot:
 	copy.unpaid_upkeep_amount = unpaid_upkeep_amount
 	copy.last_upkeep_attempt = last_upkeep_attempt.duplicate(true)
 	copy.merchant_data = merchant_data.duplicate(true)
+	copy.progression_data = progression_data.duplicate(true)
 	return copy
 
 
@@ -213,7 +218,8 @@ func to_dictionary() -> Dictionary:
 		"has_economic_deficit": has_economic_deficit,
 		"unpaid_upkeep_amount": unpaid_upkeep_amount,
 		"last_upkeep_attempt": last_upkeep_attempt.duplicate(true),
-		"merchant_data": merchant_data.duplicate(true)
+		"merchant_data": merchant_data.duplicate(true),
+		"progression_data": progression_data.duplicate(true)
 	}
 
 
@@ -302,5 +308,7 @@ static func from_dictionary(data: Dictionary) -> GameStateSnapshot:
 		snapshot.last_upkeep_attempt = (data["last_upkeep_attempt"] as Dictionary).duplicate(true)
 	if data.has("merchant_data") and data["merchant_data"] is Dictionary:
 		snapshot.merchant_data = (data["merchant_data"] as Dictionary).duplicate(true)
+	if data.has("progression_data") and data["progression_data"] is Dictionary:
+		snapshot.progression_data = (data["progression_data"] as Dictionary).duplicate(true)
 	
 	return snapshot
