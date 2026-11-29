@@ -39,47 +39,16 @@ Tujuan tahap ini adalah membuat proyek mudah dikembangkan, mudah dipahami AI, mu
     - Eksekusi 7 perintah komandan (`ADVANCE`, `MOVE`, `HOLD_POSITION`, `RETREAT`, `PROTECT`, `FOCUS_TARGET`, `FOLLOW`).
     - *Damage routing* struktural (Tembok $\rightarrow$ Gerbang $\rightarrow$ Benteng Utama) dan resolusi korban serdadu & pahlawan (*permadeath*).
     - Tactical Battle UI terintegrasi (`PrototypeDebugView`) dengan validasi interaktif dan telemetri real-time.
-- **Fase Aktif (In Progress)**:
-  - `Phase 7 — Economy & Progression`: **IN PROGRESS**
-    - `Sub-Phase 7A — Resource Authority & Economy Domain Model`: **COMPLETED / VERIFIED** (27/27 tests PASS).
-      - Single Source of Truth otoritas sumber daya benteng (`ResourceLedger`).
-      - 5 Sumber Daya Kanonikal: Gold (kas awal 150), Monster Core, Monster Material, Basic Material, Rare Material.
-      - Transaksi atomik multi-resource dengan *strict rollback* saat saldo tidak mencukupi.
-      - Penegakan kunci transaksi saat `GAME_OVER` (*freeze* mutlak).
-      - Sinkronisasi nol desinkronisasi antara `GameCoordinator`, `EconomyManager`, dan `GameStateSnapshot`.
-    - `Sub-Phase 7B — Battle Reward Settlement & Loot Engine`: **COMPLETED / VERIFIED** (35/35 tests PASS).
-      - Kontrak `BattleResult` deterministik (Gold kanonikal $\text{floor}(B \times 1.30)$, Monster Core provisi, Monster Material provisi).
-      - Settlement atomik multi-resource ke `ResourceLedger` benteng saat status Victory.
-      - Isolasi mutlak 0 jarahan saat Defeat dan pembekuan transaksi saat Game Over.
-      - Proteksi eksekusi berulang (*duplicate settlement protection*) via tracking ID settlement unik.
-      - Sinkronisasi telemetri HUD dan dialog hasil pertempuran pada `PrototypeDebugView`.
-    - `Sub-Phase 7C — Expense Normalization & Dynamic Sinks`: **COMPLETED / VERIFIED** (38/38 tests PASS).
-      - Normalisasi seluruh sink pengeluaran via Single Source of Truth `ResourceLedger`.
-      - Pengeluaran berkala: upah warga sipil, upah serdadu, dan biaya reparasi fisik/perlengkapan pandai besi.
-      - Pengeluaran hero: rekrutmen kanonikal 500 Gold dan ascension `current_star * 150` Gold.
-      - Pengeluaran proyek konstruksi: 50 Gold dengan mekanisme refund otomatis saat dibatalkan.
-      - Penanganan kas defisit tanpa saldo negatif/utang tak terhingga serta mitigasi moral dengan batas bawah aman $\ge 30$.
-    - `Sub-Phase 7D — Merchant & Supply Depot System`: **COMPLETED / VERIFIED** (50/50 tests PASS).
-      - Model domain murni `MerchantModel` dengan 4–6 slot inventaris terbatas untuk `BASIC_MATERIAL` dan `RARE_MATERIAL`.
-      - Konfigurasi harga & rentang stok terpusat berstatus **PROVISIONAL / CONFIG CANDIDATE**.
-      - Pembelian tunggal & bulk atomik melalui `GameController → GameCoordinator → MerchantModel → ResourceLedger` dengan strict rollback.
-      - Penyegaran stok deterministik berbasis wave & seed tanpa real-time timer, terkunci saat `BATTLE` & `GAME_OVER`.
-      - Isolasi snapshot deep-copy `merchant_data` dan integrasi panel debug `MERCHANT / SUPPLY DEPOT` di `PrototypeDebugView`.
-    - `Sub-Phase 7E — Fortress & Hero Progression Economy`: **COMPLETED / VERIFIED** (55/55 tests PASS, termasuk koreksi cap diskon Blacksmith kanonikal 60%).
-      - Otoritas aturan progresi murni `ProgressionRules` dengan konfigurasi biaya & kapasitas terpusat (**PROVISIONAL / CONFIG CANDIDATE**).
-      - Upgrade atomik multi-resource 9 fasilitas benteng (Lv 1–5) via `ResourceLedger` dengan gerbang level `fortress_main` dan rollback penuh.
-      - Kurva kapasitas deterministik (Soldier, Worker, Warehouse, Hero Roster, Housing), bonus stat Fortress/Wall/Gate, diskon Blacksmith (cap kanonikal 60%), dan efisiensi Training Facility.
-      - Integrasi ascension pahlawan bintang tinggi (`3★→5★`) sambil mempertahankan formula Gold kanonikal `current_star * 150`.
-      - Isolasi snapshot deep-copy `progression_data`, kunci state (`BATTLE`/`GAME_OVER`), dan referensi teknis `plans/PHASE_7E_PROGRESSION_IMPLEMENTATION.md`.
-    - `Sub-Phase 7F — Economy & Merchant UX Integration`: **COMPLETED / VERIFIED** (50/50 tests PASS).
-      - Treasury Card 5 resource kanonikal + deficit banner, Economy Summary kapasitas, dan Upkeep Telemetry read-only dari `EconomyManager`.
-      - Merchant / Supply Depot UX dengan status slot eksplisit (`AVAILABLE`, `OUT OF STOCK`, `INSUFFICIENT GOLD`, `BATTLE LOCK`, `GAME OVER`, `INVALID STATE`), `BUY 1`, `BUY 3`, dan `[DEBUG] Refresh Stock`.
-      - Building Progression & Hero Ascension preview biaya penuh, koreksi dinamis Training EXP yield, Blacksmith UX cap 60%, dan header kapasitas Warehouse.
-      - State locks konsisten (`BATTLE`/`RESULT`/`GAME_OVER`) dan target sentuh mobile $\ge 44 \times 44$ px di seluruh kontrol `PrototypeDebugView`.
-      - Referensi teknis `plans/PHASE_7F_ECONOMY_MERCHANT_UX.md`.
-    - `Sub-Phase 7G — Full Economy Verification & Phase 7 Exit Gate`: **NEXT / LOCKED (PENDING APPROVAL)**
+  - `Phase 7 — Economy & Progression`: **COMPLETED / CLOSED** (370 dedicated Phase 7 tests PASS; 31/31 Full Regression suites / 1.347 tests + Smoke Playtest ALL PASS)
+    - `Sub-Phase 7A — Resource Authority & Economy Domain Model`: **COMPLETED / VERIFIED** (27/27 tests PASS; `ResourceLedger` Single Source of Truth untuk 5 sumber daya kanonikal: Gold, Monster Core, Monster Material, Basic Material, Rare Material).
+    - `Sub-Phase 7B — Battle Reward Settlement & Loot Engine`: **COMPLETED / VERIFIED** (35/35 tests PASS; settlement Victory atomik, Defeat 0 reward, proteksi `GAME_OVER` & duplikasi `settlement_id`).
+    - `Sub-Phase 7C — Expense Normalization & Dynamic Sinks`: **COMPLETED / VERIFIED** (38/38 tests PASS; normalisasi upah, reparasi struktur/equipment, rekrutmen/ascension, konstruksi, dan penalti moral defisit berlantai $\ge 30$).
+    - `Sub-Phase 7D — Merchant & Supply Depot System`: **COMPLETED / VERIFIED** (50/50 tests PASS; `MerchantModel` 4–6 slot deterministik `BASIC_MATERIAL`/`RARE_MATERIAL`, pembelian atomik, tanpa timer real-time/arbitrase).
+    - `Sub-Phase 7E — Fortress & Hero Progression Economy`: **COMPLETED / VERIFIED** (55/55 tests PASS; `ProgressionRules`, upgrade atomik 9 fasilitas Lv 1–5, kapasitas deterministik, ascension bintang tinggi `3★→5★`, dan cap diskon Blacksmith kanonikal **60%**).
+    - `Sub-Phase 7F — Economy & Merchant UX Integration`: **COMPLETED / VERIFIED** (50/50 tests PASS; Treasury Card, Economy Summary, Upkeep Telemetry read-only, Merchant UX, Progression/Ascension preview, Training EXP dinamis, Blacksmith 60%, state locks, touch target $\ge 44 \times 44$ px).
+    - `Sub-Phase 7G — Full Economy Verification & Phase 7 Exit Gate`: **COMPLETED / VERIFIED** (115/115 tests PASS; audit hardening `GAME_OVER`, simulasi stres 50 gelombang deterministik, Full Regression 31/31 suites / 1.347 tests PASS, Smoke Playtest ALL PASS; dokumentasi `plans/PHASE_7G_FULL_VERIFICATION.md`).
 - **Fase Berikutnya (Locked)**:
-  - `Phase 8 — Content Implementation`: **LOCKED**
+  - `Phase 8 — Content Implementation`: **LOCKED / PENDING EXPLICIT APPROVAL**
   - `Phase 9 — Visual / UI / Pixel Art Integration`: **LOCKED**
   - `Phase 10 — Save/Load, Mobile Optimization & Polish`: **LOCKED**
 

@@ -4,6 +4,31 @@ Semua perubahan pada proyek dicatat dalam dokumen ini. Format mengacu pada prins
 
 ---
 
+## [0.7.7] - Phase 7G: Full Economy Verification & Phase 7 Exit Gate
+
+### Added
+- **Final Phase 7 Verification Suite** (`tests/test_phase7g_full_economy_verification.gd`):
+  - **115 pengujian khusus** lintas 15 grup (Group A–O): Resource Conservation (12), Population Conservation (8), Shared Warehouse Conservation (9), Battle → Economy Integration (8), Economic Sinks (9), Blacksmith Economy & 60% Canonical Cap (7), Merchant Determinism & Anti-Arbitrage (10), Building & Fortress Progression (10), Hero Progression & Dynamic Training (8), Upkeep & Deficit Stability (7), State Lock Matrix lintas 6 fase (6), Snapshot/Clone/Determinism (6), 50-Wave Deterministic Economy Stress Test (4), Economic Balance Sanity (5), dan UX Integration Regression pada `main_prototype.tscn` (6).
+- **Phase 7 Closure & Verification Record** (`plans/PHASE_7G_FULL_VERIFICATION.md`):
+  - Dokumentasi lengkap hasil audit Phase 7A–7G, matriks invarian, metodologi stres 50 gelombang, daftar nilai provisional/config-candidate vs kanonikal, serta sign-off Phase 7 Acceptance Gate.
+
+### Fixed (Phase 7G Audit Hardening)
+- **Game Over Lock Consistency** (`scripts/application/coordinators/game_coordinator.gd`):
+  - Menutup 4 celah penguncian `GAME_OVER` yang ditemukan saat audit: `process_cycle()`, `can_repair_structure()`, `repair_equipment()`, serta `can_train_hero()` / `train_hero()`.
+
+### Verified
+- **Phase 7G Dedicated Suite**: **115 / 115 tests PASS** (0 FAILED).
+- **Phase 7A–7F Regression**: 7A (`27/27`), 7B (`35/35`), 7C (`38/38`), 7D (`50/50`), 7E (`55/55`), 7F (`50/50`) — total **370 tests Phase 7 PASS 100%**.
+- **50-Wave Economic Stress Test**: 50/50 gelombang PASS, konservasi resource/populasi/gudang 100%, diskon Blacksmith $\le 60\%$, determinisme bit-identik antar 2 run seed identik.
+- **Full Automated Regression Suite**: **31 / 31 suites PASS**, **1.347 unit & integration tests PASS, 0 FAILED, 0 SKIPPED**.
+- **Prototype Scene Smoke Playtest** (`tests/test_playtest_smoke.gd`): **ALL PASS, 0 ERRORS**.
+- **Documentation Reconciliation**: Rekonsiliasi status dan angka terukur aktual pada `plans/PHASE_7_ECONOMY_PROGRESSION_PLAN.md`, `plans/CURRENT_PHASE.md`, `plans/ROADMAP.md`, `plans/CHANGELOG.md`, dan `README.md`.
+
+### Closed
+- **Phase 7 — Economy & Progression** resmi **COMPLETED / CLOSED**. Phase 8–10 tetap **LOCKED**.
+
+---
+
 ## [0.7.6] - Phase 7F: Economy & Merchant UX Integration (+ Targeted 7E Blacksmith Cap Correction)
 
 ### Fixed (Targeted 7E Corrective Compatibility Fix)

@@ -800,6 +800,9 @@ func get_upkeep_telemetry() -> Dictionary:
 
 
 func process_cycle() -> Dictionary:
+	if is_game_over():
+		push_warning("process_cycle dilarang pada status GAME_OVER")
+		return {}
 	if _economy == null or _population == null or _fortress == null:
 		return {}
 	var cycle_res: Dictionary = _economy.process_cycle(_population, _fortress)
@@ -1059,6 +1062,9 @@ func get_equipment_repair_cost(eq_type: String, count: int = 1) -> int:
 func repair_equipment(eq_type: String, count: int = 1) -> bool:
 	if _state_machine.current_state == GameplayStateMachine.STATE_BATTLE:
 		push_warning("repair_equipment dilarang pada fase BATTLE (Battle Lock)")
+		return false
+	if is_game_over():
+		push_warning("repair_equipment dilarang pada status GAME_OVER")
 		return false
 	if count <= 0:
 		return false
@@ -1518,7 +1524,7 @@ func has_hero_trained_this_wave(hero_id: String) -> bool:
 
 ## Memvalidasi kelayakan pahlawan untuk melakukan latihan pada gelombang saat ini
 func can_train_hero(hero_id: String) -> bool:
-	if _state_machine.current_state == GameplayStateMachine.STATE_BATTLE:
+	if _state_machine.current_state == GameplayStateMachine.STATE_BATTLE or is_game_over():
 		return false
 	var hero := get_hero(hero_id)
 	if hero == null or not hero.is_alive:
@@ -1536,6 +1542,9 @@ func can_train_hero(hero_id: String) -> bool:
 func train_hero(hero_id: String) -> bool:
 	if _state_machine.current_state == GameplayStateMachine.STATE_BATTLE:
 		push_warning("train_hero dilarang pada fase BATTLE (Battle Lock)")
+		return false
+	if is_game_over():
+		push_warning("train_hero dilarang pada status GAME_OVER")
 		return false
 	var hero := get_hero(hero_id)
 	if hero == null or not hero.is_alive:
@@ -2827,7 +2836,7 @@ func upgrade_fortress() -> bool:
 
 ## Validasi kelayakan perbaikan struktur fisik benteng (Fortress, Wall, Gate)
 func can_repair_structure(target: String, hp_amount: int) -> bool:
-	if _state_machine.current_state == GameplayStateMachine.STATE_BATTLE:
+	if _state_machine.current_state == GameplayStateMachine.STATE_BATTLE or is_game_over():
 		return false
 	if hp_amount <= 0 or _fortress == null or _economy == null:
 		return false

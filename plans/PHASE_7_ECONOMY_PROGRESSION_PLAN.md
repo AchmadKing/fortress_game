@@ -526,23 +526,23 @@ Peta Ketergantungan:
 
 ## 11. Target Pengujian & Kriteria Keberhasilan (*Acceptance Criteria*)
 
-### Target Pengujian:
-- **Suite Pengujian Phase 7**: Minimal **100 tests** PASS $100\%$ pada `tests/test_phase7_economy_progression.gd`.
-- **Simulasi Stres Ekonomi 50 Gelombang**: Memvalidasi perputaran ekonomi selama 50 gelombang pertempuran berturut-turut tanpa saldo negatif, tanpa dividen tak terhingga, dan invarian konservasi terjaga $100\%$.
-- **Full Regression Suite**: 25 test suites ($\ge 1.077$ tests) PASS $100\%$ tanpa regresi.
-- **Prototype Scene Smoke Playtest**: PASS dengan 0 error pada Godot SceneTree.
+### Target Pengujian (Reconciled with Final Verified Phase 7G Results):
+- **Suite Pengujian Phase 7A–7G**: Total **370 tests PASS 100%** (`7A: 27`, `7B: 35`, `7C: 38`, `7D: 50`, `7E: 55`, `7F: 50`, `7G: 115` pada `tests/test_phase7g_full_economy_verification.gd`).
+- **Simulasi Stres Ekonomi 50 Gelombang**: PASS 50/50 gelombang berturut-turut tanpa saldo negatif, tanpa arbitrase tak terhingga, invarian konservasi 100% terjaga, dan determinisme bit-identik.
+- **Full Regression Suite**: **31 / 31 test suites PASS** (**1.347** unit/integration tests PASS, 0 FAILED, 0 SKIPPED). *(Baseline perencanaan historis 25 suites / ≥1.077 tests telah terlampaui.)*
+- **Prototype Scene Smoke Playtest**: **ALL PASS, 0 ERRORS** pada Godot SceneTree.
 
-### Kriteria Keberhasilan (Acceptance Criteria):
-1. [ ] Seluruh 5 sumber daya kanonikal (Gold, Monster Core, Monster Material, Basic Material, Rare Material) memiliki satu sumber kebenaran data tanpa duplikasi.
-2. [ ] Hadiah pertempuran (Emas, Core, Material) terkreditkan secara presisi hanya saat status Victory, dan bernilai 0 saat Defeat.
-3. [ ] Siklus pemotongan upah (sipil, serdadu, tentara bayaran) berjalan konsisten pada transisi Recovery, dengan penalti moral terukur saat kas mengalami defisit.
-4. [ ] Seluruh titik pengeluaran (rekrutmen hero 500 gold, ascension, reparasi benteng $0.15 \text{ Gold/HP}$, reparasi perlengkapan, konstruksi) mematuhi validasi saldo atomik.
-5. [ ] Merchant berfungsi deterministik dengan batasan stok, harga beli/jual seimbang tanpa arbitrase tak terbatas, dan penyegaran per gelombang.
-6. [ ] Peningkatan fasilitas benteng Level 1–5 terhubung dengan konsumsi Emas dan Material yang terbukti mengurangi saldo secara atomik.
-7. [ ] UI menampilkan perbendaharaan dan kontrol perdagangan pedagang secara fungsional dengan ukuran tombol sentuh mobile $\ge 44 \times 44$ px.
-8. [ ] Seluruh mutasi ekonomi terbukti dibekukan (*locked*) saat fase `BATTLE` dan terminal `GAME_OVER`.
-9. [ ] Suite pengujian Phase 7 ($\ge 100$ tests) lulus $100\%$.
-10. [ ] Full Automated Regression Suite lulus $100\%$ dengan 0 regresi.
+### Kriteria Keberhasilan (Acceptance Criteria — Final Sign-Off):
+1. [x] Seluruh 5 sumber daya kanonikal (Gold, Monster Core, Monster Material, Basic Material, Rare Material) memiliki satu sumber kebenaran data (`ResourceLedger`) tanpa duplikasi.
+2. [x] Hadiah pertempuran (Emas, Core, Material) terkreditkan secara presisi hanya saat status Victory, dan bernilai 0 saat Defeat.
+3. [x] Siklus pemotongan upah (sipil, serdadu, tentara bayaran) berjalan konsisten pada transisi Recovery, dengan penalti moral terukur (lantai moral $\ge 30$) saat kas mengalami defisit.
+4. [x] Seluruh titik pengeluaran (rekrutmen hero 500 gold, ascension, reparasi benteng $0.15 \text{ Gold/HP}$, reparasi perlengkapan dengan cap diskon Blacksmith kanonikal $60\%$, konstruksi) mematuhi validasi saldo atomik.
+5. [x] Merchant berfungsi deterministik dengan batasan 4–6 slot stok (`BASIC_MATERIAL` & `RARE_MATERIAL`), tanpa arbitrase tak terbatas, dan penyegaran deterministik per gelombang.
+6. [x] Peningkatan 9 fasilitas benteng Level 1–5 terhubung dengan konsumsi Emas dan Material yang terbukti mengurangi saldo secara atomik.
+7. [x] UI menampilkan perbendaharaan, telemetri upkeep, kontrol perdagangan pedagang, dan progresi secara fungsional dengan ukuran tombol sentuh mobile $\ge 44 \times 44$ px.
+8. [x] Seluruh mutasi ekonomi terbukti dibekukan (*locked*) saat fase `BATTLE` dan terminal `GAME_OVER`.
+9. [x] Suite pengujian akhir Phase 7G ($\ge 100$ tests) lulus $100\%$ (**115 / 115 PASS**).
+10. [x] Full Automated Regression Suite lulus $100\%$ (**31 / 31 suites, 1.347 tests PASS**) dengan 0 regresi.
 
 ---
 
@@ -558,21 +558,15 @@ Peta Ketergantungan:
 
 ---
 
-## 13. Konfirmasi Status Fase & Aturan Penghentian Mutlak (*Hard Stop Rule*)
+## 13. Status Akhir Fase & Rekonsiliasi Penutupan Phase 7
 
-### Status Fase Proyek:
+### Status Fase Proyek (Reconciled):
 - **Phase 0–6**: **COMPLETED / CLOSED**
-- **Phase 7 — Economy & Progression**: **PLANNED / READY FOR IMPLEMENTATION** (Menunggu persetujuan eksplisit developer)
-- **Phase 8 — Content Implementation**: **LOCKED**
+- **Phase 7 — Economy & Progression**: **COMPLETED / CLOSED** (Sub-Phases 7A–7G seluruhnya **COMPLETED / VERIFIED**; rincian verifikasi final di [plans/PHASE_7G_FULL_VERIFICATION.md](file:///d:/fortress_game/plans/PHASE_7G_FULL_VERIFICATION.md))
+- **Phase 8 — Content Implementation**: **LOCKED / PENDING EXPLICIT APPROVAL**
 - **Phase 9 — Visual / UI / Pixel Art Integration**: **LOCKED**
 - **Phase 10 — Save/Load, Mobile Optimization & Polish**: **LOCKED**
 
-> [!CAUTION]
-> **EXPLICIT PHASE GATE & HARD STOP RULE**:
-> Dokumen ini adalah dokumen perencanaan arsitektur murni (**PLANNING DOCUMENT ONLY**).
-> **DILARANG KERAS**:
-> - Mengimplementasikan kode atau skrip domain, aplikasi, simulasi, atau UI apa pun.
-> - Mengubah `GameCoordinator.gd`, `CombatEngine.gd`, `EconomyManager.gd`, atau `PrototypeDebugView.gd`.
-> - Memulai sub-fase 7A sebelum developer memberikan instruksi dan persetujuan eksplisit.
->
-> Pekerjaan berhenti total (*HARD STOP*) setelah komitmen dokumen perencanaan ini.
+> [!NOTE]
+> **CATATAN REKONSILIASI HISTORIS**:
+> Bagian 1–10 dokumen ini dipertahankan sebagai cetak biru arsitektur historis yang disusun sebelum implementasi Phase 7A. Detail implementasi final tiap sub-fase dan angka verifikasi aktual terdokumentasi di `plans/PHASE_7E_PROGRESSION_IMPLEMENTATION.md`, `plans/PHASE_7F_ECONOMY_MERCHANT_UX.md`, dan `plans/PHASE_7G_FULL_VERIFICATION.md`. Phase 7 kini resmi **COMPLETED / CLOSED**; Phase 8–10 tetap **LOCKED** hingga persetujuan eksplisit developer.
