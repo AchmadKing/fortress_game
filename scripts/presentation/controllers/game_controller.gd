@@ -902,6 +902,12 @@ func get_last_upkeep_attempt() -> Dictionary:
 	return coordinator.get_last_upkeep_attempt()
 
 
+func get_upkeep_telemetry() -> Dictionary:
+	if coordinator == null:
+		return {}
+	return coordinator.get_upkeep_telemetry()
+
+
 func process_cycle() -> Dictionary:
 	if coordinator == null:
 		return {}

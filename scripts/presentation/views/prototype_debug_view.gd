@@ -69,6 +69,14 @@ var _lbl_warehouse: Label
 var _blacksmith_container: VBoxContainer
 var _merchant_container: VBoxContainer
 
+# Phase 7F Economy & Merchant UX References
+const MIN_TOUCH_TARGET: Vector2 = Vector2(44, 44)
+var _lbl_treasury_card: Label
+var _lbl_deficit_banner: Label
+var _lbl_economy_summary: Label
+var _lbl_upkeep_telemetry: Label
+var _lbl_blacksmith_summary: Label
+
 # Phase 6F Tactical Battle UI References & State
 var _battlefield_panel: PanelContainer
 var _zone_panels: Dictionary = {}
@@ -257,29 +265,74 @@ func _build_ui() -> void:
 	left_vbox.add_child(rep_hbox)
 
 	var btn_rep_fort := Button.new()
+	btn_rep_fort.name = "BtnRepFort"
 	btn_rep_fort.text = "+Rep Benteng (50)"
+	btn_rep_fort.custom_minimum_size = Vector2(96, 44)
 	btn_rep_fort.pressed.connect(func(): _action_repair_structure("FORTRESS", 50))
 	rep_hbox.add_child(btn_rep_fort)
 
 	var btn_rep_wall := Button.new()
+	btn_rep_wall.name = "BtnRepWall"
 	btn_rep_wall.text = "+Rep Tembok (50)"
+	btn_rep_wall.custom_minimum_size = Vector2(96, 44)
 	btn_rep_wall.pressed.connect(func(): _action_repair_structure("WALL", 50))
 	rep_hbox.add_child(btn_rep_wall)
 
 	var btn_rep_gate := Button.new()
+	btn_rep_gate.name = "BtnRepGate"
 	btn_rep_gate.text = "+Rep Gerbang (50)"
+	btn_rep_gate.custom_minimum_size = Vector2(96, 44)
 	btn_rep_gate.pressed.connect(func(): _action_repair_structure("GATE", 50))
 	rep_hbox.add_child(btn_rep_gate)
 
 	left_vbox.add_child(HSeparator.new())
 
 	var lbl_sec2 := Label.new()
-	lbl_sec2.text = "=== ECONOMY & POPULATION ==="
+	lbl_sec2.text = "=== TREASURY & ECONOMY ==="
 	left_vbox.add_child(lbl_sec2)
 
 	_lbl_treasury = Label.new()
 	_lbl_treasury.text = "Treasury: 150 Gold"
 	left_vbox.add_child(_lbl_treasury)
+
+	var treasury_panel := PanelContainer.new()
+	treasury_panel.name = "TreasuryCardPanel"
+	var treasury_vbox := VBoxContainer.new()
+	treasury_panel.add_child(treasury_vbox)
+	left_vbox.add_child(treasury_panel)
+
+	_lbl_treasury_card = Label.new()
+	_lbl_treasury_card.name = "LblTreasuryCard"
+	_lbl_treasury_card.text = "TREASURY\nGold: 150\nMonster Core: 0\nMonster Material: 0\nBasic Material: 0\nRare Material: 0"
+	treasury_vbox.add_child(_lbl_treasury_card)
+
+	_lbl_deficit_banner = Label.new()
+	_lbl_deficit_banner.name = "LblDeficitBanner"
+	_lbl_deficit_banner.text = ""
+	_lbl_deficit_banner.visible = false
+	treasury_vbox.add_child(_lbl_deficit_banner)
+
+	var econ_summary_panel := PanelContainer.new()
+	econ_summary_panel.name = "EconomySummaryPanel"
+	var econ_summary_vbox := VBoxContainer.new()
+	econ_summary_panel.add_child(econ_summary_vbox)
+	left_vbox.add_child(econ_summary_panel)
+
+	_lbl_economy_summary = Label.new()
+	_lbl_economy_summary.name = "LblEconomySummary"
+	_lbl_economy_summary.text = "ECONOMY SUMMARY\nPOPULATION: 18 / 30\nSOLDIERS: 6 / 18\nWORKERS: 0 / 18\nHEROES: 2 / 6\nWAREHOUSE: 50 / 100"
+	econ_summary_vbox.add_child(_lbl_economy_summary)
+
+	var upkeep_panel := PanelContainer.new()
+	upkeep_panel.name = "UpkeepTelemetryPanel"
+	var upkeep_vbox := VBoxContainer.new()
+	upkeep_panel.add_child(upkeep_vbox)
+	left_vbox.add_child(upkeep_panel)
+
+	_lbl_upkeep_telemetry = Label.new()
+	_lbl_upkeep_telemetry.name = "LblUpkeepTelemetry"
+	_lbl_upkeep_telemetry.text = "UPKEEP\nCivilian: -36 G\nSoldiers: -34 G\nMercenaries: 0 G\nTotal: -70 G\nStatus: PAID"
+	upkeep_vbox.add_child(_lbl_upkeep_telemetry)
 
 	_lbl_civilians = Label.new()
 	_lbl_civilians.text = "Civilians: 12 / 30 | Morale: 100"
@@ -581,15 +634,63 @@ func _on_state_changed(snapshot: GameStateSnapshot) -> void:
 	var e_data: Dictionary = snapshot.economy_data
 	var p_data: Dictionary = snapshot.population_data
 	var r_data: Dictionary = snapshot.resources_data
+	var gold_val: int = int(r_data.get("GOLD", e_data.get("treasury_gold", 0)))
+	var core_val: int = int(r_data.get("MONSTER_CORE", 0))
+	var mon_mat_val: int = int(r_data.get("MONSTER_MATERIAL", 0))
+	var basic_val: int = int(r_data.get("BASIC_MATERIAL", 0))
+	var rare_val: int = int(r_data.get("RARE_MATERIAL", 0))
 	var deficit_notice: String = " [DEFICIT: -%d G]" % snapshot.unpaid_upkeep_amount if snapshot.has_economic_deficit else ""
 	_lbl_treasury.text = "Treasury: %d Gold%s | %d Cores | %d Materials | %d Basic | %d Rare" % [
-		int(r_data.get("GOLD", e_data.get("treasury_gold", 0))),
+		gold_val,
 		deficit_notice,
-		int(r_data.get("MONSTER_CORE", 0)),
-		int(r_data.get("MONSTER_MATERIAL", 0)),
-		int(r_data.get("BASIC_MATERIAL", 0)),
-		int(r_data.get("RARE_MATERIAL", 0))
+		core_val,
+		mon_mat_val,
+		basic_val,
+		rare_val
 	]
+
+	if _lbl_treasury_card != null:
+		_lbl_treasury_card.text = "TREASURY\nGold             %d\nMonster Core     %d\nMonster Material %d\nBasic Material   %d\nRare Material    %d" % [
+			gold_val, core_val, mon_mat_val, basic_val, rare_val
+		]
+
+	if _lbl_deficit_banner != null:
+		if snapshot.has_economic_deficit:
+			_lbl_deficit_banner.visible = true
+			_lbl_deficit_banner.text = "[ECONOMIC DEFICIT]\nUnpaid Upkeep: %d Gold" % snapshot.unpaid_upkeep_amount
+		else:
+			_lbl_deficit_banner.visible = false
+			_lbl_deficit_banner.text = ""
+
+	if _lbl_economy_summary != null:
+		var prog_d: Dictionary = snapshot.progression_data
+		var tot_pop: int = int(p_data.get("total_population", 0))
+		var house_cap: int = int(prog_d.get("housing_capacity", p_data.get("housing_capacity", 30)))
+		var sol_cur: int = int(p_data.get("total_soldiers", 0))
+		var sol_cap: int = int(prog_d.get("soldier_capacity", 18))
+		var wrk_cur: int = int(p_data.get("workers", 0))
+		var wrk_cap: int = int(prog_d.get("worker_capacity", 18))
+		var hero_cur: int = int(prog_d.get("living_heroes", snapshot.heroes_data.size()))
+		var hero_cap: int = int(prog_d.get("hero_roster_capacity", 6))
+		var wh_used: int = int(prog_d.get("warehouse_used", 0))
+		var wh_cap: int = int(prog_d.get("warehouse_capacity", 100))
+		_lbl_economy_summary.text = "ECONOMY SUMMARY\nPOPULATION: %d / %d\nSOLDIERS:   %d / %d\nWORKERS:    %d / %d\nHEROES:     %d / %d\nWAREHOUSE:  %d / %d" % [
+			tot_pop, house_cap, sol_cur, sol_cap, wrk_cur, wrk_cap, hero_cur, hero_cap, wh_used, wh_cap
+		]
+
+	if _lbl_upkeep_telemetry != null:
+		var upk: Dictionary = e_data.get("upkeep_telemetry", {})
+		var civ_u: int = int(upk.get("civilian_upkeep", 0))
+		var sol_u: int = int(upk.get("soldier_upkeep", 0))
+		var merc_u: int = int(upk.get("mercenary_upkeep", 0))
+		var tot_u: int = int(upk.get("total_upkeep", civ_u + sol_u + merc_u))
+		var paid_u: int = int(upk.get("paid_amount", 0))
+		var unpaid_u: int = int(upk.get("unpaid_amount", snapshot.unpaid_upkeep_amount))
+		var is_def: bool = bool(upk.get("has_deficit", snapshot.has_economic_deficit))
+		var status_line: String = ("DEFICIT -%d G" % unpaid_u) if is_def else "PAID"
+		_lbl_upkeep_telemetry.text = "UPKEEP\nCivilian     -%d G\nSoldiers     -%d G\nMercenaries  -%d G\n------------------\nTotal        -%d G\nPaid: %d G | Unpaid: %d G\nStatus: %s" % [
+			civ_u, sol_u, merc_u, tot_u, paid_u, unpaid_u, status_line
+		]
 	_lbl_civilians.text = "Civilians: %d / %d | Morale: %d" % [
 		int(p_data.get("civilians", 0)),
 		int(p_data.get("housing_capacity", 30)),
@@ -725,7 +826,12 @@ func _render_recruitment_panel(snapshot: GameStateSnapshot) -> void:
 
 	var btn_rec := Button.new()
 	btn_rec.name = "BtnRecruitHero"
-	if is_battle:
+	btn_rec.custom_minimum_size = Vector2(140, 44)
+	var is_go: bool = (snapshot.game_phase == "GAME_OVER")
+	if is_go:
+		btn_rec.text = "Terkunci (Game Over)"
+		btn_rec.disabled = true
+	elif is_battle:
 		btn_rec.text = "Terkunci (Battle Lock)"
 		btn_rec.disabled = true
 	elif not can_afford:
@@ -1119,20 +1225,57 @@ func _render_hero_detail_panel(snapshot: GameStateSnapshot) -> void:
 	var prog_hbox := HBoxContainer.new()
 	card_vbox.add_child(prog_hbox)
 
-	# Ascension Button
+	# Ascension Button (Phase 7F: full Gold + Material preview from snapshot)
+	var asc_prev: Dictionary = hero_data.get("ascension_preview", {})
+	if asc_prev.is_empty() and controller != null:
+		asc_prev = controller.get_hero_ascension_preview(hid)
+	var asc_costs: Dictionary = asc_prev.get("costs", hero_data.get("ascension_resource_cost", {"GOLD": asc_cost}))
+	var asc_reason: String = str(asc_prev.get("reason", "OK"))
+	var can_asc_coord: bool = bool(asc_prev.get("can_ascend", controller.can_ascend_hero(hid) if controller else false))
+	var asc_cost_parts: Array[String] = []
+	if int(asc_costs.get("GOLD", 0)) > 0:
+		asc_cost_parts.append("%d Gold" % int(asc_costs.get("GOLD", 0)))
+	if int(asc_costs.get("RARE_MATERIAL", 0)) > 0:
+		asc_cost_parts.append("%d Rare Material" % int(asc_costs.get("RARE_MATERIAL", 0)))
+	if int(asc_costs.get("MONSTER_CORE", 0)) > 0:
+		asc_cost_parts.append("%d Monster Core" % int(asc_costs.get("MONSTER_CORE", 0)))
+	if int(asc_costs.get("BASIC_MATERIAL", 0)) > 0:
+		asc_cost_parts.append("%d Basic Material" % int(asc_costs.get("BASIC_MATERIAL", 0)))
+	var asc_cost_label: String = " + ".join(asc_cost_parts) if not asc_cost_parts.is_empty() else ("%d Gold" % asc_cost)
+
+	var lbl_asc_preview := Label.new()
+	lbl_asc_preview.name = "LblHeroAscensionPreview"
+	if cur_star >= pot_star or cur_star >= 5:
+		lbl_asc_preview.text = "Ascension: %d★ / %d★ [MAX POTENTIAL]" % [cur_star, pot_star]
+	else:
+		var target_s: int = mini(cur_star + 1, pot_star)
+		var lock_note: String = "" if can_asc_coord else (" | [LOCKED: %s]" % _format_progression_reason(asc_reason, asc_costs, 0))
+		lbl_asc_preview.text = "Ascension: %s -> %s | Cost: %s%s" % [
+			"★".repeat(cur_star), "★".repeat(target_s), asc_cost_label, lock_note
+		]
+	card_vbox.add_child(lbl_asc_preview)
+
 	var btn_asc := Button.new()
 	btn_asc.name = "BtnAscendHero"
-	var can_asc_coord: bool = controller.can_ascend_hero(hid) if controller else false
-	btn_asc.text = "Ascend (+1★) [%d G]" % asc_cost
+	btn_asc.custom_minimum_size = Vector2(140, 44)
+	if can_asc_coord:
+		btn_asc.text = "ASCEND (%s)" % asc_cost_label
+	elif cur_star >= pot_star or cur_star >= 5:
+		btn_asc.text = "[MAX ★]"
+	else:
+		btn_asc.text = "[LOCKED] Ascend (%s)" % asc_cost_label
+	btn_asc.tooltip_text = _format_progression_reason(asc_reason, asc_costs, 0) if not can_asc_coord else ("Ascend: %s" % asc_cost_label)
 	btn_asc.disabled = not can_asc_coord
 	btn_asc.pressed.connect(func(): _action_ascend_hero(hid))
 	prog_hbox.add_child(btn_asc)
 
-	# Training Button
+	# Training Button (Phase 7F: dynamic Training Facility EXP yield from snapshot)
+	var train_exp: int = int(snapshot.progression_data.get("training_exp_yield", 40))
 	var btn_train := Button.new()
 	btn_train.name = "BtnTrainHero"
+	btn_train.custom_minimum_size = Vector2(140, 44)
 	var can_train: bool = controller.can_train_hero(hid) if controller else false
-	btn_train.text = "Latihan (+40 EXP, +15 Fat)"
+	btn_train.text = "Latihan (+%d EXP, +15 Fat)" % train_exp
 	btn_train.disabled = not can_train
 	btn_train.pressed.connect(func(): _action_train_hero(hid))
 	prog_hbox.add_child(btn_train)
@@ -1140,6 +1283,7 @@ func _render_hero_detail_panel(snapshot: GameStateSnapshot) -> void:
 	# Rest Button
 	var btn_rest := Button.new()
 	btn_rest.name = "BtnRestHero"
+	btn_rest.custom_minimum_size = Vector2(140, 44)
 	var can_rest: bool = controller.can_rest_hero(hid) if controller else false
 	btn_rest.text = "Istirahat (-25 Fat, +5 Mor)"
 	btn_rest.disabled = not can_rest
@@ -1337,17 +1481,21 @@ func _action_ascend_hero(hero_id: String) -> void:
 		return
 	var res: Dictionary = controller.ascend_hero_with_result(hero_id)
 	if bool(res.get("success", false)):
-		_set_feedback("[ASCENSION] Pahlawan %s berhasil naik bintang ke %d★!" % [hero_id, int(res.get("star_after", 1))])
+		var s_before: int = int(res.get("star_before", 1))
+		var s_after: int = int(res.get("star_after", s_before + 1))
+		_set_feedback("[ASCENSION] [ASCENSION SUCCESS] %s %s -> %s!" % [hero_id, "★".repeat(s_before), "★".repeat(s_after)])
 	else:
-		_set_feedback("[DITOLAK] Ascension %s ditolak (%s)." % [hero_id, str(res.get("reason", "INVALID"))])
+		var reason_str: String = _format_progression_reason(str(res.get("reason", "INVALID")), res.get("costs", {}), 0)
+		_set_feedback("[DITOLAK] [ASCENSION FAILED] %s: %s" % [hero_id, reason_str])
 
 
 func _action_train_hero(hero_id: String) -> void:
 	if controller == null:
 		return
+	var exp_yield: int = controller.get_training_exp_yield()
 	var ok: bool = controller.train_hero(hero_id)
 	if ok:
-		_set_feedback("[LATIHAN] Sesi latihan %s berhasil (+40 EXP, +15 Fatigue)." % hero_id)
+		_set_feedback("[LATIHAN] Sesi latihan %s berhasil (+%d EXP, +15 Fatigue)." % [hero_id, exp_yield])
 	else:
 		_set_feedback("[DITOLAK] Latihan %s ditolak: Sudah latihan pada gelombang ini, kelelahan melampaui batas, atau Battle Lock aktif." % hero_id)
 
@@ -1417,7 +1565,11 @@ func _action_set_party_leader(hero_id: String, party_id: String) -> void:
 # ==============================================================================
 
 func _render_warehouse_conservation(snapshot: GameStateSnapshot) -> void:
+	var prog: Dictionary = snapshot.progression_data
+	var wh_used: int = int(prog.get("warehouse_used", 0))
+	var wh_cap: int = int(prog.get("warehouse_capacity", 100))
 	var lines: Array[String] = []
+	lines.append("Warehouse Capacity: %d / %d" % [wh_used, wh_cap])
 	lines.append("[Invariant: Total Owned = Usable + Damaged + Hero + Soldier]")
 	lines.append("ITEM         | USBL | DMGD | HERO | REGD | TOTAL")
 	lines.append("-------------------------------------------------")
@@ -1460,24 +1612,28 @@ func _render_blacksmith_workshop(snapshot: GameStateSnapshot) -> void:
 	if _blacksmith_container == null:
 		return
 	for child in _blacksmith_container.get_children():
+		_blacksmith_container.remove_child(child)
 		child.queue_free()
 
-	var smith_workers: int = 0
-	var smith_discount: float = 0.0
-	if controller != null:
-		smith_workers = controller.get_blacksmith_workers()
-		smith_discount = controller.get_blacksmith_discount()
-	elif coordinator != null:
-		smith_workers = coordinator.get_blacksmith_workers()
-		smith_discount = coordinator.get_blacksmith_discount()
+	var prog: Dictionary = snapshot.progression_data
+	var smith_workers: int = int(snapshot.economy_data.get("blacksmith_workers", 0))
+	var smith_lvl: int = int(prog.get("blacksmith_level", 1))
+	var worker_disc: float = float(prog.get("blacksmith_worker_discount", 0.0))
+	var level_bonus: float = float(prog.get("blacksmith_level_bonus_discount", 0.0))
+	var eff_disc: float = float(prog.get("blacksmith_total_discount", 0.0))
+	var max_disc: float = float(prog.get("blacksmith_max_discount", 0.60))
 
-	var info_lbl := Label.new()
-	info_lbl.text = "Blacksmith Workers: %d (Discount: %.0f%%)" % [smith_workers, smith_discount * 100.0]
-	_blacksmith_container.add_child(info_lbl)
+	_lbl_blacksmith_summary = Label.new()
+	_lbl_blacksmith_summary.name = "LblBlacksmithSummary"
+	_lbl_blacksmith_summary.text = "BLACKSMITH Lv %d (Workers: %d)\nWorker Discount: %.0f%%\nBuilding Bonus: +%.0f%%\nEffective Discount: %.0f%%\nMaximum: %.0f%%" % [
+		smith_lvl, smith_workers, worker_disc * 100.0, level_bonus * 100.0, eff_disc * 100.0, max_disc * 100.0
+	]
+	_blacksmith_container.add_child(_lbl_blacksmith_summary)
 
 	var has_damaged: bool = false
 	var is_battle: bool = (snapshot.game_phase == "BATTLE")
-	var treasury: int = int(snapshot.economy_data.get("treasury_gold", 0))
+	var is_game_over: bool = (snapshot.game_phase == "GAME_OVER")
+	var treasury: int = int(snapshot.resources_data.get("GOLD", snapshot.economy_data.get("treasury_gold", 0)))
 
 	var item_types := ["SWORD", "SHIELD", "SPEAR", "BOW", "HEAVY_ARMOR"]
 	for t in item_types:
@@ -1495,16 +1651,21 @@ func _render_blacksmith_workshop(snapshot: GameStateSnapshot) -> void:
 
 			var row_lbl := Label.new()
 			row_lbl.text = "• %s: %d rusak | Biaya: %d Gold/unit" % [t, dmg_qty, cost]
+			row_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 			row.add_child(row_lbl)
 
 			var btn_rep := Button.new()
+			btn_rep.name = "BtnRepairEq_" + t
+			btn_rep.custom_minimum_size = Vector2(120, 44)
 			btn_rep.text = "Repair 1x (%d Gold)" % cost
 			var can_afford: bool = (treasury >= cost)
-			btn_rep.disabled = (not can_afford) or is_battle or (controller == null)
-			if not can_afford:
-				btn_rep.text += " [Not enough Gold]"
+			btn_rep.disabled = (not can_afford) or is_battle or is_game_over or (controller == null)
+			if is_game_over:
+				btn_rep.text += " [GAME OVER]"
 			elif is_battle:
 				btn_rep.text += " [BATTLE LOCK]"
+			elif not can_afford:
+				btn_rep.text += " [Not enough Gold]"
 			btn_rep.pressed.connect(func(eq_t=t): _action_repair_equipment(eq_t, 1))
 			row.add_child(btn_rep)
 
@@ -1518,27 +1679,46 @@ func _render_merchant_panel(snapshot: GameStateSnapshot) -> void:
 	if _merchant_container == null:
 		return
 	for child in _merchant_container.get_children():
+		_merchant_container.remove_child(child)
 		child.queue_free()
 
 	var m_data: Dictionary = snapshot.merchant_data
 	var slots: Array = m_data.get("slots", [])
-	var is_locked: bool = (snapshot.game_phase == "BATTLE" or snapshot.game_phase == "GAME_OVER" or not (snapshot.game_phase in ["PREPARATION", "WAVE_PREVIEW"]))
+	var phase: String = snapshot.game_phase
+	var is_battle: bool = (phase == "BATTLE")
+	var is_game_over: bool = (phase == "GAME_OVER")
+	var is_valid_phase: bool = (phase in ["PREPARATION", "WAVE_PREVIEW"])
+	var is_locked: bool = is_battle or is_game_over or (not is_valid_phase)
 	var treasury: int = int(snapshot.resources_data.get("GOLD", snapshot.economy_data.get("treasury_gold", 0)))
 
 	var header_row := HBoxContainer.new()
 	_merchant_container.add_child(header_row)
 
+	var lock_state_tag: String = "OPEN"
+	if is_game_over:
+		lock_state_tag = "GAME OVER"
+	elif is_battle:
+		lock_state_tag = "BATTLE LOCK"
+	elif not is_valid_phase:
+		lock_state_tag = "INVALID STATE"
+
 	var lbl_meta := Label.new()
-	lbl_meta.text = "Wave %d | Refresh #%d | Slots: %d" % [
+	lbl_meta.name = "LblMerchantHeader"
+	lbl_meta.text = "Wave %d | Refresh #%d | Slots: %d | Status: %s" % [
 		int(m_data.get("current_wave", snapshot.current_wave)),
 		int(m_data.get("refresh_count", 0)),
-		slots.size()
+		slots.size(),
+		lock_state_tag
 	]
+	lbl_meta.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	header_row.add_child(lbl_meta)
 
 	var btn_refresh := Button.new()
-	btn_refresh.text = "Refresh Stock (Debug)"
+	btn_refresh.name = "BtnMerchantRefreshDebug"
+	btn_refresh.text = "[DEBUG] Refresh Stock"
+	btn_refresh.custom_minimum_size = Vector2(150, 44)
 	btn_refresh.disabled = is_locked or (controller == null)
+	btn_refresh.tooltip_text = "Merchant terkunci (%s)." % lock_state_tag if is_locked else "Segarkan stok Supply Depot secara deterministik (debug)."
 	btn_refresh.pressed.connect(func(): _action_refresh_merchant())
 	header_row.add_child(btn_refresh)
 
@@ -1556,29 +1736,66 @@ func _render_merchant_panel(snapshot: GameStateSnapshot) -> void:
 		var r_type: String = str(slot.get("resource_type", ""))
 		var r_label: String = "Basic Material" if r_type == "BASIC_MATERIAL" else ("Rare Material" if r_type == "RARE_MATERIAL" else r_type)
 		var stock_qty: int = int(slot.get("stock_quantity", 0))
+		var max_stock: int = int(slot.get("max_stock", stock_qty))
 		var price_val: int = int(slot.get("unit_price", 0))
 		var avail: bool = bool(slot.get("availability", false)) and stock_qty > 0
+
+		var slot_state: String = "AVAILABLE"
+		var slot_reason: String = ""
+		if is_game_over:
+			slot_state = "GAME OVER"
+			slot_reason = "Merchant terkunci karena Game Over."
+		elif is_battle:
+			slot_state = "BATTLE LOCK"
+			slot_reason = "Merchant terkunci selama Battle."
+		elif not is_valid_phase:
+			slot_state = "INVALID STATE"
+			slot_reason = "Merchant tidak tersedia pada fase %s." % phase
+		elif not avail or stock_qty <= 0:
+			slot_state = "OUT OF STOCK"
+			slot_reason = "Stok tidak cukup."
+		elif treasury < price_val:
+			slot_state = "INSUFFICIENT GOLD"
+			slot_reason = "Gold tidak cukup."
 
 		var row := HBoxContainer.new()
 		_merchant_container.add_child(row)
 
 		var lbl_slot := Label.new()
-		lbl_slot.text = "• [%s] %s | Stock: %d | Price: %d Gold" % [sid, r_label, stock_qty, price_val]
+		lbl_slot.name = "LblMerchantSlot_" + sid
+		lbl_slot.text = "• %s | Stock: %d / %d | Price: %d Gold [%s]" % [r_label, stock_qty, max_stock, price_val, slot_state]
+		lbl_slot.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		row.add_child(lbl_slot)
 
+		var can_buy_1: bool = (controller.can_purchase_merchant_item(sid, 1) if controller != null else (not is_locked and avail and treasury >= price_val))
 		var btn_buy1 := Button.new()
+		btn_buy1.name = "BtnMerchantBuy1_" + sid
 		btn_buy1.text = "BUY 1 (%d G)" % price_val
-		btn_buy1.disabled = is_locked or (not avail) or (treasury < price_val) or (controller == null)
+		btn_buy1.custom_minimum_size = Vector2(96, 44)
+		btn_buy1.disabled = not can_buy_1
+		btn_buy1.tooltip_text = slot_reason if not can_buy_1 else ("Beli 1x %s seharga %d Gold" % [r_label, price_val])
 		btn_buy1.pressed.connect(func(s_id=sid): _action_purchase_merchant(s_id, 1))
 		row.add_child(btn_buy1)
 
-		if stock_qty >= 3:
-			var bulk_cost: int = price_val * 3
-			var btn_buy3 := Button.new()
-			btn_buy3.text = "BUY 3 (%d G)" % bulk_cost
-			btn_buy3.disabled = is_locked or (not avail) or (treasury < bulk_cost) or (controller == null)
-			btn_buy3.pressed.connect(func(s_id=sid): _action_purchase_merchant(s_id, 3))
-			row.add_child(btn_buy3)
+		var bulk_qty: int = 3
+		var bulk_cost: int = price_val * bulk_qty
+		var can_buy_3: bool = (controller.can_purchase_merchant_item(sid, bulk_qty) if controller != null else (not is_locked and stock_qty >= bulk_qty and treasury >= bulk_cost))
+		var btn_buy3 := Button.new()
+		btn_buy3.name = "BtnMerchantBuy3_" + sid
+		btn_buy3.text = "BUY 3 (%d G)" % bulk_cost
+		btn_buy3.custom_minimum_size = Vector2(96, 44)
+		btn_buy3.disabled = not can_buy_3
+		if not can_buy_3:
+			if is_locked:
+				btn_buy3.tooltip_text = slot_reason
+			elif stock_qty < bulk_qty:
+				btn_buy3.tooltip_text = "Stok tidak cukup."
+			else:
+				btn_buy3.tooltip_text = "Gold tidak cukup."
+		else:
+			btn_buy3.tooltip_text = "Beli 3x %s seharga %d Gold" % [r_label, bulk_cost]
+		btn_buy3.pressed.connect(func(s_id=sid): _action_purchase_merchant(s_id, 3))
+		row.add_child(btn_buy3)
 
 
 func _action_purchase_merchant(slot_id: String, qty: int) -> void:
@@ -1586,14 +1803,17 @@ func _action_purchase_merchant(slot_id: String, qty: int) -> void:
 		return
 	var res: Dictionary = controller.purchase_merchant_item(slot_id, qty)
 	if bool(res.get("success", false)):
-		_set_feedback("[MERCHANT] Membeli %dx %s seharga %d Gold (Sisa stok: %d)." % [
+		var r_type: String = str(res.get("resource_type", ""))
+		var r_label: String = "Basic Material" if r_type == "BASIC_MATERIAL" else ("Rare Material" if r_type == "RARE_MATERIAL" else r_type)
+		_set_feedback("[PURCHASE SUCCESS] +%d %s | -%d Gold (Sisa stok: %d)." % [
 			int(res.get("quantity", qty)),
-			str(res.get("resource_type", "")),
+			r_label,
 			int(res.get("total_cost", 0)),
 			int(res.get("stock_after", 0))
 		])
 	else:
-		_set_feedback("[MERCHANT] Pembelian ditolak (%s)." % str(res.get("reason", "UNKNOWN")))
+		var reason_code: String = str(res.get("reason", "UNKNOWN"))
+		_set_feedback("[PURCHASE FAILED] %s" % _format_merchant_reason(reason_code))
 
 
 func _action_refresh_merchant() -> void:
@@ -1606,8 +1826,91 @@ func _action_refresh_merchant() -> void:
 		_set_feedback("[MERCHANT] Penyegaran stok ditolak (terkunci pada state saat ini).")
 
 
+func _format_merchant_reason(reason_code: String) -> String:
+	match reason_code:
+		"INSUFFICIENT_GOLD": return "Gold tidak cukup."
+		"INSUFFICIENT_STOCK": return "Stok tidak cukup."
+		"BATTLE_LOCKED": return "Merchant terkunci selama Battle."
+		"GAME_OVER_LOCKED": return "Merchant terkunci karena Game Over."
+		"INVALID_STATE": return "Merchant tidak tersedia pada fase ini."
+		_: return reason_code
+
+
+func _format_progression_reason(reason_code: String, costs: Dictionary, req_fortress: int) -> String:
+	match reason_code:
+		"FORTRESS_LEVEL_REQUIRED":
+			return "Need Fortress Level %d" % maxi(2, req_fortress)
+		"INSUFFICIENT_GOLD":
+			return "Insufficient Gold (Need %d Gold)" % int(costs.get("GOLD", 0))
+		"INSUFFICIENT_BASIC_MATERIAL":
+			return "Insufficient Basic Material (Need %d Basic Material)" % int(costs.get("BASIC_MATERIAL", 0))
+		"INSUFFICIENT_RARE_MATERIAL":
+			return "Insufficient Rare Material (Need %d Rare Material)" % int(costs.get("RARE_MATERIAL", 0))
+		"INSUFFICIENT_MATERIAL":
+			var parts: Array[String] = []
+			if int(costs.get("RARE_MATERIAL", 0)) > 0:
+				parts.append("%d Rare Material" % int(costs.get("RARE_MATERIAL", 0)))
+			if int(costs.get("MONSTER_CORE", 0)) > 0:
+				parts.append("%d Monster Core" % int(costs.get("MONSTER_CORE", 0)))
+			return "Need %s" % (" + ".join(parts) if not parts.is_empty() else "Required Material")
+		"LEVEL_CAP_NOT_REACHED":
+			return "Hero level cap not reached"
+		"MAX_POTENTIAL_STAR":
+			return "Already at max potential star"
+		"MAX_LEVEL_REACHED":
+			return "Already at max level"
+		"BATTLE_LOCKED":
+			return "Locked during Battle"
+		"GAME_OVER_LOCKED":
+			return "Locked on Game Over"
+		"INVALID_STATE":
+			return "Unavailable in current phase"
+		_:
+			return reason_code
+
+
 func get_merchant_container() -> VBoxContainer:
 	return _merchant_container
+
+
+func get_buildings_container() -> VBoxContainer:
+	return _buildings_container
+
+
+func get_hero_detail_container() -> VBoxContainer:
+	return _hero_detail_container
+
+
+func get_blacksmith_container() -> VBoxContainer:
+	return _blacksmith_container
+
+
+func get_treasury_summary_text() -> String:
+	return _lbl_treasury_card.text if _lbl_treasury_card != null else ""
+
+
+func get_deficit_banner_text() -> String:
+	return _lbl_deficit_banner.text if (_lbl_deficit_banner != null and _lbl_deficit_banner.visible) else ""
+
+
+func get_economy_summary_text() -> String:
+	return _lbl_economy_summary.text if _lbl_economy_summary != null else ""
+
+
+func get_upkeep_telemetry_text() -> String:
+	return _lbl_upkeep_telemetry.text if _lbl_upkeep_telemetry != null else ""
+
+
+func get_blacksmith_summary_text() -> String:
+	return _lbl_blacksmith_summary.text if _lbl_blacksmith_summary != null else ""
+
+
+func get_warehouse_summary_text() -> String:
+	return _lbl_warehouse.text if _lbl_warehouse != null else ""
+
+
+func get_feedback_text() -> String:
+	return _lbl_feedback_banner.text if _lbl_feedback_banner != null else ""
 
 
 # ==============================================================================
@@ -2262,6 +2565,7 @@ func _render_buildings_panel(snapshot: GameStateSnapshot) -> void:
 	if _buildings_container == null:
 		return
 	for c in _buildings_container.get_children():
+		_buildings_container.remove_child(c)
 		c.queue_free()
 
 	var prog: Dictionary = snapshot.progression_data
@@ -2283,27 +2587,42 @@ func _render_buildings_panel(snapshot: GameStateSnapshot) -> void:
 		var b_name: String = str(b_dict.get("building_name", ""))
 		var b_lvl: int = int(b_dict.get("level", 1))
 		var b_max: int = int(b_dict.get("max_level", 5))
+		var b_target: int = int(b_dict.get("target_level", mini(b_lvl + 1, b_max)))
+		var req_fort: int = int(b_dict.get("required_fortress_level", 1))
 		var can_up: bool = bool(b_dict.get("can_upgrade_now", b_dict.get("can_upgrade", false)))
+		var up_reason: String = str(b_dict.get("upgrade_reason", "OK"))
 		var next_cost: Dictionary = b_dict.get("next_upgrade_cost", {})
 		var cost_parts: Array[String] = []
 		if int(next_cost.get("GOLD", 0)) > 0:
-			cost_parts.append("%dG" % int(next_cost.get("GOLD", 0)))
+			cost_parts.append("%d Gold" % int(next_cost.get("GOLD", 0)))
 		if int(next_cost.get("BASIC_MATERIAL", 0)) > 0:
-			cost_parts.append("%dB" % int(next_cost.get("BASIC_MATERIAL", 0)))
+			cost_parts.append("%d Basic Material" % int(next_cost.get("BASIC_MATERIAL", 0)))
 		if int(next_cost.get("RARE_MATERIAL", 0)) > 0:
-			cost_parts.append("%dR" % int(next_cost.get("RARE_MATERIAL", 0)))
-		var cost_str: String = " [MAX]" if b_lvl >= b_max else (" [%s]" % "+".join(cost_parts) if not cost_parts.is_empty() else "")
+			cost_parts.append("%d Rare Material" % int(next_cost.get("RARE_MATERIAL", 0)))
+		var cost_str: String = "MAX" if b_lvl >= b_max else (" + ".join(cost_parts) if not cost_parts.is_empty() else "-")
+		var req_str: String = "" if (b_lvl >= b_max or b_id == "fortress_main") else (" | Req: Fortress Lv %d" % req_fort)
+		var detail_str: String = "Level %d / %d [MAX]" % [b_lvl, b_max] if b_lvl >= b_max else ("Level %d / %d -> Next Lv %d | Cost: %s%s" % [b_lvl, b_max, b_target, cost_str, req_str])
 
 		var row := HBoxContainer.new()
 		var lbl := Label.new()
-		lbl.text = "- %s (Lv %d/%d)%s" % [b_name, b_lvl, b_max, cost_str]
+		lbl.name = "LblBld_" + b_id
+		lbl.text = "- %s: %s" % [b_name, detail_str]
 		lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		row.add_child(lbl)
 
 		var btn_up := Button.new()
-		btn_up.text = "Tingkatkan"
 		btn_up.name = "BtnUp_" + b_id
-		btn_up.disabled = (not can_up) or (snapshot.game_phase == "BATTLE") or (snapshot.game_phase == "GAME_OVER")
+		btn_up.custom_minimum_size = Vector2(110, 44)
+		var state_locked: bool = (snapshot.game_phase == "BATTLE" or snapshot.game_phase == "GAME_OVER" or not (snapshot.game_phase in ["PREPARATION", "RECOVERY", "WAVE_PREVIEW"]))
+		var effective_can_up: bool = can_up and (not state_locked)
+		if b_lvl >= b_max:
+			btn_up.text = "[ MAX ]"
+		elif effective_can_up:
+			btn_up.text = "UPGRADE"
+		else:
+			btn_up.text = "[ LOCKED ]"
+		btn_up.tooltip_text = _format_progression_reason(up_reason, next_cost, req_fort) if not effective_can_up else ("Upgrade %s ke Lv %d (%s)" % [b_name, b_target, cost_str])
+		btn_up.disabled = not effective_can_up
 		btn_up.pressed.connect(func(): _action_upgrade_building(b_id))
 		row.add_child(btn_up)
 
@@ -2360,9 +2679,21 @@ func _action_upgrade_building(b_id: String) -> void:
 		return
 	var res: Dictionary = controller.upgrade_building_with_result(b_id)
 	if bool(res.get("success", false)):
-		_set_feedback("[BANGUNAN] Fasilitas %s ditingkatkan ke Lv %d." % [b_id, int(res.get("level_after", 1))])
+		var lvl_before: int = int(res.get("level_before", 1))
+		var lvl_after: int = int(res.get("level_after", lvl_before + 1))
+		var costs: Dictionary = res.get("costs", {})
+		var c_parts: Array[String] = []
+		if int(costs.get("GOLD", 0)) > 0:
+			c_parts.append("-%d Gold" % int(costs.get("GOLD", 0)))
+		if int(costs.get("BASIC_MATERIAL", 0)) > 0:
+			c_parts.append("-%d Basic Material" % int(costs.get("BASIC_MATERIAL", 0)))
+		if int(costs.get("RARE_MATERIAL", 0)) > 0:
+			c_parts.append("-%d Rare Material" % int(costs.get("RARE_MATERIAL", 0)))
+		_set_feedback("[UPGRADE SUCCESS] %s Lv %d -> Lv %d (%s)" % [b_id, lvl_before, lvl_after, ", ".join(c_parts)])
 	else:
-		_set_feedback("[DITOLAK] Gagal meningkatkan %s (%s)." % [b_id, str(res.get("reason", "INVALID"))])
+		var prev: Dictionary = controller.get_building_upgrade_preview(b_id)
+		var reason_str: String = _format_progression_reason(str(res.get("reason", "INVALID")), res.get("costs", {}), int(prev.get("required_fortress_level", 1)))
+		_set_feedback("[UPGRADE FAILED] %s: %s" % [b_id, reason_str])
 
 
 func _action_start_construction(b_id: String, gold_cost: int = 50, target_progress: int = 100) -> void:

@@ -4,6 +4,41 @@ Semua perubahan pada proyek dicatat dalam dokumen ini. Format mengacu pada prins
 
 ---
 
+## [0.7.6] - Phase 7F: Economy & Merchant UX Integration (+ Targeted 7E Blacksmith Cap Correction)
+
+### Fixed (Targeted 7E Corrective Compatibility Fix)
+- **Canonical Blacksmith 60% Discount Cap** (`scripts/domain/model/progression_rules.gd`, `plans/PHASE_7E_PROGRESSION_IMPLEMENTATION.md`):
+  - Mengembalikan batas maksimum total diskon reparasi Blacksmith dari `0.75` (75%) ke nilai kanonikal **60%** (`CANONICAL_BLACKSMITH_MAX_DISCOUNT = 0.60`), menjaga bonus level Blacksmith + diskon pekerja tetap dibatasi pada `<= 60%`.
+  - Menambahkan uji `test_g4_blacksmith_total_discount_clamped_at_canonical_60_percent` pada `tests/test_phase7e_progression_economy.gd` (**55/55 PASS**).
+
+### Added
+- **Read-Only Upkeep / Wage Telemetry** (`scripts/simulation/economy_manager.gd`, `scripts/application/coordinators/game_coordinator.gd`, `scripts/presentation/controllers/game_controller.gd`):
+  - Penambahan `EconomyManager.get_upkeep_telemetry(population)` serta perekaman `soldier_upkeep`, `mercenary_upkeep`, dan `paid_amount` pada `last_cycle_result`.
+  - Pengayaan `GameStateSnapshot`: `economy_data["upkeep_telemetry"]`, `progression_data` (`blacksmith_level`, `blacksmith_worker_discount`, `blacksmith_max_discount`), `heroes_data[i]["ascension_preview"]`, dan `buildings_data[i]` (`upgrade_reason`, `required_fortress_level`, `target_level`).
+  - Delegasi `GameController.get_upkeep_telemetry()`.
+- **Economy, Merchant & Progression UX Integration** (`scripts/presentation/views/prototype_debug_view.gd`):
+  - **Treasury Card**: Menampilkan 5 resource kanonikal (`Gold`, `Monster Core`, `Monster Material`, `Basic Material`, `Rare Material`) dan banner peringatan `[ECONOMIC DEFICIT] Unpaid Upkeep: X Gold`.
+  - **Economy Summary**: Menampilkan kapasitas operasional `Population`, `Soldiers`, `Workers`, `Heroes`, dan `Warehouse` dari `GameStateSnapshot`.
+  - **Upkeep Telemetry Panel**: Menampilkan breakdown `Civilian`, `Soldiers`, `Mercenaries`, `Total`, `Paid`, `Unpaid`, dan status (`PAID` / `DEFICIT -X G`) secara read-only tanpa perhitungan gaji di UI.
+  - **Merchant / Supply Depot UX**: Slot material dengan `Stock: X / Y`, harga, tag status eksplisit (`AVAILABLE`, `OUT OF STOCK`, `INSUFFICIENT GOLD`, `BATTLE LOCK`, `GAME OVER`, `INVALID STATE`), tombol `BUY 1`, `BUY 3`, serta `[DEBUG] Refresh Stock`.
+  - **Building Progression UX**: Level `X / 5`, Next Level, biaya Gold + Basic + Rare, syarat `Fortress Lv N`, status tombol `UPGRADE` / `[ LOCKED ]` / `[ MAX ]` beserta tooltip alasan spesifik.
+  - **Hero Ascension & Dynamic Training UX**: Preview biaya ascension lengkap termasuk Rare Material & Monster Core (`3★→5★`), serta koreksi tombol & feedback Training Hero agar menampilkan `training_exp_yield` dinamis (`+40 EXP` s/d `+80 EXP`) bukan `+40 EXP` statis.
+  - **Blacksmith & Warehouse UX**: Ringkasan diskon Blacksmith (`Worker Discount`, `Building Bonus`, `Effective Discount`, `Maximum: 60%`) dan header `Warehouse Capacity: X / Y` di atas tabel konservasi gudang bersama.
+  - **Mobile Touch Targets & State Locks**: Seluruh tombol ekonomi, merchant, progresi, reparasi, dan hero memenuhi `custom_minimum_size >= Vector2(44, 44)`; kunci state diterapkan pada `BATTLE`, `RESULT`, dan `GAME_OVER`.
+  - **Structured Action Feedback**: Pesan terstruktur untuk upgrade bangunan, pembelian merchant, ascension hero (kompatibel penuh Phase 4G), dan latihan hero dinamis.
+- **Technical Reference & Dedicated Test Suite**:
+  - Dokumentasi `plans/PHASE_7F_ECONOMY_MERCHANT_UX.md`.
+  - Suite `tests/test_phase7f_economy_merchant_ux.gd` (**50 tests**, Group A–K).
+
+### Verified
+- **Test Suite Phase 7F**: 50/50 tests PASS.
+- **Test Suite Phase 7E (+ 60% Cap Fix)**: 55/55 tests PASS.
+- **Phase 7A / 7B / 7C / 7D Regression**: 27/27, 35/35, 38/38, 50/50 PASS.
+- **Full Regression Test Suite**: 30/30 suites PASS (1.232 unit/integration tests + Smoke Playtest).
+- **Prototype Scene Smoke Playtest**: ALL PASS, 0 ERRORS.
+
+---
+
 ## [0.7.5] - Phase 7E: Fortress & Hero Progression Economy
 
 ### Added

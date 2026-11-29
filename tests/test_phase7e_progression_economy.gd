@@ -74,6 +74,7 @@ func _init() -> void:
 		{"name": "test_g1_blacksmith_level_1_preserves_exact_phase7c_discount", "fn": Callable(self, "_test_g1_blacksmith_level_1_preserves_exact_phase7c_discount")},
 		{"name": "test_g2_blacksmith_upgrade_increases_repair_discount_and_max_tier", "fn": Callable(self, "_test_g2_blacksmith_upgrade_increases_repair_discount_and_max_tier")},
 		{"name": "test_g3_blacksmith_upgrade_reduces_equipment_repair_cost_deterministically", "fn": Callable(self, "_test_g3_blacksmith_upgrade_reduces_equipment_repair_cost_deterministically")},
+		{"name": "test_g4_blacksmith_total_discount_clamped_at_canonical_60_percent", "fn": Callable(self, "_test_g4_blacksmith_total_discount_clamped_at_canonical_60_percent")},
 
 		# Group H — Warehouse
 		{"name": "test_h1_warehouse_upgrade_increases_warehouse_capacity", "fn": Callable(self, "_test_h1_warehouse_upgrade_increases_warehouse_capacity")},
@@ -580,6 +581,26 @@ func _test_g3_blacksmith_upgrade_reduces_equipment_repair_cost_deterministically
 
 	_cleanup_session(s)
 	return cost_lv1 == 225 and cost_lv2 == 214 and cost_lv2 < cost_lv1 and ok_rep
+
+
+func _test_g4_blacksmith_total_discount_clamped_at_canonical_60_percent() -> bool:
+	var s := _create_session()
+	var coord: GameCoordinator = s["coordinator"]
+	_grant_abundant_resources(coord)
+	# Upgrade Fortress & Blacksmith ke Lv 5 (+20% level bonus)
+	for i in range(4):
+		coord.upgrade_fortress()
+		coord.upgrade_building("blacksmith")
+	# Alokasikan 5 blacksmith worker (+60% worker discount -> 60% + 20% = 80%, WAJIB clamped ke 60%)
+	coord.allocate_workers(0, 5, 0)
+	var eff_disc: float = coord.get_blacksmith_discount()
+
+	# Tier 5 (4.50): Missing 50 * 4.50 = 225 Gold; pada cap 60% -> ceil(225 * 0.40) = 90 Gold (TIDAK boleh < 90)
+	coord._warehouse.append(EquipmentModel.new("SWORD", 5, 50, 1))
+	var rep_cost: int = coord.get_equipment_repair_cost("SWORD", 1)
+
+	_cleanup_session(s)
+	return is_equal_approx(eff_disc, 0.60) and eff_disc <= 0.6001 and rep_cost == 90
 
 
 # ==============================================================================

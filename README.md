@@ -65,14 +65,19 @@ Tujuan tahap ini adalah membuat proyek mudah dikembangkan, mudah dipahami AI, mu
       - Pembelian tunggal & bulk atomik melalui `GameController → GameCoordinator → MerchantModel → ResourceLedger` dengan strict rollback.
       - Penyegaran stok deterministik berbasis wave & seed tanpa real-time timer, terkunci saat `BATTLE` & `GAME_OVER`.
       - Isolasi snapshot deep-copy `merchant_data` dan integrasi panel debug `MERCHANT / SUPPLY DEPOT` di `PrototypeDebugView`.
-    - `Sub-Phase 7E — Fortress & Hero Progression Economy`: **COMPLETED / VERIFIED** (54/54 tests PASS).
+    - `Sub-Phase 7E — Fortress & Hero Progression Economy`: **COMPLETED / VERIFIED** (55/55 tests PASS, termasuk koreksi cap diskon Blacksmith kanonikal 60%).
       - Otoritas aturan progresi murni `ProgressionRules` dengan konfigurasi biaya & kapasitas terpusat (**PROVISIONAL / CONFIG CANDIDATE**).
       - Upgrade atomik multi-resource 9 fasilitas benteng (Lv 1–5) via `ResourceLedger` dengan gerbang level `fortress_main` dan rollback penuh.
-      - Kurva kapasitas deterministik (Soldier, Worker, Warehouse, Hero Roster, Housing), bonus stat Fortress/Wall/Gate, diskon Blacksmith, dan efisiensi Training Facility.
+      - Kurva kapasitas deterministik (Soldier, Worker, Warehouse, Hero Roster, Housing), bonus stat Fortress/Wall/Gate, diskon Blacksmith (cap kanonikal 60%), dan efisiensi Training Facility.
       - Integrasi ascension pahlawan bintang tinggi (`3★→5★`) sambil mempertahankan formula Gold kanonikal `current_star * 150`.
       - Isolasi snapshot deep-copy `progression_data`, kunci state (`BATTLE`/`GAME_OVER`), dan referensi teknis `plans/PHASE_7E_PROGRESSION_IMPLEMENTATION.md`.
-    - `Sub-Phase 7F — Economy & Merchant UX Integration`: **NEXT / LOCKED (PENDING APPROVAL)**
-    - `Sub-Phase 7G — Full Economy Verification & Phase 7 Exit Gate`: **PLANNED / LOCKED**
+    - `Sub-Phase 7F — Economy & Merchant UX Integration`: **COMPLETED / VERIFIED** (50/50 tests PASS).
+      - Treasury Card 5 resource kanonikal + deficit banner, Economy Summary kapasitas, dan Upkeep Telemetry read-only dari `EconomyManager`.
+      - Merchant / Supply Depot UX dengan status slot eksplisit (`AVAILABLE`, `OUT OF STOCK`, `INSUFFICIENT GOLD`, `BATTLE LOCK`, `GAME OVER`, `INVALID STATE`), `BUY 1`, `BUY 3`, dan `[DEBUG] Refresh Stock`.
+      - Building Progression & Hero Ascension preview biaya penuh, koreksi dinamis Training EXP yield, Blacksmith UX cap 60%, dan header kapasitas Warehouse.
+      - State locks konsisten (`BATTLE`/`RESULT`/`GAME_OVER`) dan target sentuh mobile $\ge 44 \times 44$ px di seluruh kontrol `PrototypeDebugView`.
+      - Referensi teknis `plans/PHASE_7F_ECONOMY_MERCHANT_UX.md`.
+    - `Sub-Phase 7G — Full Economy Verification & Phase 7 Exit Gate`: **NEXT / LOCKED (PENDING APPROVAL)**
 - **Fase Berikutnya (Locked)**:
   - `Phase 8 — Content Implementation`: **LOCKED**
   - `Phase 9 — Visual / UI / Pixel Art Integration`: **LOCKED**

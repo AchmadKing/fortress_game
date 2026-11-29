@@ -57,7 +57,7 @@ GameCoordinator (Central Orchestration, State Locks, Atomic Rollback)
 | **Hero Roster Capacity** | `mercenary_guild` | 6 | 8 | 10 | 12 | 15 | `GameCoordinator.can_recruit_hero()` / `recruit_hero()` |
 | **Housing Capacity** | `fortress_main` | 30 | 40 | 50 | 60 | 70 | `PopulationModel.housing_capacity` |
 | **Training EXP Yield** | `training_facility` | 40 | 50 | 60 | 70 | 80 | `GameCoordinator.train_hero()` |
-| **Blacksmith Bonus Discount** | `blacksmith` | +0% | +5% | +10% | +15% | +20% | `GameCoordinator.get_blacksmith_discount()` (total cap 75%) |
+| **Blacksmith Bonus Discount** | `blacksmith` | +0% | +5% | +10% | +15% | +20% | `GameCoordinator.get_blacksmith_discount()` (total cap kanonikal 60% — *7E corrective compatibility fix*) |
 
 Invarian populasi kanonikal tetap terjaga 100%: $\text{Total Population} = \text{Civilians} + \text{Workers} + \text{Soldiers}$.
 

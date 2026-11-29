@@ -160,13 +160,17 @@ func process_cycle(population: PopulationModel, fortress: FortressModel) -> Dict
 			
 	has_economic_deficit = is_deficit
 	unpaid_upkeep_amount = unpaid_amount
+	var paid_amt: int = maxi(0, total_expense - unpaid_amount)
 	last_cycle_result = {
 		"gross_income": gross_income,
 		"civilian_upkeep": civ_upkeep,
+		"soldier_upkeep": sol_upkeep,
+		"mercenary_upkeep": merc_upkeep,
 		"military_upkeep": total_military_upkeep,
 		"repair_cost": repair_material_cost,
 		"hp_repaired": hp_repaired,
 		"total_expense": total_expense,
+		"paid_amount": paid_amt,
 		"treasury_after": treasury_gold,
 		"has_deficit": is_deficit,
 		"unpaid_amount": unpaid_amount,
@@ -174,3 +178,34 @@ func process_cycle(population: PopulationModel, fortress: FortressModel) -> Dict
 	}
 	
 	return last_cycle_result
+
+
+## Read-model telemetri upkeep/upah untuk tampilan UI (Phase 7F — tanpa mutasi state)
+func get_upkeep_telemetry(population: PopulationModel) -> Dictionary:
+	var civ_upkeep: int = 0
+	var sol_upkeep: int = 0
+	var merc_upkeep: int = 0
+	if population != null:
+		civ_upkeep = population.civilians * worker_salary
+		for role in population.soldiers:
+			var count: int = int(population.soldiers[role])
+			var sal: int = int(soldier_salaries.get(role, 5))
+			sol_upkeep += count * sal
+		merc_upkeep = population.mercenaries * mercenary_salary
+
+	var total_upkeep: int = civ_upkeep + sol_upkeep + merc_upkeep
+	var paid_amt: int = int(last_cycle_result.get("paid_amount", total_upkeep)) if not last_cycle_result.is_empty() else 0
+	var unpaid_amt: int = unpaid_upkeep_amount if has_economic_deficit else 0
+	var status_str: String = "DEFICIT" if has_economic_deficit else "PAID"
+
+	return {
+		"civilian_upkeep": civ_upkeep,
+		"soldier_upkeep": sol_upkeep,
+		"mercenary_upkeep": merc_upkeep,
+		"military_upkeep": sol_upkeep + merc_upkeep,
+		"total_upkeep": total_upkeep,
+		"paid_amount": paid_amt,
+		"unpaid_amount": unpaid_amt,
+		"has_deficit": has_economic_deficit,
+		"status": status_str
+	}

@@ -793,6 +793,12 @@ func get_last_upkeep_attempt() -> Dictionary:
 	return _last_upkeep_attempt.duplicate(true)
 
 
+func get_upkeep_telemetry() -> Dictionary:
+	if _economy == null:
+		return {}
+	return _economy.get_upkeep_telemetry(_population)
+
+
 func process_cycle() -> Dictionary:
 	if _economy == null or _population == null or _fortress == null:
 		return {}
@@ -2638,8 +2644,11 @@ func get_progression_summary() -> Dictionary:
 		"living_heroes": get_living_hero_count(),
 		"housing_capacity": _population.housing_capacity if _population != null else ProgressionRules.get_housing_capacity(get_fortress_level()),
 		"training_exp_yield": get_training_exp_yield(),
+		"blacksmith_level": smith_lvl,
+		"blacksmith_worker_discount": _economy.get_blacksmith_discount() if _economy != null else 0.0,
 		"blacksmith_level_bonus_discount": ProgressionRules.get_blacksmith_bonus_discount(smith_lvl),
 		"blacksmith_total_discount": get_blacksmith_discount(),
+		"blacksmith_max_discount": ProgressionRules.CANONICAL_BLACKSMITH_MAX_DISCOUNT,
 		"blacksmith_max_tier": get_blacksmith_max_tier()
 	}
 
@@ -3128,7 +3137,8 @@ func _update_snapshot() -> void:
 			"resources": _current_state.resources_data.duplicate(true),
 			"has_economic_deficit": _has_economic_deficit,
 			"unpaid_upkeep_amount": _unpaid_upkeep_amount,
-			"last_upkeep_attempt": _last_upkeep_attempt.duplicate(true)
+			"last_upkeep_attempt": _last_upkeep_attempt.duplicate(true),
+			"upkeep_telemetry": _economy.get_upkeep_telemetry(_population)
 		}
 
 	_current_state.heroes_data = []
@@ -3152,6 +3162,7 @@ func _update_snapshot() -> void:
 				"can_ascend": hero.can_ascend(),
 				"ascension_cost": hero.get_ascension_cost(),
 				"ascension_resource_cost": ProgressionRules.get_hero_ascension_total_cost(hero.current_star),
+				"ascension_preview": get_hero_ascension_preview(hero.hero_id),
 				"fatigue": hero.fatigue,
 				"morale": hero.morale,
 				"trained_this_wave": has_hero_trained_this_wave(hero.hero_id),
@@ -3205,16 +3216,17 @@ func _update_snapshot() -> void:
 	_current_state.worker_data = _worker_model.to_dictionary() if _worker_model != null else {}
 
 	_current_state.buildings_data = []
-	var cur_fortress_lvl: int = get_fortress_level()
 	for b in _buildings.values():
 		if b is BuildingModel:
 			var b_obj: BuildingModel = b as BuildingModel
 			var b_dict: Dictionary = b_obj.to_dictionary()
-			var next_cost: Dictionary = ProgressionRules.get_building_upgrade_cost(b_obj.building_type, b_obj.level, b_obj.max_level)
-			var req_ok: bool = ProgressionRules.meets_fortress_requirement(b_obj.building_type, b_obj.level + 1, cur_fortress_lvl)
-			b_dict["next_upgrade_cost"] = next_cost
-			b_dict["meets_fortress_requirement"] = req_ok
-			b_dict["can_upgrade_now"] = can_upgrade_building(b_obj.building_id)
+			var b_prev: Dictionary = get_building_upgrade_preview(b_obj.building_id)
+			b_dict["next_upgrade_cost"] = (b_prev.get("costs", {}) as Dictionary).duplicate(true)
+			b_dict["meets_fortress_requirement"] = bool(b_prev.get("meets_fortress_requirement", false))
+			b_dict["required_fortress_level"] = int(b_prev.get("required_fortress_level", 1))
+			b_dict["target_level"] = int(b_prev.get("target_level", b_obj.level))
+			b_dict["can_upgrade_now"] = bool(b_prev.get("can_upgrade", false))
+			b_dict["upgrade_reason"] = str(b_prev.get("reason", "OK"))
 			_current_state.buildings_data.append(b_dict)
 
 	_current_state.progression_data = get_progression_summary()

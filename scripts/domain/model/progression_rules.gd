@@ -107,7 +107,9 @@ const PROVISIONAL_BLACKSMITH_BONUS_DISCOUNT_BY_LEVEL: Dictionary = {
 	5: 0.20
 }
 
-const PROVISIONAL_BLACKSMITH_TOTAL_DISCOUNT_CAP: float = 0.75
+# Canonical Phase 7C maximum Blacksmith repair discount cap = 60% (7E corrective compatibility fix)
+const CANONICAL_BLACKSMITH_MAX_DISCOUNT: float = 0.60
+const PROVISIONAL_BLACKSMITH_TOTAL_DISCOUNT_CAP: float = CANONICAL_BLACKSMITH_MAX_DISCOUNT
 
 # ==============================================================================
 # HERO ASCENSION MATERIAL REQUIREMENTS (PROVISIONAL / CONFIG CANDIDATE)
