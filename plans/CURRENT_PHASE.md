@@ -8,8 +8,8 @@
 - **Phase 7 — Economy & Progression**: **IN PROGRESS**
   - **Sub-Phase 7A — Resource Authority & Economy Domain Model**: **COMPLETED / VERIFIED** (27/27 tests PASS).
   - **Sub-Phase 7B — Battle Reward Settlement & Loot Engine**: **COMPLETED / VERIFIED** (35/35 tests PASS).
-  - **Sub-Phase 7C — Expense Normalization & Dynamic Sinks**: **NEXT / LOCKED (PENDING APPROVAL)**
-  - **Sub-Phase 7D — Merchant & Supply Depot System**: **PLANNED / LOCKED**
+  - **Sub-Phase 7C — Expense Normalization & Dynamic Sinks**: **COMPLETED / VERIFIED** (38/38 tests PASS).
+  - **Sub-Phase 7D — Merchant & Supply Depot System**: **NEXT / LOCKED (PENDING APPROVAL)**
   - **Sub-Phase 7E — Fortress & Hero Progression Economy**: **PLANNED / LOCKED**
   - **Sub-Phase 7F — Economy & Merchant UX Integration**: **PLANNED / LOCKED**
   - **Sub-Phase 7G — Full Economy Verification & Phase 7 Exit Gate**: **PLANNED / LOCKED**
@@ -40,7 +40,8 @@ Dokumen perencanaan Phase 6 tersedia di [plans/PHASE_6_TACTICAL_BATTLE_PLAN.md](
 - **Phase 7 — Economy & Progression**: **IN PROGRESS**
   - **Phase 7A — Resource Authority & Economy Domain Model**: **COMPLETED / VERIFIED** (27/27 tests PASS, 25 suites Full Regression PASS).
   - **Phase 7B — Battle Reward Settlement & Loot Engine**: **COMPLETED / VERIFIED** (35/35 tests PASS, 26 suites Full Regression PASS, Smoke Playtest PASS).
-  - **Phase 7C s/d 7G**: **PLANNED / LOCKED**
+  - **Phase 7C — Expense Normalization & Dynamic Sinks**: **COMPLETED / VERIFIED** (38/38 tests PASS, 27 suites Full Regression PASS, Smoke Playtest PASS).
+  - **Phase 7D s/d 7G**: **PLANNED / LOCKED**
 - **Phase 8 — Content Implementation**: **LOCKED**
 - **Phase 9 — Visual / UI / Pixel Art Integration**: **LOCKED**
 - **Phase 10 — Save/Load, Mobile Optimization & Polish**: **LOCKED**
@@ -50,8 +51,8 @@ Dokumen perencanaan Phase 6 tersedia di [plans/PHASE_6_TACTICAL_BATTLE_PLAN.md](
 ### Aturan & Batasan Saat Ini
 
 > [!IMPORTANT]
-> **SUB-FASE 7B TELAH SELESAI DAN TERVERIFIKASI (COMPLETED / VERIFIED).**
-> **SUB-FASE 7C (Expense Normalization & Dynamic Sinks) BERSTATUS NEXT / LOCKED.**
-> **DILARANG KERAS memulai implementasi kode Sub-Fase 7C sebelum ada persetujuan eksplisit dari developer (*explicit developer approval*).**
-> **PHASE 7D s/d 7G serta PHASE 8, 9, 10 TETAP BERSTATUS LOCKED.**
+> **SUB-FASE 7C TELAH SELESAI DAN TERVERIFIKASI (COMPLETED / VERIFIED).**
+> **SUB-FASE 7D (Merchant & Supply Depot System) BERSTATUS NEXT / LOCKED.**
+> **DILARANG KERAS memulai implementasi kode Sub-Fase 7D sebelum ada persetujuan eksplisit dari developer (*explicit developer approval*).**
+> **PHASE 7E s/d 7G serta PHASE 8, 9, 10 TETAP BERSTATUS LOCKED.**
 > **Single Source of Truth `ResourceLedger` wajib dipatuhi tanpa menduplikasi sistem ekonomi atau gudang.**

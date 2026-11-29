@@ -4,6 +4,40 @@ Semua perubahan pada proyek dicatat dalam dokumen ini. Format mengacu pada prins
 
 ---
 
+## [0.7.3] - Phase 7C: Expense Normalization & Dynamic Sinks
+
+### Added
+- **Expense Normalization across All Sinks** (`scripts/application/coordinators/game_coordinator.gd`):
+  - Normalisasi seluruh alur pengeluaran kas emas agar mengonsumsi otoritas tunggal `ResourceLedger` melalui `can_afford_resource()` dan `spend_resource(ResourceLedger.RESOURCE_GOLD, ...)`:
+    - **Reparasi Struktur Benteng** (`repair_structure`): Biaya $\lceil \text{HP} \times 0.15 \rceil \text{ Gold}$, membutuhkan `repair_workers > 0`, atomik dengan rollback otomatis via `add_resource` jika reparasi aktual 0.
+    - **Reparasi Perlengkapan Pandai Besi** (`repair_equipment`): Biaya berdasarkan formula durabilitas tier ($0.20 \text{--} 4.50 \text{ Gold/poin}$), diskon pandai besi hingga $60\%$ ($\text{clampf}(\text{blacksmith\_workers} \times 0.12, 0.0, 0.60)$), atomik dari `ResourceLedger`.
+    - **Rekrutmen Pahlawan** (`recruit_hero`, `can_recruit_hero`): Biaya standar kanonikal $500 \text{ Gold}$, atomik dengan rollback jika transisi state gagal. Ditolak saat `is_game_over()`.
+    - **Ascension Bintang Pahlawan** (`ascend_hero`, `can_ascend_hero`): Biaya kanonikal $\text{current\_star} \times 150 \text{ Gold}$, atomik dengan rollback jika mutasi hero gagal. Ditolak saat `is_game_over()`.
+    - **Proyek Konstruksi Bangunan** (`start_construction`, `can_start_construction`, `cancel_construction`): Biaya kanonikal $50 \text{ Gold}$, memvalidasi `construction_workers > 0`, serta pengembalian dana penuh (*refund*) via `add_resource` saat pembatalan proyek.
+    - **Rekrutmen Prajurit** (`recruit_soldier`): Mengonversi warga sipil secara zero-sum tanpa biaya emas di muka, meningkatkan beban upah berkala di siklus pemulihan.
+    - **Latihan Pahlawan** (`train_hero`): Bebas biaya emas, $+15 \text{ Fatigue}$, $+40 \text{ EXP}$, dengan batasan satu kali per gelombang.
+- **Deficit Handling & Upkeep Settlement** (`scripts/simulation/economy_manager.gd`):
+  - Pemotongan biaya siklus (`process_cycle`): upah sipil ($3 \text{ Gold}$), upah serdadu ($5\text{--}10 \text{ Gold}$), upah tentara bayaran ($18 \text{ Gold}$), dan material reparasi repair worker langsung dikurangi dari `ResourceLedger`.
+  - Penanganan kondisi defisit: jika saldo kas tidak mencukupi, seluruh emas yang ada dikonsumsi hingga kas tepat $0 \text{ Gold}$ (tidak pernah menjadi minus/utang tak terhingga).
+  - Telemetri defisit: pencatatan flag `has_economic_deficit: bool`, `unpaid_upkeep_amount: int`, dan `last_cycle_result: Dictionary`.
+  - Penalti moral terkontrol: defisit upah menerapkan penalti moral $-15$ dengan batas bawah aman $\ge 30$ (`clampi(morale - 15, 30, 150)`) untuk mencegah kebuntuan ekonomi (*economic deadlock*) dan keruntuhan tempur total.
+- **Snapshot Telemetry & Persistence Integration** (`scripts/domain/state/game_state_snapshot.gd`):
+  - Field baru: `has_economic_deficit`, `unpaid_upkeep_amount`, dan `last_upkeep_attempt`.
+  - Integrasi serialisasi `to_dictionary()`, `from_dictionary()`, dan `clone()` dengan integritas deep-copy penuh.
+- **GameController Delegation** (`scripts/presentation/controllers/game_controller.gd`):
+  - Metode delegasi: `has_economic_deficit()`, `get_unpaid_upkeep_amount()`, `get_last_upkeep_attempt()`, dan `process_cycle()`.
+- **View Telemetry Indication** (`scripts/presentation/views/prototype_debug_view.gd`):
+  - Label perbendaharaan menampilkan badge peringatan ` [DEFICIT: -X G]` saat terjadi defisit upah.
+- **Dedicated Phase 7C Test Suite** (`tests/test_phase7c_expense_normalization.gd`):
+  - 38 pengujian otomatis mencakup Group A (Gold Authority & Invariants), Group B (Structure Repair Normalization), Group C (Equipment Repair Normalization), Group D (Hero & Recruitment Sinks), Group E (Upkeep, Salary & Deficit Behavior), Group F (Snapshot & View State Integration), dan Group G (Stress & Reward Integration).
+
+### Verified
+- **Test Suite Phase 7C**: 38/38 tests PASS.
+- **Full Regression Test Suite**: 27/27 suites PASS (total $\ge 1.077$ tests).
+- **Prototype Scene Smoke Playtest**: ALL PASS, 0 ERRORS.
+
+---
+
 ## [0.7.2] - Phase 7B: Battle Reward Settlement & Loot Engine
 
 ### Added

@@ -40,6 +40,11 @@ var soldier_salaries: Dictionary = {
 }
 var mercenary_salary: int = 18
 
+# Parameter Defisit Ekonomi (Phase 7C)
+var has_economic_deficit: bool = false
+var unpaid_upkeep_amount: int = 0
+var last_cycle_result: Dictionary = {}
+
 
 func _init(p_initial_gold: int = 150, p_ledger: ResourceLedger = null) -> void:
 	if p_ledger != null:
@@ -106,17 +111,20 @@ func process_cycle(population: PopulationModel, fortress: FortressModel) -> Dict
 		sol_upkeep += count * sal
 	var merc_upkeep: int = population.mercenaries * mercenary_salary
 	var total_military_upkeep: int = sol_upkeep + merc_upkeep
+	var total_upkeep: int = civ_upkeep + total_military_upkeep
 	
 	# 4. Eksekusi Reparasi Benteng oleh Repair Worker
 	var hp_repaired: int = 0
 	var repair_material_cost: int = 0
+	var available_gold: int = ledger.get_gold() if ledger != null else 0
+	
 	if repair_workers > 0 and fortress.current_hp < fortress.max_hp:
 		var potential_hp: int = repair_workers * repair_hp_per_worker
 		var max_possible_repair: int = mini(fortress.max_hp - fortress.current_hp, potential_hp)
 		var est_cost: int = int(ceil(float(max_possible_repair) * repair_cost_per_hp))
 		
-		# Validasi kemampuan kas bendahara
-		var available_budget: int = maxi(0, treasury_gold - civ_upkeep - total_military_upkeep)
+		# Validasi kemampuan kas bendahara (setelah mengalokasikan dana untuk upkeep gaji)
+		var available_budget: int = maxi(0, available_gold - total_upkeep)
 		if est_cost > available_budget:
 			# Reparasi parsial sesuai dana kas
 			var affordable_hp: int = int(floor(float(available_budget) / repair_cost_per_hp))
@@ -127,16 +135,42 @@ func process_cycle(population: PopulationModel, fortress: FortressModel) -> Dict
 			hp_repaired = fortress.repair(max_possible_repair)
 			repair_material_cost = est_cost
 			
-	# 5. Neraca Kas Akhir Siklus (Upkeep & Reparasi dikurangi dari Treasury)
+	# 5. Neraca Kas Akhir Siklus (Upkeep & Reparasi dikonsumsi dari ResourceLedger)
 	var total_expense: int = civ_upkeep + total_military_upkeep + repair_material_cost
-	treasury_gold = maxi(0, treasury_gold - total_expense)
+	var is_deficit: bool = false
+	var unpaid_amount: int = 0
+	var morale_penalty: int = 0
 	
-	return {
+	if available_gold >= total_expense:
+		if ledger != null:
+			ledger.spend_resource(ResourceLedger.RESOURCE_GOLD, total_expense)
+		is_deficit = false
+		unpaid_amount = 0
+	else:
+		is_deficit = true
+		unpaid_amount = total_expense - available_gold
+		if ledger != null and available_gold > 0:
+			ledger.spend_resource(ResourceLedger.RESOURCE_GOLD, available_gold)
+		elif ledger == null:
+			treasury_gold = 0
+		# Terapkan penalti moral deterministik akibat gaji tidak terbayar penuh (batas bawah moral 30 sesuai rencana mitigasi)
+		if population != null:
+			morale_penalty = 15
+			population.morale = clampi(population.morale - morale_penalty, 30, 150)
+			
+	has_economic_deficit = is_deficit
+	unpaid_upkeep_amount = unpaid_amount
+	last_cycle_result = {
 		"gross_income": gross_income,
 		"civilian_upkeep": civ_upkeep,
 		"military_upkeep": total_military_upkeep,
 		"repair_cost": repair_material_cost,
 		"hp_repaired": hp_repaired,
 		"total_expense": total_expense,
-		"treasury_after": treasury_gold
+		"treasury_after": treasury_gold,
+		"has_deficit": is_deficit,
+		"unpaid_amount": unpaid_amount,
+		"morale_penalty": morale_penalty
 	}
+	
+	return last_cycle_result

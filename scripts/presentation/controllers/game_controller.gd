@@ -878,3 +878,31 @@ func get_last_battle_result() -> Dictionary:
 	if coordinator == null:
 		return {}
 	return coordinator.get_last_battle_result()
+
+
+# ==============================================================================
+# PHASE 7C EXPENSE NORMALIZATION & DEFICIT DELEGATION
+# ==============================================================================
+
+func has_economic_deficit() -> bool:
+	if coordinator == null:
+		return false
+	return coordinator.has_economic_deficit()
+
+
+func get_unpaid_upkeep_amount() -> int:
+	if coordinator == null:
+		return 0
+	return coordinator.get_unpaid_upkeep_amount()
+
+
+func get_last_upkeep_attempt() -> Dictionary:
+	if coordinator == null:
+		return {}
+	return coordinator.get_last_upkeep_attempt()
+
+
+func process_cycle() -> Dictionary:
+	if coordinator == null:
+		return {}
+	return coordinator.process_cycle()

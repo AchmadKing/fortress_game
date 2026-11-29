@@ -570,8 +570,10 @@ func _on_state_changed(snapshot: GameStateSnapshot) -> void:
 	var e_data: Dictionary = snapshot.economy_data
 	var p_data: Dictionary = snapshot.population_data
 	var r_data: Dictionary = snapshot.resources_data
-	_lbl_treasury.text = "Treasury: %d Gold | %d Cores | %d Materials" % [
+	var deficit_notice: String = " [DEFICIT: -%d G]" % snapshot.unpaid_upkeep_amount if snapshot.has_economic_deficit else ""
+	_lbl_treasury.text = "Treasury: %d Gold%s | %d Cores | %d Materials" % [
 		int(r_data.get("GOLD", e_data.get("treasury_gold", 0))),
+		deficit_notice,
 		int(r_data.get("MONSTER_CORE", 0)),
 		int(r_data.get("MONSTER_MATERIAL", 0))
 	]

@@ -53,8 +53,13 @@ Tujuan tahap ini adalah membuat proyek mudah dikembangkan, mudah dipahami AI, mu
       - Isolasi mutlak 0 jarahan saat Defeat dan pembekuan transaksi saat Game Over.
       - Proteksi eksekusi berulang (*duplicate settlement protection*) via tracking ID settlement unik.
       - Sinkronisasi telemetri HUD dan dialog hasil pertempuran pada `PrototypeDebugView`.
-    - `Sub-Phase 7C — Expense Normalization & Dynamic Sinks`: **NEXT / LOCKED (PENDING APPROVAL)**
-    - `Sub-Phase 7D — Merchant & Supply Depot System`: **PLANNED / LOCKED**
+    - `Sub-Phase 7C — Expense Normalization & Dynamic Sinks`: **COMPLETED / VERIFIED** (38/38 tests PASS).
+      - Normalisasi seluruh sink pengeluaran via Single Source of Truth `ResourceLedger`.
+      - Pengeluaran berkala: upah warga sipil, upah serdadu, dan biaya reparasi fisik/perlengkapan pandai besi.
+      - Pengeluaran hero: rekrutmen kanonikal 500 Gold dan ascension `current_star * 150` Gold.
+      - Pengeluaran proyek konstruksi: 50 Gold dengan mekanisme refund otomatis saat dibatalkan.
+      - Penanganan kas defisit tanpa saldo negatif/utang tak terhingga serta mitigasi moral dengan batas bawah aman $\ge 30$.
+    - `Sub-Phase 7D — Merchant & Supply Depot System`: **NEXT / LOCKED (PENDING APPROVAL)**
     - `Sub-Phase 7E — Fortress & Hero Progression Economy`: **PLANNED / LOCKED**
     - `Sub-Phase 7F — Economy & Merchant UX Integration`: **PLANNED / LOCKED**
     - `Sub-Phase 7G — Full Economy Verification & Phase 7 Exit Gate`: **PLANNED / LOCKED**

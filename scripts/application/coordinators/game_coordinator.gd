@@ -86,6 +86,9 @@ var _session_seed: int = 12345
 var _hero_id_counter: int = 1
 var _hero_training_wave_tracker: Dictionary = {} # hero_id (String) -> wave_num (int)
 var _settled_battle_ids: Dictionary = {} # settlement_id (String) -> bool (Phase 7B)
+var _has_economic_deficit: bool = false # Phase 7C
+var _unpaid_upkeep_amount: int = 0 # Phase 7C
+var _last_upkeep_attempt: Dictionary = {} # Phase 7C
 
 
 func _init(initial_state: GameStateSnapshot = null, runner: SimulationRunner = null) -> void:
@@ -157,6 +160,9 @@ func start_new_session(session_id: String = "session_proto", seed_val: int = 123
 	_last_battle_result = {}
 	_hero_training_wave_tracker.clear()
 	_settled_battle_ids.clear()
+	_has_economic_deficit = false
+	_unpaid_upkeep_amount = 0
+	_last_upkeep_attempt.clear()
 
 	_init_default_domain_models()
 
@@ -760,6 +766,34 @@ func settle_battle_rewards(custom_result: Dictionary = {}) -> bool:
 
 
 # ==============================================================================
+# PHASE 7C EXPENSE NORMALIZATION & DEFICIT TELEMETRY
+# ==============================================================================
+
+func has_economic_deficit() -> bool:
+	return _has_economic_deficit
+
+
+func get_unpaid_upkeep_amount() -> int:
+	return _unpaid_upkeep_amount
+
+
+func get_last_upkeep_attempt() -> Dictionary:
+	return _last_upkeep_attempt.duplicate(true)
+
+
+func process_cycle() -> Dictionary:
+	if _economy == null or _population == null or _fortress == null:
+		return {}
+	var cycle_res: Dictionary = _economy.process_cycle(_population, _fortress)
+	_has_economic_deficit = bool(cycle_res.get("has_deficit", false))
+	_unpaid_upkeep_amount = int(cycle_res.get("unpaid_amount", 0))
+	_last_upkeep_attempt = cycle_res.duplicate(true)
+	_update_snapshot()
+	state_changed.emit(_current_state.clone())
+	return cycle_res
+
+
+# ==============================================================================
 # BLACKSMITH REPAIR (PHASE 3D CORRECTION)
 # ==============================================================================
 
@@ -826,12 +860,13 @@ func repair_equipment(eq_type: String, count: int = 1) -> bool:
 	var unit_cost: float = float(missing) * damaged_item.get_repair_cost_per_point() * (1.0 - smith_discount)
 	var total_cost: int = maxi(1, int(ceil(unit_cost * float(actual_count))))
 
-	if _economy.treasury_gold < total_cost:
+	if not can_afford_resource(ResourceLedger.RESOURCE_GOLD, total_cost):
 		return false # Emas tidak mencukupi
 
-	# Transaksi reparasi atomik:
+	# Transaksi reparasi atomik via ResourceLedger:
 	# 1. Konsumsi emas kas
-	_economy.treasury_gold -= total_cost
+	if not spend_resource(ResourceLedger.RESOURCE_GOLD, total_cost):
+		return false
 
 	# 2. Kurangi kuantitas dari bucket rusak
 	damaged_item.quantity -= actual_count
@@ -964,14 +999,15 @@ func ascend_hero(hero_id: String) -> bool:
 		return false
 
 	var cost: int = hero.get_ascension_cost()
-	if _economy == null or _economy.treasury_gold < cost:
+	if not can_afford_resource(ResourceLedger.RESOURCE_GOLD, cost):
 		return false
 
-	# Transaksi atomik:
-	_economy.treasury_gold -= cost
+	# Transaksi atomik via ResourceLedger:
+	if not spend_resource(ResourceLedger.RESOURCE_GOLD, cost):
+		return false
 	var success: bool = hero.ascend()
 	if not success:
-		_economy.treasury_gold += cost
+		add_resource(ResourceLedger.RESOURCE_GOLD, cost)
 		return false
 
 	_update_snapshot()
@@ -983,15 +1019,15 @@ func ascend_hero(hero_id: String) -> bool:
 func can_ascend_hero(hero_id: String) -> bool:
 	if _state_machine.current_state == GameplayStateMachine.STATE_BATTLE:
 		return false
+	if is_game_over():
+		return false
 	var hero := get_hero(hero_id)
 	if hero == null or not hero.is_alive or hero.lifecycle_state == HeroLifecycleState.PERMADEATH:
 		return false
 	if not hero.can_ascend():
 		return false
 	var cost: int = hero.get_ascension_cost()
-	if _economy == null or _economy.treasury_gold < cost:
-		return false
-	return true
+	return can_afford_resource(ResourceLedger.RESOURCE_GOLD, cost)
 
 
 # ==============================================================================
@@ -1002,9 +1038,9 @@ func can_ascend_hero(hero_id: String) -> bool:
 func can_recruit_hero() -> bool:
 	if _state_machine.current_state == GameplayStateMachine.STATE_BATTLE:
 		return false
-	if _economy == null or _economy.treasury_gold < HERO_RECRUITMENT_COST_DEFAULT:
+	if is_game_over():
 		return false
-	return true
+	return can_afford_resource(ResourceLedger.RESOURCE_GOLD, HERO_RECRUITMENT_COST_DEFAULT)
 
 
 ## Mengembalikan biaya rekrutmen pahlawan standar kanonikal (500 Gold)
@@ -1145,17 +1181,18 @@ func recruit_hero(
 
 	# 7. Validasi dan Kalkulasi Biaya Emas Kanonikal (500 Gold mutlak)
 	var cost: int = get_hero_recruitment_cost()
-	if _economy == null or _economy.treasury_gold < cost:
+	if not can_afford_resource(ResourceLedger.RESOURCE_GOLD, cost):
 		return null
 
-	# 8. Transaksi Atomik: Potong Emas & Transisi State
-	_economy.treasury_gold -= cost
+	# 8. Transaksi Atomik: Potong Emas & Transisi State via ResourceLedger
+	if not spend_resource(ResourceLedger.RESOURCE_GOLD, cost):
+		return null
 	
 	if hero.lifecycle_state == HeroLifecycleState.RECRUITABLE:
 		var transitioned: bool = hero.transition_lifecycle_state(HeroLifecycleState.ROSTER_ACTIVE)
 		if not transitioned:
 			# Rollback
-			_economy.treasury_gold += cost
+			add_resource(ResourceLedger.RESOURCE_GOLD, cost)
 			return null
 
 	# 9. Masukkan ke Roster Benteng
@@ -2033,7 +2070,10 @@ func proceed_from_result() -> bool:
 		settle_battle_rewards(_last_battle_result)
 		
 		# 2. Proses siklus ekonomi (gaji & reparasi benteng oleh Repair Worker)
-		_economy.process_cycle(_population, _fortress)
+		var cycle_res: Dictionary = _economy.process_cycle(_population, _fortress)
+		_has_economic_deficit = bool(cycle_res.get("has_deficit", false))
+		_unpaid_upkeep_amount = int(cycle_res.get("unpaid_amount", 0))
+		_last_upkeep_attempt = cycle_res.duplicate(true)
 		
 		# 3. Istirahat hero yang kelelahan via existing HeroModel.rest()
 		for h in _heroes:
@@ -2265,9 +2305,7 @@ func can_repair_structure(target: String, hp_amount: int) -> bool:
 		return false
 	var actual_repair: int = mini(needed, hp_amount)
 	var cost: int = int(ceil(float(actual_repair) * 0.15))
-	if _economy.treasury_gold < cost:
-		return false
-	return true
+	return can_afford_resource(ResourceLedger.RESOURCE_GOLD, cost)
 
 
 ## Eksekusi perbaikan struktur fisik benteng (Fortress, Wall, Gate) secara atomik
@@ -2286,7 +2324,9 @@ func repair_structure(target: String, hp_amount: int) -> bool:
 	var actual_repair: int = mini(needed, hp_amount)
 	var cost: int = int(ceil(float(actual_repair) * 0.15))
 	
-	_economy.treasury_gold -= cost
+	if not spend_resource(ResourceLedger.RESOURCE_GOLD, cost):
+		return false
+
 	var repaired: int = 0
 	match t:
 		"FORTRESS":
@@ -2296,7 +2336,7 @@ func repair_structure(target: String, hp_amount: int) -> bool:
 		"GATE":
 			repaired = _fortress.repair_gate(actual_repair)
 	if repaired <= 0:
-		_economy.treasury_gold += cost
+		add_resource(ResourceLedger.RESOURCE_GOLD, cost)
 		return false
 	
 	_active_repair = {
@@ -2321,16 +2361,15 @@ func can_start_construction(target_building_id: String, gold_cost: int, target_p
 	var constr_workers: int = _worker_model.construction_workers if _worker_model != null else _economy.construction_workers
 	if constr_workers <= 0:
 		return false
-	if _economy == null or _economy.treasury_gold < gold_cost:
-		return false
-	return true
+	return can_afford_resource(ResourceLedger.RESOURCE_GOLD, gold_cost)
 
 
 ## Memulai proyek konstruksi bangunan
 func start_construction(target_building_id: String, gold_cost: int = 50, target_progress: int = 100) -> bool:
 	if not can_start_construction(target_building_id, gold_cost, target_progress):
 		return false
-	_economy.treasury_gold -= gold_cost
+	if not spend_resource(ResourceLedger.RESOURCE_GOLD, gold_cost):
+		return false
 	_active_construction = {
 		"target_building_id": target_building_id,
 		"gold_cost": gold_cost,
@@ -2372,7 +2411,8 @@ func cancel_construction() -> bool:
 		return false
 	if not bool(_active_construction.get("is_completed", false)):
 		var refund: int = int(_active_construction.get("gold_cost", 0))
-		_economy.treasury_gold += refund
+		if refund > 0:
+			add_resource(ResourceLedger.RESOURCE_GOLD, refund)
 	_active_construction.clear()
 	_update_snapshot()
 	state_changed.emit(_current_state.clone())
@@ -2391,6 +2431,9 @@ func restart_session() -> void:
 func _init_default_domain_models() -> void:
 	_hero_id_counter = 1
 	_settled_battle_ids.clear()
+	_has_economic_deficit = false
+	_unpaid_upkeep_amount = 0
+	_last_upkeep_attempt.clear()
 	_population = PopulationModel.new(18, 30, 100)
 	_fortress = FortressModel.new(1000, 40)
 	if _current_state != null and not _current_state.resources_data.is_empty():
@@ -2488,6 +2531,10 @@ func _update_snapshot() -> void:
 	if _resource_ledger != null:
 		_current_state.resources_data = _resource_ledger.to_dictionary()
 
+	_current_state.has_economic_deficit = _has_economic_deficit
+	_current_state.unpaid_upkeep_amount = _unpaid_upkeep_amount
+	_current_state.last_upkeep_attempt = _last_upkeep_attempt.duplicate(true)
+
 	if _economy != null:
 		_current_state.economy_data = {
 			"treasury_gold": _economy.treasury_gold,
@@ -2501,7 +2548,10 @@ func _update_snapshot() -> void:
 			"monster_materials": _resource_ledger.get_monster_materials() if _resource_ledger != null else 0,
 			"basic_materials": _resource_ledger.get_basic_materials() if _resource_ledger != null else 0,
 			"rare_materials": _resource_ledger.get_rare_materials() if _resource_ledger != null else 0,
-			"resources": _current_state.resources_data.duplicate(true)
+			"resources": _current_state.resources_data.duplicate(true),
+			"has_economic_deficit": _has_economic_deficit,
+			"unpaid_upkeep_amount": _unpaid_upkeep_amount,
+			"last_upkeep_attempt": _last_upkeep_attempt.duplicate(true)
 		}
 
 	_current_state.heroes_data = []

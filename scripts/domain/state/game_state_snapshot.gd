@@ -68,6 +68,11 @@ var battle_victory: bool = false
 # Phase 7A Resource Authority & Economy Domain Model Fields
 var resources_data: Dictionary = {}
 
+# Phase 7C Economic Deficit Fields
+var has_economic_deficit: bool = false
+var unpaid_upkeep_amount: int = 0
+var last_upkeep_attempt: Dictionary = {}
+
 
 func _init(p_tick: int = 0, p_session_id: String = "", p_state_name: String = "INITIAL", p_metadata: Dictionary = {}) -> void:
 	tick = p_tick
@@ -103,6 +108,9 @@ func _init(p_tick: int = 0, p_session_id: String = "", p_state_name: String = "I
 		"BASIC_MATERIAL": 0,
 		"RARE_MATERIAL": 0
 	}
+	has_economic_deficit = false
+	unpaid_upkeep_amount = 0
+	last_upkeep_attempt = {}
 
 
 func clone() -> GameStateSnapshot:
@@ -146,6 +154,9 @@ func clone() -> GameStateSnapshot:
 	copy.battle_is_finished = battle_is_finished
 	copy.battle_victory = battle_victory
 	copy.resources_data = resources_data.duplicate(true)
+	copy.has_economic_deficit = has_economic_deficit
+	copy.unpaid_upkeep_amount = unpaid_upkeep_amount
+	copy.last_upkeep_attempt = last_upkeep_attempt.duplicate(true)
 	return copy
 
 
@@ -193,7 +204,10 @@ func to_dictionary() -> Dictionary:
 		"battle_heroes_killed": battle_heroes_killed.duplicate(true),
 		"battle_is_finished": battle_is_finished,
 		"battle_victory": battle_victory,
-		"resources_data": resources_data.duplicate(true)
+		"resources_data": resources_data.duplicate(true),
+		"has_economic_deficit": has_economic_deficit,
+		"unpaid_upkeep_amount": unpaid_upkeep_amount,
+		"last_upkeep_attempt": last_upkeep_attempt.duplicate(true)
 	}
 
 
@@ -276,5 +290,9 @@ static func from_dictionary(data: Dictionary) -> GameStateSnapshot:
 	snapshot.battle_victory = bool(data.get("battle_victory", false))
 	if data.has("resources_data") and data["resources_data"] is Dictionary:
 		snapshot.resources_data = (data["resources_data"] as Dictionary).duplicate(true)
+	snapshot.has_economic_deficit = bool(data.get("has_economic_deficit", false))
+	snapshot.unpaid_upkeep_amount = int(data.get("unpaid_upkeep_amount", 0))
+	if data.has("last_upkeep_attempt") and data["last_upkeep_attempt"] is Dictionary:
+		snapshot.last_upkeep_attempt = (data["last_upkeep_attempt"] as Dictionary).duplicate(true)
 	
 	return snapshot
