@@ -77,6 +77,92 @@ var _lbl_economy_summary: Label
 var _lbl_upkeep_telemetry: Label
 var _lbl_blacksmith_summary: Label
 
+# Wireframe UI Refactor — 9 Approved Sidebar Pages & Northern 6-Zone Battlefield
+const PAGE_BENTENG: String = "BENTENG"
+const PAGE_RAKYAT: String = "RAKYAT"
+const PAGE_PASUKAN: String = "PASUKAN"
+const PAGE_HERO: String = "HERO"
+const PAGE_BLACKSMITH: String = "BLACKSMITH"
+const PAGE_MARKET: String = "MARKET"
+const PAGE_PERBAIKAN_BENTENG: String = "PERBAIKAN_BENTENG"
+const PAGE_BATTLE: String = "BATTLE"
+const PAGE_DEBUG: String = "DEBUG"
+
+const APPROVED_SIDEBAR_PAGES: Array[String] = [
+	PAGE_BENTENG,
+	PAGE_RAKYAT,
+	PAGE_PASUKAN,
+	PAGE_HERO,
+	PAGE_BLACKSMITH,
+	PAGE_MARKET,
+	PAGE_PERBAIKAN_BENTENG,
+	PAGE_BATTLE,
+	PAGE_DEBUG
+]
+
+const SIDEBAR_LABELS: Dictionary = {
+	PAGE_BENTENG: "🏰 BENTENG",
+	PAGE_RAKYAT: "👥 RAKYAT",
+	PAGE_PASUKAN: "⚔ PASUKAN",
+	PAGE_HERO: "🦸 HERO",
+	PAGE_BLACKSMITH: "🔨 BLACKSMITH",
+	PAGE_MARKET: "🛒 MARKET",
+	PAGE_PERBAIKAN_BENTENG: "🛡 PERBAIKAN BENTENG",
+	PAGE_BATTLE: "⚔ BATTLE",
+	PAGE_DEBUG: "⚙ DEBUG"
+}
+
+var _current_page_id: String = PAGE_BENTENG
+var _last_rendered_phase: String = ""
+var _sidebar_buttons: Dictionary = {} # page_id -> Button
+var _page_containers: Dictionary = {} # page_id -> Control
+var _page_host: Control
+
+# Compact Global Header References
+var _lbl_header_resources: Label
+var _lbl_header_pop_wave: Label
+var _lbl_header_deficit_tag: Label
+
+# Page 1: Benteng Overview References
+var _bar_benteng_defense_line: ProgressBar
+var _lbl_benteng_defense_line: Label
+var _lbl_benteng_next_wave: Label
+var _lbl_benteng_pop_soldier_hero: Label
+var _btn_benteng_primary_action: Button
+
+# Page 2: Rakyat Recruitment Buttons
+var _rakyat_recruit_buttons: Array[Button] = []
+var _lbl_rakyat_mercenary_info: Label
+
+# Page 3: Pasukan Deployment Container
+var _pasukan_deployment_container: VBoxContainer
+var _lbl_pasukan_role_summary: Label
+
+# Page 5: Blacksmith Materials & Existing Recipes References
+var _lbl_blacksmith_materials: Label
+var _lbl_blacksmith_recipes: Label
+
+# Page 7: Perbaikan Benteng (ONE Northern Defense Line) References
+var _bar_repair_defense_line: ProgressBar
+var _lbl_repair_defense_line: Label
+var _lbl_repair_requirements: Label
+var _btn_repair_defense_line: Button
+
+# Page 8: Battle — 6-Zone Northern Battlefield, Dummy Units & Battle Log Modal
+var _northern_zone_panels: Dictionary = {} # 1..6 -> PanelContainer
+var _northern_zone_headers: Dictionary = {} # 1..6 -> Label
+var _northern_zone_unit_flows: Dictionary = {} # 1..6 -> HFlowContainer
+var _northern_zone_unit_tags: Dictionary = {} # 1..6 -> Array[String]
+var _bar_battle_defense_line: ProgressBar
+var _lbl_battle_defense_line: Label
+var _btn_view_battle_log: Button
+var _battle_log_modal: PanelContainer
+var _txt_battle_log_modal: RichTextLabel
+var _btn_close_battle_log: Button
+
+# Page 9: Debug Technical Container (houses raw 7-zone battle telemetry cards)
+var _debug_raw_zones_container: VBoxContainer
+
 # Phase 6F Tactical Battle UI References & State
 var _battlefield_panel: PanelContainer
 var _zone_panels: Dictionary = {}
@@ -156,154 +242,218 @@ func _ready() -> void:
 
 
 func _build_ui() -> void:
-	# Root container
+	# Root container — Landscape Mobile Wireframe Layout
 	anchor_right = 1.0
 	anchor_bottom = 1.0
-	
+
 	var main_vbox := VBoxContainer.new()
+	main_vbox.name = "RootMainVBox"
 	main_vbox.anchor_right = 1.0
 	main_vbox.anchor_bottom = 1.0
-	main_vbox.offset_left = 10
-	main_vbox.offset_top = 10
-	main_vbox.offset_right = -10
-	main_vbox.offset_bottom = -10
+	main_vbox.offset_left = 8
+	main_vbox.offset_top = 6
+	main_vbox.offset_right = -8
+	main_vbox.offset_bottom = -6
 	add_child(main_vbox)
 
-	# 1. Header Bar & Phase Guidance
+	# ==========================================================================
+	# 1. COMPACT GLOBAL HEADER
+	# ==========================================================================
 	var header_panel := PanelContainer.new()
-	var header_inner_vbox := VBoxContainer.new()
-	header_panel.add_child(header_inner_vbox)
+	header_panel.name = "GlobalHeaderPanel"
+	var header_vbox := VBoxContainer.new()
+	header_panel.add_child(header_vbox)
 	main_vbox.add_child(header_panel)
 
 	var header_hbox := HBoxContainer.new()
-	header_inner_vbox.add_child(header_hbox)
+	header_hbox.name = "GlobalHeaderBar"
+	header_vbox.add_child(header_hbox)
 
-	var title := Label.new()
-	title.text = "FORTRESS GAME — PHASE 3 PLAYABLE PROTOTYPE"
-	header_hbox.add_child(title)
+	_lbl_header_resources = Label.new()
+	_lbl_header_resources.name = "LblHeaderResources"
+	_lbl_header_resources.text = "Gold: 150 | Core: 0 | M.Mat: 0 | Basic: 0 | Rare: 0"
+	_lbl_header_resources.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	header_hbox.add_child(_lbl_header_resources)
 
-	var spacer1 := Control.new()
-	spacer1.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	header_hbox.add_child(spacer1)
+	_lbl_header_deficit_tag = Label.new()
+	_lbl_header_deficit_tag.name = "LblHeaderDeficitTag"
+	_lbl_header_deficit_tag.text = ""
+	_lbl_header_deficit_tag.visible = false
+	header_hbox.add_child(_lbl_header_deficit_tag)
+
+	header_hbox.add_child(VSeparator.new())
+
+	_lbl_header_pop_wave = Label.new()
+	_lbl_header_pop_wave.name = "LblHeaderPopWave"
+	_lbl_header_pop_wave.text = "Pop: 18/30 | Day 1 · Wave 1"
+	header_hbox.add_child(_lbl_header_pop_wave)
+
+	header_hbox.add_child(VSeparator.new())
 
 	_lbl_state_badge = Label.new()
+	_lbl_state_badge.name = "LblStateBadge"
 	_lbl_state_badge.text = "[STATE: BOOT]"
 	header_hbox.add_child(_lbl_state_badge)
 
-	header_hbox.add_child(VSeparator.new())
+	_lbl_feedback_banner = Label.new()
+	_lbl_feedback_banner.name = "LblFeedbackBanner"
+	_lbl_feedback_banner.text = "[INFO] Sistem siap. Lakukan persiapan untuk Wave 1."
+	header_vbox.add_child(_lbl_feedback_banner)
 
-	_lbl_wave_indicator = Label.new()
-	_lbl_wave_indicator.text = "Wave: 1 / 100"
-	header_hbox.add_child(_lbl_wave_indicator)
+	# ==========================================================================
+	# 2. MAIN BODY: LEFT SIDEBAR (9 APPROVED PAGES) + RIGHT CURRENT PAGE HOST
+	# ==========================================================================
+	var body_hbox := HBoxContainer.new()
+	body_hbox.name = "MainBodyHBox"
+	body_hbox.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	main_vbox.add_child(body_hbox)
 
-	header_hbox.add_child(VSeparator.new())
+	# --- LEFT SIDEBAR ---
+	var sidebar_panel := PanelContainer.new()
+	sidebar_panel.name = "SidebarPanel"
+	sidebar_panel.custom_minimum_size = Vector2(182, 0)
+	var sidebar_scroll := ScrollContainer.new()
+	sidebar_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	sidebar_panel.add_child(sidebar_scroll)
+	var sidebar_vbox := VBoxContainer.new()
+	sidebar_vbox.name = "SidebarNavVBox"
+	sidebar_vbox.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	sidebar_scroll.add_child(sidebar_vbox)
+	body_hbox.add_child(sidebar_panel)
 
-	_lbl_speed_pause = Label.new()
-	_lbl_speed_pause.text = "Speed: 1.0x (Active)"
-	header_hbox.add_child(_lbl_speed_pause)
+	_sidebar_buttons.clear()
+	for pid in APPROVED_SIDEBAR_PAGES:
+		var nav_btn := Button.new()
+		nav_btn.name = "BtnNav_" + pid
+		nav_btn.text = str(SIDEBAR_LABELS.get(pid, pid))
+		nav_btn.alignment = HORIZONTAL_ALIGNMENT_LEFT
+		nav_btn.custom_minimum_size = Vector2(164, 44)
+		nav_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		nav_btn.pressed.connect(func(target_page=pid): navigate_to_page(target_page))
+		sidebar_vbox.add_child(nav_btn)
+		_sidebar_buttons[pid] = nav_btn
 
-	# Tombol kontrol tempo di header
-	var btn_pause := Button.new()
-	btn_pause.text = "Pause/Resume"
-	btn_pause.pressed.connect(func(): if controller: controller.toggle_pause())
-	header_hbox.add_child(btn_pause)
+	body_hbox.add_child(VSeparator.new())
 
-	var btn_1x := Button.new()
-	btn_1x.text = "1x"
-	btn_1x.pressed.connect(func(): if controller: controller.set_speed(1.0))
-	header_hbox.add_child(btn_1x)
+	# --- RIGHT PERSISTENT PAGE HOST (ONLY ONE PAGE VISIBLE AT A TIME) ---
+	_page_host = Control.new()
+	_page_host.name = "CurrentPageHost"
+	_page_host.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_page_host.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	body_hbox.add_child(_page_host)
 
-	var btn_2x := Button.new()
-	btn_2x.text = "2x"
-	btn_2x.pressed.connect(func(): if controller: controller.set_speed(2.0))
-	header_hbox.add_child(btn_2x)
+	_page_containers.clear()
+	_build_page_benteng()
+	_build_page_rakyat()
+	_build_page_pasukan()
+	_build_page_hero()
+	_build_page_blacksmith()
+	_build_page_market()
+	_build_page_perbaikan_benteng()
+	_build_page_battle()
+	_build_page_debug()
 
-	var btn_4x := Button.new()
-	btn_4x.text = "4x"
-	btn_4x.pressed.connect(func(): if controller: controller.set_speed(4.0))
-	header_hbox.add_child(btn_4x)
+	# ==========================================================================
+	# 3. BATTLE LOG MODAL OVERLAY (HIDDEN BY DEFAULT)
+	# ==========================================================================
+	_build_battle_log_modal()
 
-	header_inner_vbox.add_child(HSeparator.new())
+	# Default startup page = BENTENG
+	navigate_to_page(PAGE_BENTENG)
+	_log("Prototype initialized. Wireframe 9-page UI ready.")
 
-	_lbl_phase_guidance = Label.new()
-	_lbl_phase_guidance.text = "Session in boot state. Click start to begin."
-	header_inner_vbox.add_child(_lbl_phase_guidance)
 
-	# 2. Main Content (3 Kolom: Status Kiri, Stage Tengah, Roster Kanan)
-	var content_hbox := HBoxContainer.new()
-	content_hbox.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	main_vbox.add_child(content_hbox)
+func _create_page_scroll_root(page_id: String) -> VBoxContainer:
+	var scroll := ScrollContainer.new()
+	scroll.name = "Page_" + page_id
+	scroll.anchor_right = 1.0
+	scroll.anchor_bottom = 1.0
+	scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	scroll.visible = false
+	_page_host.add_child(scroll)
 
-	# KOLOM KIRI: Benteng & Ekonomi
-	var left_scroll := ScrollContainer.new()
-	left_scroll.custom_minimum_size = Vector2(280, 0)
-	var left_vbox := VBoxContainer.new()
-	left_scroll.add_child(left_vbox)
-	content_hbox.add_child(left_scroll)
+	var vbox := VBoxContainer.new()
+	vbox.name = "PageVBox_" + page_id
+	vbox.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	scroll.add_child(vbox)
 
-	var lbl_sec1 := Label.new()
-	lbl_sec1.text = "=== FORTRESS & INFRASTRUCTURE ==="
-	left_vbox.add_child(lbl_sec1)
+	_page_containers[page_id] = scroll
+	return vbox
 
-	_lbl_fortress_hp = Label.new()
-	_lbl_fortress_hp.text = "HP: 1000 / 1000"
-	left_vbox.add_child(_lbl_fortress_hp)
 
-	_lbl_fortress_armor = Label.new()
-	_lbl_fortress_armor.text = "Armor: 40 | Status: INTACT"
-	left_vbox.add_child(_lbl_fortress_armor)
+func _build_page_benteng() -> void:
+	var vbox := _create_page_scroll_root(PAGE_BENTENG)
 
-	_lbl_wall_hp = Label.new()
-	_lbl_wall_hp.text = "Wall: 500 / 500 | Status: INTACT"
-	left_vbox.add_child(_lbl_wall_hp)
+	var title := Label.new()
+	title.text = "🏰 BENTENG — RINGKASAN PERTAHANAN"
+	vbox.add_child(title)
 
-	_lbl_gate_hp = Label.new()
-	_lbl_gate_hp.text = "Gate: 300 / 300 | Status: INTACT"
-	left_vbox.add_child(_lbl_gate_hp)
+	# 1. Northern Defense Line Card (ONE Unified Gameplay HP Bar)
+	var def_panel := PanelContainer.new()
+	def_panel.name = "BentengDefenseLinePanel"
+	var def_vbox := VBoxContainer.new()
+	def_panel.add_child(def_vbox)
+	vbox.add_child(def_panel)
 
-	var rep_hbox := HBoxContainer.new()
-	left_vbox.add_child(rep_hbox)
+	var def_title := Label.new()
+	def_title.text = "NORTHERN DEFENSE LINE"
+	def_vbox.add_child(def_title)
 
-	var btn_rep_fort := Button.new()
-	btn_rep_fort.name = "BtnRepFort"
-	btn_rep_fort.text = "+Rep Benteng (50)"
-	btn_rep_fort.custom_minimum_size = Vector2(96, 44)
-	btn_rep_fort.pressed.connect(func(): _action_repair_structure("FORTRESS", 50))
-	rep_hbox.add_child(btn_rep_fort)
+	_bar_benteng_defense_line = ProgressBar.new()
+	_bar_benteng_defense_line.name = "BarBentengDefenseLine"
+	_bar_benteng_defense_line.min_value = 0
+	_bar_benteng_defense_line.max_value = 1000
+	_bar_benteng_defense_line.value = 1000
+	_bar_benteng_defense_line.custom_minimum_size = Vector2(0, 26)
+	def_vbox.add_child(_bar_benteng_defense_line)
 
-	var btn_rep_wall := Button.new()
-	btn_rep_wall.name = "BtnRepWall"
-	btn_rep_wall.text = "+Rep Tembok (50)"
-	btn_rep_wall.custom_minimum_size = Vector2(96, 44)
-	btn_rep_wall.pressed.connect(func(): _action_repair_structure("WALL", 50))
-	rep_hbox.add_child(btn_rep_wall)
+	_lbl_benteng_defense_line = Label.new()
+	_lbl_benteng_defense_line.name = "LblBentengDefenseLine"
+	_lbl_benteng_defense_line.text = "Defense Line HP: 1000 / 1000 [INTACT]"
+	def_vbox.add_child(_lbl_benteng_defense_line)
 
-	var btn_rep_gate := Button.new()
-	btn_rep_gate.name = "BtnRepGate"
-	btn_rep_gate.text = "+Rep Gerbang (50)"
-	btn_rep_gate.custom_minimum_size = Vector2(96, 44)
-	btn_rep_gate.pressed.connect(func(): _action_repair_structure("GATE", 50))
-	rep_hbox.add_child(btn_rep_gate)
+	# 2. Next Wave Intelligence Card
+	var wave_panel := PanelContainer.new()
+	wave_panel.name = "BentengNextWavePanel"
+	var wave_vbox := VBoxContainer.new()
+	wave_panel.add_child(wave_vbox)
+	vbox.add_child(wave_panel)
 
-	left_vbox.add_child(HSeparator.new())
+	var wave_hdr := Label.new()
+	wave_hdr.text = "INTELIJEN GELOMBANG BERIKUTNYA"
+	wave_vbox.add_child(wave_hdr)
 
-	var lbl_sec2 := Label.new()
-	lbl_sec2.text = "=== TREASURY & ECONOMY ==="
-	left_vbox.add_child(lbl_sec2)
+	_lbl_benteng_next_wave = Label.new()
+	_lbl_benteng_next_wave.name = "LblBentengNextWave"
+	_lbl_benteng_next_wave.text = "Wave 1 | Threat: 25 | Arrival: NORTH -> SOUTH"
+	wave_vbox.add_child(_lbl_benteng_next_wave)
 
-	_lbl_treasury = Label.new()
-	_lbl_treasury.text = "Treasury: 150 Gold"
-	left_vbox.add_child(_lbl_treasury)
+	# 3. Compact Summaries Row (Forces + Compact Treasury)
+	var sum_hbox := HBoxContainer.new()
+	vbox.add_child(sum_hbox)
+
+	var force_panel := PanelContainer.new()
+	force_panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var force_vbox := VBoxContainer.new()
+	force_panel.add_child(force_vbox)
+	sum_hbox.add_child(force_panel)
+
+	_lbl_benteng_pop_soldier_hero = Label.new()
+	_lbl_benteng_pop_soldier_hero.name = "LblBentengSummary"
+	_lbl_benteng_pop_soldier_hero.text = "RINGKASAN KEKUATAN\nPopulasi: 18/30\nPasukan: 6 (0 ditempatkan)\nHero: 2/6"
+	force_vbox.add_child(_lbl_benteng_pop_soldier_hero)
 
 	var treasury_panel := PanelContainer.new()
 	treasury_panel.name = "TreasuryCardPanel"
+	treasury_panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	var treasury_vbox := VBoxContainer.new()
 	treasury_panel.add_child(treasury_vbox)
-	left_vbox.add_child(treasury_panel)
+	sum_hbox.add_child(treasury_panel)
 
 	_lbl_treasury_card = Label.new()
 	_lbl_treasury_card.name = "LblTreasuryCard"
-	_lbl_treasury_card.text = "TREASURY\nGold: 150\nMonster Core: 0\nMonster Material: 0\nBasic Material: 0\nRare Material: 0"
+	_lbl_treasury_card.text = "TREASURY\nGold             150\nMonster Core     0\nMonster Material 0\nBasic Material   0\nRare Material    0"
 	treasury_vbox.add_child(_lbl_treasury_card)
 
 	_lbl_deficit_banner = Label.new()
@@ -312,274 +462,718 @@ func _build_ui() -> void:
 	_lbl_deficit_banner.visible = false
 	treasury_vbox.add_child(_lbl_deficit_banner)
 
+	# 4. Primary Contextual Action Bar
+	var act_hbox := HBoxContainer.new()
+	vbox.add_child(act_hbox)
+
+	_btn_benteng_primary_action = Button.new()
+	_btn_benteng_primary_action.name = "BtnBentengPrimaryAction"
+	_btn_benteng_primary_action.text = "🔍 TINJAU GELOMBANG (WAVE PREVIEW)"
+	_btn_benteng_primary_action.custom_minimum_size = Vector2(240, 48)
+	_btn_benteng_primary_action.pressed.connect(func(): _action_benteng_primary())
+	act_hbox.add_child(_btn_benteng_primary_action)
+
+	var btn_quick_pasukan := Button.new()
+	btn_quick_pasukan.name = "BtnQuickPasukan"
+	btn_quick_pasukan.text = "⚔ Atur Pasukan"
+	btn_quick_pasukan.custom_minimum_size = Vector2(130, 48)
+	btn_quick_pasukan.pressed.connect(func(): navigate_to_page(PAGE_PASUKAN))
+	act_hbox.add_child(btn_quick_pasukan)
+
+	var btn_quick_repair := Button.new()
+	btn_quick_repair.name = "BtnQuickRepair"
+	btn_quick_repair.text = "🛡 Perbaikan"
+	btn_quick_repair.custom_minimum_size = Vector2(120, 48)
+	btn_quick_repair.pressed.connect(func(): navigate_to_page(PAGE_PERBAIKAN_BENTENG))
+	act_hbox.add_child(btn_quick_repair)
+
+
+func _build_page_rakyat() -> void:
+	var vbox := _create_page_scroll_root(PAGE_RAKYAT)
+
+	var title := Label.new()
+	title.text = "👥 RAKYAT — POPULASI, PEKERJA & REKRUTMEN"
+	vbox.add_child(title)
+
+	# 1. Population & Capacity Row
+	var top_hbox := HBoxContainer.new()
+	vbox.add_child(top_hbox)
+
+	var pop_panel := PanelContainer.new()
+	pop_panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var pop_vbox := VBoxContainer.new()
+	pop_panel.add_child(pop_vbox)
+	top_hbox.add_child(pop_panel)
+
+	_lbl_population_summary = Label.new()
+	_lbl_population_summary.name = "LblPopulationSummary"
+	_lbl_population_summary.text = "Populasi: Sipil 12 | Pekerja 0 | Serdadu 6 | Total: 18 / 30"
+	pop_vbox.add_child(_lbl_population_summary)
+
+	_lbl_civilians = Label.new()
+	_lbl_civilians.name = "LblCivilians"
+	_lbl_civilians.text = "Civilians: 12 / 30 | Morale: 100"
+	pop_vbox.add_child(_lbl_civilians)
+
+	_lbl_rakyat_mercenary_info = Label.new()
+	_lbl_rakyat_mercenary_info.name = "LblRakyatMercenaryInfo"
+	_lbl_rakyat_mercenary_info.text = "Mercenaries: 0 (Upah: 18 Gold/unit | Rekrutmen Hero tersedia di halaman Hero)"
+	pop_vbox.add_child(_lbl_rakyat_mercenary_info)
+
 	var econ_summary_panel := PanelContainer.new()
 	econ_summary_panel.name = "EconomySummaryPanel"
+	econ_summary_panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	var econ_summary_vbox := VBoxContainer.new()
 	econ_summary_panel.add_child(econ_summary_vbox)
-	left_vbox.add_child(econ_summary_panel)
+	top_hbox.add_child(econ_summary_panel)
 
 	_lbl_economy_summary = Label.new()
 	_lbl_economy_summary.name = "LblEconomySummary"
 	_lbl_economy_summary.text = "ECONOMY SUMMARY\nPOPULATION: 18 / 30\nSOLDIERS: 6 / 18\nWORKERS: 0 / 18\nHEROES: 2 / 6\nWAREHOUSE: 50 / 100"
 	econ_summary_vbox.add_child(_lbl_economy_summary)
 
-	var upkeep_panel := PanelContainer.new()
-	upkeep_panel.name = "UpkeepTelemetryPanel"
-	var upkeep_vbox := VBoxContainer.new()
-	upkeep_panel.add_child(upkeep_vbox)
-	left_vbox.add_child(upkeep_panel)
+	# 2. Worker Management
+	var wrk_panel := PanelContainer.new()
+	var wrk_vbox := VBoxContainer.new()
+	wrk_panel.add_child(wrk_vbox)
+	vbox.add_child(wrk_panel)
 
-	_lbl_upkeep_telemetry = Label.new()
-	_lbl_upkeep_telemetry.name = "LblUpkeepTelemetry"
-	_lbl_upkeep_telemetry.text = "UPKEEP\nCivilian: -36 G\nSoldiers: -34 G\nMercenaries: 0 G\nTotal: -70 G\nStatus: PAID"
-	upkeep_vbox.add_child(_lbl_upkeep_telemetry)
-
-	_lbl_civilians = Label.new()
-	_lbl_civilians.text = "Civilians: 12 / 30 | Morale: 100"
-	left_vbox.add_child(_lbl_civilians)
-
-	_lbl_population_summary = Label.new()
-	_lbl_population_summary.text = "Populasi: Sipil 12 | Pekerja 0 | Serdadu 6 | Total: 18 / 30"
-	left_vbox.add_child(_lbl_population_summary)
+	var wrk_hdr := Label.new()
+	wrk_hdr.text = "-- MANAJEMEN TENAGA KERJA --"
+	wrk_vbox.add_child(wrk_hdr)
 
 	_lbl_workers = Label.new()
-	_lbl_workers.text = "Workers:\n- Repair: 0\n- Smith: 0\n- Constr: 0\n- Idle: 12"
-	left_vbox.add_child(_lbl_workers)
+	_lbl_workers.text = "Workers:\n- Repair: 0\n- Blacksmith: 0\n- Construction: 0\n- Idle: 12"
+	wrk_vbox.add_child(_lbl_workers)
 
 	_lbl_worker_morale_prod = Label.new()
 	_lbl_worker_morale_prod.text = "Moral Pekerja: 100/100 | Produktivitas: 100%"
-	left_vbox.add_child(_lbl_worker_morale_prod)
+	wrk_vbox.add_child(_lbl_worker_morale_prod)
 
 	var pop_conv_hbox := HBoxContainer.new()
-	left_vbox.add_child(pop_conv_hbox)
+	wrk_vbox.add_child(pop_conv_hbox)
 
 	var btn_civ_to_w := Button.new()
-	btn_civ_to_w.text = "+1 Pekerja (Sipil->Pekerja)"
+	btn_civ_to_w.name = "BtnCivToWorker"
+	btn_civ_to_w.text = "+1 Pekerja (Sipil→Pekerja)"
+	btn_civ_to_w.custom_minimum_size = Vector2(180, 44)
 	btn_civ_to_w.pressed.connect(func(): _action_convert_civilian_to_worker(1))
 	pop_conv_hbox.add_child(btn_civ_to_w)
 
 	var btn_w_to_civ := Button.new()
-	btn_w_to_civ.text = "-1 Pekerja (Pekerja->Sipil)"
+	btn_w_to_civ.name = "BtnWorkerToCiv"
+	btn_w_to_civ.text = "-1 Pekerja (Pekerja→Sipil)"
+	btn_w_to_civ.custom_minimum_size = Vector2(180, 44)
 	btn_w_to_civ.pressed.connect(func(): _action_convert_worker_to_civilian(1))
 	pop_conv_hbox.add_child(btn_w_to_civ)
 
-	# Tombol Alokasi Pekerja Cepat
-	var lbl_alloc := Label.new()
-	lbl_alloc.text = "-- Atur Pekerja (Repair/Smith/Constr) --"
-	left_vbox.add_child(lbl_alloc)
-
 	var worker_grid := GridContainer.new()
 	worker_grid.columns = 3
-	left_vbox.add_child(worker_grid)
+	wrk_vbox.add_child(worker_grid)
 
-	var btn_w_rep_plus := Button.new()
-	btn_w_rep_plus.text = "+ Repair"
-	btn_w_rep_plus.pressed.connect(func(): _adjust_workers(1, 0, 0))
-	worker_grid.add_child(btn_w_rep_plus)
+	var w_defs := [
+		["+ Repair", Vector3i(1, 0, 0)],
+		["+ Blacksmith", Vector3i(0, 1, 0)],
+		["+ Construction", Vector3i(0, 0, 1)],
+		["- Repair", Vector3i(-1, 0, 0)],
+		["- Blacksmith", Vector3i(0, -1, 0)],
+		["- Construction", Vector3i(0, 0, -1)]
+	]
+	for wd in w_defs:
+		var wb := Button.new()
+		wb.text = str(wd[0])
+		wb.custom_minimum_size = Vector2(120, 44)
+		var d: Vector3i = wd[1]
+		wb.pressed.connect(func(): _adjust_workers(d.x, d.y, d.z))
+		worker_grid.add_child(wb)
 
-	var btn_w_smith_plus := Button.new()
-	btn_w_smith_plus.text = "+ Smith"
-	btn_w_smith_plus.pressed.connect(func(): _adjust_workers(0, 1, 0))
-	worker_grid.add_child(btn_w_smith_plus)
+	# 3. Soldier Recruitment
+	var rec_panel := PanelContainer.new()
+	var rec_vbox := VBoxContainer.new()
+	rec_panel.add_child(rec_vbox)
+	vbox.add_child(rec_panel)
 
-	var btn_w_constr_plus := Button.new()
-	btn_w_constr_plus.text = "+ Constr"
-	btn_w_constr_plus.pressed.connect(func(): _adjust_workers(0, 0, 1))
-	worker_grid.add_child(btn_w_constr_plus)
+	var rec_hdr := Label.new()
+	rec_hdr.text = "-- REKRUTMEN SERDADU (ZERO-SUM DARI SIPIL) --"
+	rec_vbox.add_child(rec_hdr)
 
-	var btn_w_rep_min := Button.new()
-	btn_w_rep_min.text = "- Repair"
-	btn_w_rep_min.pressed.connect(func(): _adjust_workers(-1, 0, 0))
-	worker_grid.add_child(btn_w_rep_min)
+	var recruit_hbox := HFlowContainer.new()
+	rec_vbox.add_child(recruit_hbox)
 
-	var btn_w_smith_min := Button.new()
-	btn_w_smith_min.text = "- Smith"
-	btn_w_smith_min.pressed.connect(func(): _adjust_workers(0, -1, 0))
-	worker_grid.add_child(btn_w_smith_min)
+	_rakyat_recruit_buttons.clear()
+	var rec_roles := [
+		["SWORDSMAN", "+ Swordsman"],
+		["SHIELD_INFANTRY", "+ Shield Inf"],
+		["SPEARMAN", "+ Spearman"],
+		["ARCHER", "+ Archer"],
+		["HEAVY_INFANTRY", "+ Heavy Inf"]
+	]
+	for rr in rec_roles:
+		var rb := Button.new()
+		rb.name = "BtnRecruitSoldier_" + str(rr[0])
+		rb.text = str(rr[1])
+		rb.custom_minimum_size = Vector2(115, 44)
+		var role_id: String = str(rr[0])
+		rb.pressed.connect(func(): _recruit(role_id))
+		recruit_hbox.add_child(rb)
+		_rakyat_recruit_buttons.append(rb)
 
-	var btn_w_constr_min := Button.new()
-	btn_w_constr_min.text = "- Constr"
-	btn_w_constr_min.pressed.connect(func(): _adjust_workers(0, 0, -1))
-	worker_grid.add_child(btn_w_constr_min)
+	# 4. Salary & Upkeep Telemetry (Read-Only from EconomyManager)
+	var upkeep_panel := PanelContainer.new()
+	upkeep_panel.name = "UpkeepTelemetryPanel"
+	var upkeep_vbox := VBoxContainer.new()
+	upkeep_panel.add_child(upkeep_vbox)
+	vbox.add_child(upkeep_panel)
 
-	left_vbox.add_child(HSeparator.new())
+	_lbl_upkeep_telemetry = Label.new()
+	_lbl_upkeep_telemetry.name = "LblUpkeepTelemetry"
+	_lbl_upkeep_telemetry.text = "UPKEEP\nCivilian     -36 G\nSoldiers     -34 G\nMercenaries  -0 G\n------------------\nTotal        -70 G\nPaid: 0 G | Unpaid: 0 G\nStatus: PAID"
+	upkeep_vbox.add_child(_lbl_upkeep_telemetry)
 
-	var lbl_sec_s := Label.new()
-	lbl_sec_s.text = "=== DEPLOYED SOLDIERS ==="
-	left_vbox.add_child(lbl_sec_s)
+
+func _build_page_pasukan() -> void:
+	var vbox := _create_page_scroll_root(PAGE_PASUKAN)
+
+	var title := Label.new()
+	title.text = "⚔ PASUKAN — PERSIAPAN & PENEMPATAN SERDADU"
+	vbox.add_child(title)
+
+	var status_panel := PanelContainer.new()
+	var status_vbox := VBoxContainer.new()
+	status_panel.add_child(status_vbox)
+	vbox.add_child(status_panel)
 
 	_lbl_soldiers = Label.new()
+	_lbl_soldiers.name = "LblDeployedSoldiers"
 	_lbl_soldiers.text = "Deployed Soldiers: -"
-	left_vbox.add_child(_lbl_soldiers)
+	status_vbox.add_child(_lbl_soldiers)
 
-	left_vbox.add_child(HSeparator.new())
+	_lbl_pasukan_role_summary = Label.new()
+	_lbl_pasukan_role_summary.name = "LblPasukanRoleSummary"
+	_lbl_pasukan_role_summary.text = "Komposisi Peran Serdadu: -"
+	status_vbox.add_child(_lbl_pasukan_role_summary)
 
-	var lbl_bld_title := Label.new()
-	lbl_bld_title.text = "=== FASILITAS & KONSTRUKSI (PHASE 5) ==="
-	left_vbox.add_child(lbl_bld_title)
+	_pasukan_deployment_container = VBoxContainer.new()
+	_pasukan_deployment_container.name = "PasukanDeploymentContainer"
+	vbox.add_child(_pasukan_deployment_container)
 
-	_lbl_construction_status = Label.new()
-	_lbl_construction_status.text = "Proyek: Tidak ada proyek aktif"
-	left_vbox.add_child(_lbl_construction_status)
+	vbox.add_child(HSeparator.new())
 
-	var constr_btn_hbox := HBoxContainer.new()
-	left_vbox.add_child(constr_btn_hbox)
+	var wh_panel := PanelContainer.new()
+	var wh_vbox := VBoxContainer.new()
+	wh_panel.add_child(wh_vbox)
+	vbox.add_child(wh_panel)
 
-	var btn_start_c := Button.new()
-	btn_start_c.text = "Mulai Proyek (50 Gold)"
-	btn_start_c.pressed.connect(func(): _action_start_construction("barracks", 50, 100))
-	constr_btn_hbox.add_child(btn_start_c)
+	var lbl_wh := Label.new()
+	lbl_wh.text = "-- ALOKASI GUDANG & KETERSEDIAAN PERLENGKAPAN --"
+	wh_vbox.add_child(lbl_wh)
 
-	var btn_adv_c := Button.new()
-	btn_adv_c.text = "+Progres (+25)"
-	btn_adv_c.pressed.connect(func(): _action_advance_construction(25))
-	constr_btn_hbox.add_child(btn_adv_c)
+	_lbl_warehouse = Label.new()
+	_lbl_warehouse.name = "LblWarehouseConservation"
+	_lbl_warehouse.text = "Loading Equipment..."
+	wh_vbox.add_child(_lbl_warehouse)
 
-	var btn_canc_c := Button.new()
-	btn_canc_c.text = "Batal Proyek"
-	btn_canc_c.pressed.connect(func(): _action_cancel_construction())
-	constr_btn_hbox.add_child(btn_canc_c)
 
-	_buildings_container = VBoxContainer.new()
-	left_vbox.add_child(_buildings_container)
+func _build_page_hero() -> void:
+	var vbox := _create_page_scroll_root(PAGE_HERO)
 
-	content_hbox.add_child(VSeparator.new())
+	var title := Label.new()
+	title.text = "🦸 HERO — ROSTER, PARTY, LATIHAN & ASCENSION"
+	vbox.add_child(title)
 
-	# KOLOM TENGAH: Action Panel, Feedback Banner & Telemetry Log
-	var center_vbox := VBoxContainer.new()
-	center_vbox.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	content_hbox.add_child(center_vbox)
-
-	_lbl_feedback_banner = Label.new()
-	_lbl_feedback_banner.text = "[INFO] Sistem siap. Lakukan persiapan untuk Wave 1."
-	center_vbox.add_child(_lbl_feedback_banner)
-
-	var panel_stage := PanelContainer.new()
-	panel_stage.custom_minimum_size = Vector2(0, 260)
-	var stage_scroll := ScrollContainer.new()
-	panel_stage.add_child(stage_scroll)
-	_panel_stage_actions = VBoxContainer.new()
-	_panel_stage_actions.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	stage_scroll.add_child(_panel_stage_actions)
-	center_vbox.add_child(panel_stage)
-
-	var lbl_log_title := Label.new()
-	lbl_log_title.text = "=== BATTLE & EVENT TELEMETRY LOG ==="
-	center_vbox.add_child(lbl_log_title)
-
-	_txt_telemetry_log = RichTextLabel.new()
-	_txt_telemetry_log.bbcode_enabled = true
-	_txt_telemetry_log.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	_txt_telemetry_log.scroll_following = true
-	center_vbox.add_child(_txt_telemetry_log)
-
-	content_hbox.add_child(VSeparator.new())
-
-	# KOLOM KANAN: Recruitment, Parties, Roster, Detail, Warehouse & Blacksmith
-	var right_scroll := ScrollContainer.new()
-	right_scroll.custom_minimum_size = Vector2(340, 0)
-	var right_vbox := VBoxContainer.new()
-	right_vbox.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	right_scroll.add_child(right_vbox)
-	content_hbox.add_child(right_scroll)
-
-	# 1. Hero Recruitment Section
 	_lbl_recruitment = Label.new()
-	_lbl_recruitment.text = "=== RECRUITMENT (MERCENARY GUILD) ==="
-	right_vbox.add_child(_lbl_recruitment)
+	_lbl_recruitment.text = "-- REKRUTMEN HERO (MERCENARY GUILD) --"
+	vbox.add_child(_lbl_recruitment)
 
 	_recruitment_container = VBoxContainer.new()
-	right_vbox.add_child(_recruitment_container)
+	_recruitment_container.name = "HeroRecruitmentContainer"
+	vbox.add_child(_recruitment_container)
 
-	right_vbox.add_child(HSeparator.new())
+	vbox.add_child(HSeparator.new())
 
-	# 2. Party Management Section
 	_lbl_parties = Label.new()
-	_lbl_parties.text = "=== PARTY MANAGEMENT (PHASE 4F) ==="
-	right_vbox.add_child(_lbl_parties)
+	_lbl_parties.text = "-- MANAJEMEN PARTY (PARTY 1 AKTIF TEMPUR) --"
+	vbox.add_child(_lbl_parties)
 
 	_party_container = VBoxContainer.new()
-	right_vbox.add_child(_party_container)
+	_party_container.name = "HeroPartyContainer"
+	vbox.add_child(_party_container)
 
-	right_vbox.add_child(HSeparator.new())
+	vbox.add_child(HSeparator.new())
 
-	# 3. Hero Roster Section
+	var split_hbox := HBoxContainer.new()
+	vbox.add_child(split_hbox)
+
+	var roster_col := VBoxContainer.new()
+	roster_col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	split_hbox.add_child(roster_col)
+
 	var lbl_sec3 := Label.new()
-	lbl_sec3.text = "=== HERO ROSTER ==="
-	right_vbox.add_child(lbl_sec3)
+	lbl_sec3.text = "-- HERO ROSTER --"
+	roster_col.add_child(lbl_sec3)
 
 	_lbl_heroes = Label.new()
 	_lbl_heroes.text = "Loading Heroes..."
-	right_vbox.add_child(_lbl_heroes)
+	roster_col.add_child(_lbl_heroes)
 
 	_hero_container = VBoxContainer.new()
-	right_vbox.add_child(_hero_container)
+	_hero_container.name = "HeroRosterContainer"
+	roster_col.add_child(_hero_container)
 
-	right_vbox.add_child(HSeparator.new())
+	split_hbox.add_child(VSeparator.new())
 
-	# 4. Hero Detail Panel Section
+	var detail_col := VBoxContainer.new()
+	detail_col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	split_hbox.add_child(detail_col)
+
 	_lbl_hero_detail = Label.new()
-	_lbl_hero_detail.text = "=== HERO DETAIL PANEL ==="
-	right_vbox.add_child(_lbl_hero_detail)
+	_lbl_hero_detail.text = "-- DETAIL HERO --"
+	detail_col.add_child(_lbl_hero_detail)
 
 	_hero_detail_container = VBoxContainer.new()
-	right_vbox.add_child(_hero_detail_container)
+	_hero_detail_container.name = "HeroDetailContainer"
+	detail_col.add_child(_hero_detail_container)
 
-	right_vbox.add_child(HSeparator.new())
 
-	# 5. Shared Warehouse Conservation
-	var lbl_sec4 := Label.new()
-	lbl_sec4.text = "=== SHARED WAREHOUSE CONSERVATION ==="
-	right_vbox.add_child(lbl_sec4)
+func _build_page_blacksmith() -> void:
+	var vbox := _create_page_scroll_root(PAGE_BLACKSMITH)
 
-	_lbl_warehouse = Label.new()
-	_lbl_warehouse.text = "Loading Equipment..."
-	right_vbox.add_child(_lbl_warehouse)
+	var title := Label.new()
+	title.text = "🔨 BLACKSMITH — MATERIAL, RESEP & REPARASI"
+	vbox.add_child(title)
 
-	right_vbox.add_child(HSeparator.new())
+	# 1. Material Stock Card
+	var mat_panel := PanelContainer.new()
+	var mat_vbox := VBoxContainer.new()
+	mat_panel.add_child(mat_vbox)
+	vbox.add_child(mat_panel)
 
-	# 6. Blacksmith Workshop
-	var lbl_sec5 := Label.new()
-	lbl_sec5.text = "=== BLACKSMITH WORKSHOP (REPAIR) ==="
-	right_vbox.add_child(lbl_sec5)
+	var mat_hdr := Label.new()
+	mat_hdr.text = "-- STOK MATERIAL --"
+	mat_vbox.add_child(mat_hdr)
+
+	_lbl_blacksmith_materials = Label.new()
+	_lbl_blacksmith_materials.name = "LblBlacksmithMaterials"
+	_lbl_blacksmith_materials.text = "Basic Material: 0 | Rare Material: 0 | Monster Material: 0 | Monster Core: 0"
+	mat_vbox.add_child(_lbl_blacksmith_materials)
+
+	# 2. Recipes Section (Strictly existing domain recipes only — zero invented crafting)
+	var rec_panel := PanelContainer.new()
+	var rec_vbox := VBoxContainer.new()
+	rec_panel.add_child(rec_vbox)
+	vbox.add_child(rec_panel)
+
+	var rec_hdr := Label.new()
+	rec_hdr.text = "-- RESEP TEMPA (DOMAIN RECIPES) --"
+	rec_vbox.add_child(rec_hdr)
+
+	_lbl_blacksmith_recipes = Label.new()
+	_lbl_blacksmith_recipes.name = "LblBlacksmithRecipes"
+	_lbl_blacksmith_recipes.text = "(Belum ada resep crafting equipment pada domain Phase 1–7 saat ini. Hanya fitur reparasi perlengkapan aktif.)"
+	rec_vbox.add_child(_lbl_blacksmith_recipes)
+
+	# 3. Repair Workshop (Existing Blacksmith Repair API, Max 60% Discount)
+	var rep_panel := PanelContainer.new()
+	var rep_vbox := VBoxContainer.new()
+	rep_panel.add_child(rep_vbox)
+	vbox.add_child(rep_panel)
+
+	var rep_hdr := Label.new()
+	rep_hdr.text = "-- BENGKEL REPARASI PERLENGKAPAN --"
+	rep_vbox.add_child(rep_hdr)
 
 	_blacksmith_container = VBoxContainer.new()
-	right_vbox.add_child(_blacksmith_container)
+	_blacksmith_container.name = "BlacksmithWorkshopContainer"
+	rep_vbox.add_child(_blacksmith_container)
 
-	right_vbox.add_child(HSeparator.new())
 
-	# 7. Merchant / Supply Depot (Phase 7D Debug/Prototype Integration)
-	var lbl_sec6 := Label.new()
-	lbl_sec6.text = "=== MERCHANT / SUPPLY DEPOT ==="
-	right_vbox.add_child(lbl_sec6)
+func _build_page_market() -> void:
+	var vbox := _create_page_scroll_root(PAGE_MARKET)
+
+	var title := Label.new()
+	title.name = "LblMarketTitle"
+	title.text = "🛒 MARKET — PERDAGANGAN MATERIAL"
+	vbox.add_child(title)
+
+	var market_panel := PanelContainer.new()
+	var market_vbox := VBoxContainer.new()
+	market_panel.add_child(market_vbox)
+	vbox.add_child(market_panel)
 
 	_merchant_container = VBoxContainer.new()
-	right_vbox.add_child(_merchant_container)
+	_merchant_container.name = "MarketInventoryContainer"
+	market_vbox.add_child(_merchant_container)
 
-	# 3. Bottom Action Bar (Wireframe Reference)
-	var bottom_panel := PanelContainer.new()
-	var bottom_hbox := HBoxContainer.new()
-	bottom_panel.add_child(bottom_hbox)
-	main_vbox.add_child(bottom_panel)
+
+func _build_page_perbaikan_benteng() -> void:
+	var vbox := _create_page_scroll_root(PAGE_PERBAIKAN_BENTENG)
+
+	var title := Label.new()
+	title.text = "🛡 PERBAIKAN BENTENG — NORTHERN DEFENSE LINE"
+	vbox.add_child(title)
+
+	var panel := PanelContainer.new()
+	panel.name = "DefenseLineRepairPanel"
+	var p_vbox := VBoxContainer.new()
+	panel.add_child(p_vbox)
+	vbox.add_child(panel)
+
+	var sub_hdr := Label.new()
+	sub_hdr.text = "NORTHERN DEFENSE LINE (ONE HP POOL)"
+	p_vbox.add_child(sub_hdr)
+
+	_bar_repair_defense_line = ProgressBar.new()
+	_bar_repair_defense_line.name = "BarRepairDefenseLine"
+	_bar_repair_defense_line.min_value = 0
+	_bar_repair_defense_line.max_value = 1000
+	_bar_repair_defense_line.value = 1000
+	_bar_repair_defense_line.custom_minimum_size = Vector2(0, 28)
+	p_vbox.add_child(_bar_repair_defense_line)
+
+	_lbl_repair_defense_line = Label.new()
+	_lbl_repair_defense_line.name = "LblRepairDefenseLine"
+	_lbl_repair_defense_line.text = "Northern Defense Line HP: 1000 / 1000 [INTACT]"
+	p_vbox.add_child(_lbl_repair_defense_line)
+
+	_lbl_repair_requirements = Label.new()
+	_lbl_repair_requirements.name = "LblRepairRequirements"
+	_lbl_repair_requirements.text = "Repair Workers: 0 (Butuh >= 1) | Biaya: 0 Gold | Material: 0 | Estimasi Pemulihan: +50 HP"
+	p_vbox.add_child(_lbl_repair_requirements)
+
+	_btn_repair_defense_line = Button.new()
+	_btn_repair_defense_line.name = "BtnRepairDefenseLine"
+	_btn_repair_defense_line.text = "🛡 REPAIR NORTHERN DEFENSE LINE (+50 HP)"
+	_btn_repair_defense_line.custom_minimum_size = Vector2(260, 48)
+	_btn_repair_defense_line.pressed.connect(func(): _action_repair_defense_line(50))
+	p_vbox.add_child(_btn_repair_defense_line)
+
+
+func _build_page_battle() -> void:
+	var vbox := _create_page_scroll_root(PAGE_BATTLE)
+
+	_panel_stage_actions = VBoxContainer.new()
+	_panel_stage_actions.name = "BattleStageContainer"
+	_panel_stage_actions.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_panel_stage_actions.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	vbox.add_child(_panel_stage_actions)
+
+	# Persistent Start Battle reference (used by Phase 5 tests & Battle staging)
+	var pre_bar := HBoxContainer.new()
+	pre_bar.name = "BattleStagingFooter"
+	vbox.add_child(pre_bar)
 
 	_btn_start_battle = Button.new()
 	_btn_start_battle.name = "BtnStartBattle"
 	_btn_start_battle.text = "Start Battle (Hanya pada Wave Preview)"
 	_btn_start_battle.disabled = true
-	_btn_start_battle.custom_minimum_size = Vector2(160, 44)
+	_btn_start_battle.custom_minimum_size = Vector2(220, 44)
 	_btn_start_battle.pressed.connect(func(): _action_start_battle())
-	bottom_hbox.add_child(_btn_start_battle)
+	pre_bar.add_child(_btn_start_battle)
 
-	var bottom_spacer := Control.new()
-	bottom_spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	bottom_hbox.add_child(bottom_spacer)
+
+func _build_page_debug() -> void:
+	var vbox := _create_page_scroll_root(PAGE_DEBUG)
+
+	var title := Label.new()
+	title.text = "⚙ DEBUG — TELEMETRI TEKNIS, SNAPSHOT & KONTROL PENGEMBANG"
+	vbox.add_child(title)
+
+	# 1. State / Guidance / Wave / Speed Telemetry
+	var meta_panel := PanelContainer.new()
+	var meta_vbox := VBoxContainer.new()
+	meta_panel.add_child(meta_vbox)
+	vbox.add_child(meta_panel)
+
+	var meta_row := HBoxContainer.new()
+	meta_vbox.add_child(meta_row)
+
+	_lbl_wave_indicator = Label.new()
+	_lbl_wave_indicator.text = "Wave: 1 / 100"
+	meta_row.add_child(_lbl_wave_indicator)
+
+	meta_row.add_child(VSeparator.new())
+
+	_lbl_speed_pause = Label.new()
+	_lbl_speed_pause.text = "Speed: 1.0x (Active) | Tick: 0"
+	meta_row.add_child(_lbl_speed_pause)
+
+	meta_row.add_child(VSeparator.new())
+
+	_lbl_treasury = Label.new()
+	_lbl_treasury.text = "Treasury: 150 Gold"
+	meta_row.add_child(_lbl_treasury)
+
+	_lbl_phase_guidance = Label.new()
+	_lbl_phase_guidance.text = "Session in boot state. Click start to begin."
+	meta_vbox.add_child(_lbl_phase_guidance)
+
+	# Simulation Controls
+	var sim_hbox := HBoxContainer.new()
+	meta_vbox.add_child(sim_hbox)
+
+	var btn_pause := Button.new()
+	btn_pause.text = "Pause/Resume"
+	btn_pause.custom_minimum_size = Vector2(110, 44)
+	btn_pause.pressed.connect(func(): if controller: controller.toggle_pause())
+	sim_hbox.add_child(btn_pause)
+
+	var btn_1x := Button.new()
+	btn_1x.text = "1x"
+	btn_1x.custom_minimum_size = Vector2(44, 44)
+	btn_1x.pressed.connect(func(): if controller: controller.set_speed(1.0))
+	sim_hbox.add_child(btn_1x)
+
+	var btn_2x := Button.new()
+	btn_2x.text = "2x"
+	btn_2x.custom_minimum_size = Vector2(44, 44)
+	btn_2x.pressed.connect(func(): if controller: controller.set_speed(2.0))
+	sim_hbox.add_child(btn_2x)
+
+	var btn_4x := Button.new()
+	btn_4x.text = "4x"
+	btn_4x.custom_minimum_size = Vector2(44, 44)
+	btn_4x.pressed.connect(func(): if controller: controller.set_speed(4.0))
+	sim_hbox.add_child(btn_4x)
+
+	var btn_restart := Button.new()
+	btn_restart.name = "BtnDebugRestart"
+	btn_restart.text = "↺ Restart Session"
+	btn_restart.custom_minimum_size = Vector2(140, 44)
+	btn_restart.pressed.connect(func(): if controller: controller.restart_session())
+	sim_hbox.add_child(btn_restart)
 
 	_btn_action = Button.new()
 	_btn_action.text = "Aksi / Bantuan Manajemen"
-	_btn_action.pressed.connect(func(): _set_feedback("[BANTUAN] Kelola benteng, alokasikan pekerja, perbaiki struktur pertahanan, atau bangun fasilitas."))
-	bottom_hbox.add_child(_btn_action)
+	_btn_action.custom_minimum_size = Vector2(180, 44)
+	_btn_action.pressed.connect(func(): _set_feedback("[BANTUAN] Gunakan sidebar kiri untuk berpindah antar halaman manajemen benteng."))
+	sim_hbox.add_child(_btn_action)
 
-	_log("Prototype initialized. Ready.")
+	# 2. Underlying Structural Telemetry (Wall / Gate / Fortress raw values)
+	var struct_panel := PanelContainer.new()
+	var struct_vbox := VBoxContainer.new()
+	struct_panel.add_child(struct_vbox)
+	vbox.add_child(struct_panel)
+
+	var struct_hdr := Label.new()
+	struct_hdr.text = "-- RAW STRUCTURAL TELEMETRY (PHASE 5/6 DOMAIN) --"
+	struct_vbox.add_child(struct_hdr)
+
+	_lbl_fortress_hp = Label.new()
+	_lbl_fortress_hp.text = "HP: 1000 / 1000"
+	struct_vbox.add_child(_lbl_fortress_hp)
+
+	_lbl_fortress_armor = Label.new()
+	_lbl_fortress_armor.text = "Armor: 40 | Status: INTACT"
+	struct_vbox.add_child(_lbl_fortress_armor)
+
+	_lbl_wall_hp = Label.new()
+	_lbl_wall_hp.text = "Wall: 500 / 500 | Status: INTACT"
+	struct_vbox.add_child(_lbl_wall_hp)
+
+	_lbl_gate_hp = Label.new()
+	_lbl_gate_hp.text = "Gate: 300 / 300 | Status: INTACT"
+	struct_vbox.add_child(_lbl_gate_hp)
+
+	var rep_hbox := HBoxContainer.new()
+	struct_vbox.add_child(rep_hbox)
+
+	var btn_rep_fort := Button.new()
+	btn_rep_fort.name = "BtnRepFort"
+	btn_rep_fort.text = "+Rep Benteng (50)"
+	btn_rep_fort.custom_minimum_size = Vector2(130, 44)
+	btn_rep_fort.pressed.connect(func(): _action_repair_structure("FORTRESS", 50))
+	rep_hbox.add_child(btn_rep_fort)
+
+	var btn_rep_wall := Button.new()
+	btn_rep_wall.name = "BtnRepWall"
+	btn_rep_wall.text = "+Rep Tembok (50)"
+	btn_rep_wall.custom_minimum_size = Vector2(130, 44)
+	btn_rep_wall.pressed.connect(func(): _action_repair_structure("WALL", 50))
+	rep_hbox.add_child(btn_rep_wall)
+
+	var btn_rep_gate := Button.new()
+	btn_rep_gate.name = "BtnRepGate"
+	btn_rep_gate.text = "+Rep Gerbang (50)"
+	btn_rep_gate.custom_minimum_size = Vector2(130, 44)
+	btn_rep_gate.pressed.connect(func(): _action_repair_structure("GATE", 50))
+	rep_hbox.add_child(btn_rep_gate)
+
+	# 3. Raw 7-Zone Battle Domain Telemetry (populated during BATTLE)
+	var raw_z_panel := PanelContainer.new()
+	var raw_z_vbox := VBoxContainer.new()
+	raw_z_panel.add_child(raw_z_vbox)
+	vbox.add_child(raw_z_panel)
+
+	var raw_z_hdr := Label.new()
+	raw_z_hdr.text = "-- RAW BATTLE DOMAIN TELEMETRY (7 ZONES & PARTY 1) --"
+	raw_z_vbox.add_child(raw_z_hdr)
+
+	_debug_raw_zones_container = VBoxContainer.new()
+	_debug_raw_zones_container.name = "DebugRawBattleZonesContainer"
+	raw_z_vbox.add_child(_debug_raw_zones_container)
+
+	# 4. Building & Construction Debug Panel (kept in DEBUG, excluded from Benteng & Sidebar)
+	var bld_panel := PanelContainer.new()
+	var bld_vbox := VBoxContainer.new()
+	bld_panel.add_child(bld_vbox)
+	vbox.add_child(bld_panel)
+
+	var lbl_bld_title := Label.new()
+	lbl_bld_title.text = "-- DEBUG: FASILITAS & KONSTRUKSI (PHASE 5/7E) --"
+	bld_vbox.add_child(lbl_bld_title)
+
+	_lbl_construction_status = Label.new()
+	_lbl_construction_status.text = "Proyek: Tidak ada proyek aktif"
+	bld_vbox.add_child(_lbl_construction_status)
+
+	var constr_btn_hbox := HBoxContainer.new()
+	bld_vbox.add_child(constr_btn_hbox)
+
+	var btn_start_c := Button.new()
+	btn_start_c.text = "Mulai Proyek (50 Gold)"
+	btn_start_c.custom_minimum_size = Vector2(150, 44)
+	btn_start_c.pressed.connect(func(): _action_start_construction("barracks", 50, 100))
+	constr_btn_hbox.add_child(btn_start_c)
+
+	var btn_adv_c := Button.new()
+	btn_adv_c.text = "+Progres (+25)"
+	btn_adv_c.custom_minimum_size = Vector2(120, 44)
+	btn_adv_c.pressed.connect(func(): _action_advance_construction(25))
+	constr_btn_hbox.add_child(btn_adv_c)
+
+	var btn_canc_c := Button.new()
+	btn_canc_c.text = "Batal Proyek"
+	btn_canc_c.custom_minimum_size = Vector2(110, 44)
+	btn_canc_c.pressed.connect(func(): _action_cancel_construction())
+	constr_btn_hbox.add_child(btn_canc_c)
+
+	_buildings_container = VBoxContainer.new()
+	_buildings_container.name = "DebugBuildingsContainer"
+	bld_vbox.add_child(_buildings_container)
+
+	# 5. Full Battle & Event Telemetry Log
+	var log_panel := PanelContainer.new()
+	var log_vbox := VBoxContainer.new()
+	log_panel.add_child(log_vbox)
+	vbox.add_child(log_panel)
+
+	var lbl_log_title := Label.new()
+	lbl_log_title.text = "-- BATTLE & EVENT TELEMETRY LOG --"
+	log_vbox.add_child(lbl_log_title)
+
+	_txt_telemetry_log = RichTextLabel.new()
+	_txt_telemetry_log.name = "TxtDebugTelemetryLog"
+	_txt_telemetry_log.bbcode_enabled = true
+	_txt_telemetry_log.custom_minimum_size = Vector2(0, 180)
+	_txt_telemetry_log.scroll_following = true
+	log_vbox.add_child(_txt_telemetry_log)
+
+
+func _build_battle_log_modal() -> void:
+	_battle_log_modal = PanelContainer.new()
+	_battle_log_modal.name = "BattleLogModal"
+	_battle_log_modal.visible = false
+	_battle_log_modal.anchor_left = 0.22
+	_battle_log_modal.anchor_top = 0.14
+	_battle_log_modal.anchor_right = 0.88
+	_battle_log_modal.anchor_bottom = 0.86
+	add_child(_battle_log_modal)
+
+	var m_vbox := VBoxContainer.new()
+	_battle_log_modal.add_child(m_vbox)
+
+	var hdr_row := HBoxContainer.new()
+	m_vbox.add_child(hdr_row)
+
+	var m_title := Label.new()
+	m_title.text = "📜 BATTLE LOG"
+	m_title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	hdr_row.add_child(m_title)
+
+	_btn_close_battle_log = Button.new()
+	_btn_close_battle_log.name = "BtnCloseBattleLog"
+	_btn_close_battle_log.text = "[X]"
+	_btn_close_battle_log.custom_minimum_size = Vector2(48, 44)
+	_btn_close_battle_log.pressed.connect(func(): close_battle_log_modal())
+	hdr_row.add_child(_btn_close_battle_log)
+
+	m_vbox.add_child(HSeparator.new())
+
+	_txt_battle_log_modal = RichTextLabel.new()
+	_txt_battle_log_modal.name = "TxtBattleLogModal"
+	_txt_battle_log_modal.bbcode_enabled = true
+	_txt_battle_log_modal.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_txt_battle_log_modal.scroll_following = true
+	m_vbox.add_child(_txt_battle_log_modal)
+
+
+func navigate_to_page(page_id: String) -> bool:
+	var target: String = page_id.strip_edges().to_upper()
+	if not _page_containers.has(target):
+		return false
+	_current_page_id = target
+	for pid in _page_containers:
+		var ctrl: Control = _page_containers[pid] as Control
+		if ctrl != null:
+			ctrl.visible = (pid == target)
+	for pid in _sidebar_buttons:
+		var btn: Button = _sidebar_buttons[pid] as Button
+		if btn != null:
+			var base_lbl: String = str(SIDEBAR_LABELS.get(pid, pid))
+			if pid == target:
+				btn.text = "▶ " + base_lbl
+				btn.modulate = Color(1.0, 0.94, 0.70, 1.0)
+			else:
+				btn.text = base_lbl
+				btn.modulate = Color(0.88, 0.88, 0.92, 1.0)
+	if target != PAGE_BATTLE and _battle_log_modal != null:
+		_battle_log_modal.visible = false
+	return true
+
+
+func open_battle_log_modal() -> void:
+	if _battle_log_modal != null:
+		if _txt_battle_log_modal != null and _txt_telemetry_log != null:
+			_txt_battle_log_modal.text = _txt_telemetry_log.get_parsed_text()
+		_battle_log_modal.visible = true
+
+
+func close_battle_log_modal() -> void:
+	if _battle_log_modal != null:
+		_battle_log_modal.visible = false
+
+
+func is_battle_log_modal_visible() -> bool:
+	return _battle_log_modal != null and _battle_log_modal.visible
+
+
+func _action_benteng_primary() -> void:
+	if _last_snapshot == null or controller == null:
+		return
+	match _last_snapshot.game_phase:
+		"PREPARATION":
+			_action_inspect_wave()
+		"WAVE_PREVIEW":
+			_action_start_battle()
+			if _last_snapshot != null and _last_snapshot.game_phase == "BATTLE":
+				navigate_to_page(PAGE_BATTLE)
+		"BATTLE", "RESULT":
+			navigate_to_page(PAGE_BATTLE)
+		"GAME_OVER":
+			controller.restart_session()
+			navigate_to_page(PAGE_BENTENG)
+		_:
+			controller.restart_session()
+
+
+func _action_repair_defense_line(hp_amount: int = 50) -> void:
+	if controller == null:
+		return
+	var ok: bool = controller.repair_defense_line(hp_amount)
+	if ok:
+		_set_feedback("[REPARASI] Northern Defense Line berhasil diperbaiki (+%d HP)." % hp_amount)
+	else:
+		_set_feedback("[DITOLAK] Gagal memperbaiki Northern Defense Line. Pastikan Repair Worker >= 1, Gold cukup, dan tidak dalam Battle/Game Over.")
 
 
 # ==============================================================================
@@ -589,18 +1183,49 @@ func _build_ui() -> void:
 func _on_state_changed(snapshot: GameStateSnapshot) -> void:
 	if snapshot == null:
 		return
+	var prev_phase: String = _last_rendered_phase
 	_last_snapshot = snapshot
+	_last_rendered_phase = snapshot.game_phase
 
-	# Header updates
+	# Auto-switch ke halaman BATTLE hanya saat transisi baru memasuki BATTLE
+	if snapshot.game_phase == "BATTLE" and prev_phase != "BATTLE" and prev_phase != "":
+		navigate_to_page(PAGE_BATTLE)
+
+	var f_data: Dictionary = snapshot.fortress_data
+	var e_data: Dictionary = snapshot.economy_data
+	var p_data: Dictionary = snapshot.population_data
+	var r_data: Dictionary = snapshot.resources_data
+	var prog_d: Dictionary = snapshot.progression_data
+
+	var gold_val: int = int(r_data.get("GOLD", e_data.get("treasury_gold", 0)))
+	var core_val: int = int(r_data.get("MONSTER_CORE", 0))
+	var mon_mat_val: int = int(r_data.get("MONSTER_MATERIAL", 0))
+	var basic_val: int = int(r_data.get("BASIC_MATERIAL", 0))
+	var rare_val: int = int(r_data.get("RARE_MATERIAL", 0))
+	var tot_pop: int = int(p_data.get("total_population", 0))
+	var house_cap: int = int(prog_d.get("housing_capacity", p_data.get("housing_capacity", 30)))
+
+	# Compact Global Header updates
 	_lbl_state_badge.text = "[STATE: %s]" % snapshot.game_phase
+	if _lbl_header_resources != null:
+		_lbl_header_resources.text = "Gold: %d | Core: %d | M.Mat: %d | Basic: %d | Rare: %d" % [
+			gold_val, core_val, mon_mat_val, basic_val, rare_val
+		]
+	if _lbl_header_pop_wave != null:
+		_lbl_header_pop_wave.text = "Pop: %d/%d | Day %d · Wave %d" % [
+			tot_pop, house_cap, snapshot.current_wave, snapshot.current_wave
+		]
+	if _lbl_header_deficit_tag != null:
+		_lbl_header_deficit_tag.visible = snapshot.has_economic_deficit
+		_lbl_header_deficit_tag.text = "[DEFICIT -%d G]" % snapshot.unpaid_upkeep_amount if snapshot.has_economic_deficit else ""
+
+	# Debug meta telemetry updates
 	_lbl_wave_indicator.text = "Wave: %d / 100" % snapshot.current_wave
 	var pause_str: String = "PAUSED" if snapshot.battle_paused else "Active"
 	_lbl_speed_pause.text = "Speed: %.1fx (%s) | Tick: %d" % [snapshot.battle_speed, pause_str, snapshot.battle_tick]
-
-	# Phase Guidance Banner
 	_lbl_phase_guidance.text = _get_phase_guidance_text(snapshot.game_phase)
 
-	# Bottom Start Battle Button update
+	# Start Battle Button state
 	if _btn_start_battle != null:
 		if snapshot.game_phase == "WAVE_PREVIEW":
 			_btn_start_battle.text = "⚔ START BATTLE ⚔"
@@ -612,8 +1237,7 @@ func _on_state_changed(snapshot: GameStateSnapshot) -> void:
 			_btn_start_battle.text = "Start Battle (Hanya pada Wave Preview)"
 			_btn_start_battle.disabled = true
 
-	# Left Column updates
-	var f_data: Dictionary = snapshot.fortress_data
+	# Raw structural telemetry (Debug page)
 	var cur_hp: int = int(f_data.get("current_hp", 0))
 	var max_hp: int = int(f_data.get("max_hp", 1000))
 	var armor: int = int(f_data.get("armor", 40))
@@ -631,22 +1255,9 @@ func _on_state_changed(snapshot: GameStateSnapshot) -> void:
 		var g_max: int = int(f_data.get("gate_max_hp", 300))
 		_lbl_gate_hp.text = "Gate: %d / %d | Status: %s" % [g_hp, g_max, "BREACHED" if g_hp <= 0 else "INTACT"]
 
-	var e_data: Dictionary = snapshot.economy_data
-	var p_data: Dictionary = snapshot.population_data
-	var r_data: Dictionary = snapshot.resources_data
-	var gold_val: int = int(r_data.get("GOLD", e_data.get("treasury_gold", 0)))
-	var core_val: int = int(r_data.get("MONSTER_CORE", 0))
-	var mon_mat_val: int = int(r_data.get("MONSTER_MATERIAL", 0))
-	var basic_val: int = int(r_data.get("BASIC_MATERIAL", 0))
-	var rare_val: int = int(r_data.get("RARE_MATERIAL", 0))
 	var deficit_notice: String = " [DEFICIT: -%d G]" % snapshot.unpaid_upkeep_amount if snapshot.has_economic_deficit else ""
 	_lbl_treasury.text = "Treasury: %d Gold%s | %d Cores | %d Materials | %d Basic | %d Rare" % [
-		gold_val,
-		deficit_notice,
-		core_val,
-		mon_mat_val,
-		basic_val,
-		rare_val
+		gold_val, deficit_notice, core_val, mon_mat_val, basic_val, rare_val
 	]
 
 	if _lbl_treasury_card != null:
@@ -662,18 +1273,20 @@ func _on_state_changed(snapshot: GameStateSnapshot) -> void:
 			_lbl_deficit_banner.visible = false
 			_lbl_deficit_banner.text = ""
 
+	# Page 1: Benteng Overview update
+	_render_benteng_overview(snapshot)
+
+	# Page 2: Rakyat Population, Capacity, Recruitment & Upkeep
+	var sol_cur: int = int(p_data.get("total_soldiers", 0))
+	var sol_cap: int = int(prog_d.get("soldier_capacity", 18))
+	var wrk_cur: int = int(p_data.get("workers", 0))
+	var wrk_cap: int = int(prog_d.get("worker_capacity", 18))
+	var hero_cur: int = int(prog_d.get("living_heroes", snapshot.heroes_data.size()))
+	var hero_cap: int = int(prog_d.get("hero_roster_capacity", 6))
+	var wh_used: int = int(prog_d.get("warehouse_used", 0))
+	var wh_cap: int = int(prog_d.get("warehouse_capacity", 100))
+
 	if _lbl_economy_summary != null:
-		var prog_d: Dictionary = snapshot.progression_data
-		var tot_pop: int = int(p_data.get("total_population", 0))
-		var house_cap: int = int(prog_d.get("housing_capacity", p_data.get("housing_capacity", 30)))
-		var sol_cur: int = int(p_data.get("total_soldiers", 0))
-		var sol_cap: int = int(prog_d.get("soldier_capacity", 18))
-		var wrk_cur: int = int(p_data.get("workers", 0))
-		var wrk_cap: int = int(prog_d.get("worker_capacity", 18))
-		var hero_cur: int = int(prog_d.get("living_heroes", snapshot.heroes_data.size()))
-		var hero_cap: int = int(prog_d.get("hero_roster_capacity", 6))
-		var wh_used: int = int(prog_d.get("warehouse_used", 0))
-		var wh_cap: int = int(prog_d.get("warehouse_capacity", 100))
 		_lbl_economy_summary.text = "ECONOMY SUMMARY\nPOPULATION: %d / %d\nSOLDIERS:   %d / %d\nWORKERS:    %d / %d\nHEROES:     %d / %d\nWAREHOUSE:  %d / %d" % [
 			tot_pop, house_cap, sol_cur, sol_cap, wrk_cur, wrk_cap, hero_cur, hero_cap, wh_used, wh_cap
 		]
@@ -691,6 +1304,7 @@ func _on_state_changed(snapshot: GameStateSnapshot) -> void:
 		_lbl_upkeep_telemetry.text = "UPKEEP\nCivilian     -%d G\nSoldiers     -%d G\nMercenaries  -%d G\n------------------\nTotal        -%d G\nPaid: %d G | Unpaid: %d G\nStatus: %s" % [
 			civ_u, sol_u, merc_u, tot_u, paid_u, unpaid_u, status_line
 		]
+
 	_lbl_civilians.text = "Civilians: %d / %d | Morale: %d" % [
 		int(p_data.get("civilians", 0)),
 		int(p_data.get("housing_capacity", 30)),
@@ -706,6 +1320,15 @@ func _on_state_changed(snapshot: GameStateSnapshot) -> void:
 			civ_c, wrk_c, sld_c, tot_c, int(p_data.get("housing_capacity", 30))
 		]
 
+	if _lbl_rakyat_mercenary_info != null:
+		var merc_c: int = int(p_data.get("mercenaries", 0))
+		_lbl_rakyat_mercenary_info.text = "Mercenaries: %d (Upah: 18 Gold/unit) | Rekrutmen Hero tersedia di halaman 🦸 HERO" % merc_c
+
+	var can_rec_soldier_phase: bool = (snapshot.game_phase == "PREPARATION") and (int(p_data.get("civilians", 0)) >= 1) and (sol_cur < sol_cap)
+	for rb in _rakyat_recruit_buttons:
+		if rb != null:
+			rb.disabled = not can_rec_soldier_phase
+
 	_lbl_workers.text = "Workers:\n- Repair: %d\n- Blacksmith: %d\n- Construction: %d\n- Idle: %d" % [
 		int(e_data.get("repair_workers", 0)),
 		int(e_data.get("blacksmith_workers", 0)),
@@ -719,9 +1342,7 @@ func _on_state_changed(snapshot: GameStateSnapshot) -> void:
 		var w_prod: float = float(w_dict.get("productivity", 1.0))
 		_lbl_worker_morale_prod.text = "Moral Pekerja: %d/100 | Produktivitas: %.0f%%" % [w_mor, w_prod * 100.0]
 
-	_render_buildings_panel(snapshot)
-	_render_construction_panel(snapshot)
-
+	# Page 3: Pasukan updates
 	var total_deployed: int = 0
 	if controller != null:
 		total_deployed = controller.get_total_deployed_soldiers()
@@ -736,17 +1357,162 @@ func _on_state_changed(snapshot: GameStateSnapshot) -> void:
 	else:
 		_lbl_soldiers.text = "Deployed Soldiers: %d" % total_deployed
 
-	# Right Column updates
+	if _lbl_pasukan_role_summary != null:
+		var s_map: Dictionary = p_data.get("soldiers", {})
+		_lbl_pasukan_role_summary.text = "Serdadu Tersedia: %d | Ditempatkan: %d | Total: %d | Peran: Swd %d, Shd %d, Spr %d, Arc %d, Hvy %d" % [
+			int(snapshot.available_soldiers_count),
+			total_deployed,
+			sol_cur,
+			int(s_map.get("SWORDSMAN", 0)),
+			int(s_map.get("SHIELD_INFANTRY", 0)),
+			int(s_map.get("SPEARMAN", 0)),
+			int(s_map.get("ARCHER", 0)),
+			int(s_map.get("HEAVY_INFANTRY", 0))
+		]
+
+	_render_pasukan_deployment_controls(snapshot)
+
+	# Page 4: Hero updates
 	_render_recruitment_panel(snapshot)
 	_render_party_management(snapshot)
 	_render_hero_roster(snapshot)
 	_render_hero_detail_panel(snapshot)
+
+	# Page 3 & 5: Warehouse & Blacksmith updates
 	_render_warehouse_conservation(snapshot)
+	if _lbl_blacksmith_materials != null:
+		_lbl_blacksmith_materials.text = "Basic Material: %d | Rare Material: %d | Monster Material: %d | Monster Core: %d" % [
+			basic_val, rare_val, mon_mat_val, core_val
+		]
 	_render_blacksmith_workshop(snapshot)
+
+	# Page 6: Market updates
 	_render_merchant_panel(snapshot)
 
-	# Center Action Panel rendering
+	# Page 7: Perbaikan Benteng (ONE Northern Defense Line)
+	_render_perbaikan_benteng_page(snapshot)
+
+	# Page 8: Dedicated Battle Stage rendering
 	_render_stage_actions(snapshot)
+
+	# Page 9: Debug Building & Construction rendering
+	_render_buildings_panel(snapshot)
+	_render_construction_panel(snapshot)
+
+
+func _render_benteng_overview(snapshot: GameStateSnapshot) -> void:
+	var def_sum: Dictionary = controller.get_defense_line_summary() if controller != null else {}
+	var cur_hp: int = int(def_sum.get("current_hp", int(snapshot.fortress_data.get("current_hp", 1000))))
+	var max_hp: int = int(def_sum.get("max_hp", int(snapshot.fortress_data.get("max_hp", 1000))))
+	var status_str: String = str(def_sum.get("status", "DESTROYED" if cur_hp <= 0 else "INTACT"))
+
+	if _bar_benteng_defense_line != null:
+		_bar_benteng_defense_line.max_value = maxi(1, max_hp)
+		_bar_benteng_defense_line.value = clampi(cur_hp, 0, max_hp)
+	if _lbl_benteng_defense_line != null:
+		_lbl_benteng_defense_line.text = "Northern Defense Line HP: %d / %d [%s]" % [cur_hp, max_hp, status_str]
+
+	if _lbl_benteng_next_wave != null:
+		var intel: Dictionary = controller.get_next_wave_intel() if controller != null else {}
+		var w_num: int = int(intel.get("wave", snapshot.current_wave))
+		var threat: int = int(intel.get("threat_budget", 0))
+		var diff: String = str(intel.get("difficulty", "LOW"))
+		var total_e: int = int(intel.get("total_enemies", 0))
+		var enemies: Dictionary = intel.get("enemies", {})
+		var traits: Array = intel.get("special_traits", [])
+		var arrival: String = str(intel.get("arrival", "NORTH -> SOUTH (Lanes: LEFT / CENTER / RIGHT)"))
+		var e_parts: Array[String] = []
+		var name_map := {
+			"MINION": "Goblin", "RAIDER": "Orc", "BRUTE": "Troll",
+			"FLYER": "Flying Enemy", "SIEGE": "Siege Monster", "BOSS": "Boss"
+		}
+		for k in ["MINION", "RAIDER", "BRUTE", "FLYER", "SIEGE", "BOSS"]:
+			var q: int = int(enemies.get(k, 0))
+			if q > 0:
+				e_parts.append("%s x%d" % [str(name_map.get(k, k)), q])
+		var enemy_str: String = ", ".join(e_parts) if not e_parts.is_empty() else "Scout Party"
+		var trait_str: String = ", ".join(traits) if not traits.is_empty() else "Standard"
+		_lbl_benteng_next_wave.text = "Current Wave: %d | Next Wave: %d | Threat: %d (%s)\nEstimasi Musuh (%d total): %s\nSpecial Traits: %s\nKedatangan: %s" % [
+			snapshot.current_wave, w_num, threat, diff, total_e, enemy_str, trait_str, arrival
+		]
+
+	if _lbl_benteng_pop_soldier_hero != null:
+		var p_data: Dictionary = snapshot.population_data
+		var prog: Dictionary = snapshot.progression_data
+		var tot_pop: int = int(p_data.get("total_population", 0))
+		var house_cap: int = int(prog.get("housing_capacity", p_data.get("housing_capacity", 30)))
+		var sol_cur: int = int(p_data.get("total_soldiers", 0))
+		var sol_cap: int = int(prog.get("soldier_capacity", 18))
+		var dep_cnt: int = controller.get_total_deployed_soldiers() if controller != null else 0
+		var hero_cur: int = int(prog.get("living_heroes", snapshot.heroes_data.size()))
+		var hero_cap: int = int(prog.get("hero_roster_capacity", 6))
+		_lbl_benteng_pop_soldier_hero.text = "RINGKASAN KEKUATAN\nPopulasi: %d / %d (Sipil: %d, Pekerja: %d)\nPasukan: %d / %d (Ditempatkan: %d)\nHero Aktif: %d / %d" % [
+			tot_pop, house_cap, int(p_data.get("civilians", 0)), int(p_data.get("workers", 0)),
+			sol_cur, sol_cap, dep_cnt, hero_cur, hero_cap
+		]
+
+	if _btn_benteng_primary_action != null:
+		match snapshot.game_phase:
+			"PREPARATION":
+				_btn_benteng_primary_action.text = "🔍 TINJAU GELOMBANG (WAVE %d)" % snapshot.current_wave
+				_btn_benteng_primary_action.disabled = false
+			"WAVE_PREVIEW":
+				_btn_benteng_primary_action.text = "⚔ MULAI PERTEMPURAN (WAVE %d)" % snapshot.current_wave
+				_btn_benteng_primary_action.disabled = false
+			"BATTLE":
+				_btn_benteng_primary_action.text = "⚔ KEMBALI KE MEDAN TEMPUR"
+				_btn_benteng_primary_action.disabled = false
+			"RESULT":
+				_btn_benteng_primary_action.text = "📊 LIHAT HASIL PERTEMPURAN"
+				_btn_benteng_primary_action.disabled = false
+			"GAME_OVER":
+				_btn_benteng_primary_action.text = "↺ MULAI ULANG SESI (GAME OVER)"
+				_btn_benteng_primary_action.disabled = false
+			_:
+				_btn_benteng_primary_action.text = "Mulai Sesi"
+				_btn_benteng_primary_action.disabled = false
+
+
+func _render_perbaikan_benteng_page(snapshot: GameStateSnapshot) -> void:
+	var def_sum: Dictionary = controller.get_defense_line_summary() if controller != null else {}
+	var cur_hp: int = int(def_sum.get("current_hp", int(snapshot.fortress_data.get("current_hp", 1000))))
+	var max_hp: int = int(def_sum.get("max_hp", int(snapshot.fortress_data.get("max_hp", 1000))))
+	var status_str: String = str(def_sum.get("status", "DESTROYED" if cur_hp <= 0 else "INTACT"))
+	var rep_workers: int = int(def_sum.get("repair_workers", int(snapshot.economy_data.get("repair_workers", 0))))
+	var est_hp: int = int(def_sum.get("next_repair_hp", 0))
+	var est_gold: int = int(def_sum.get("next_repair_gold_cost", 0))
+	var can_rep: bool = bool(def_sum.get("can_repair", false))
+	var phase: String = snapshot.game_phase
+	var locked: bool = (phase == "BATTLE" or phase == "GAME_OVER")
+
+	if _bar_repair_defense_line != null:
+		_bar_repair_defense_line.max_value = maxi(1, max_hp)
+		_bar_repair_defense_line.value = clampi(cur_hp, 0, max_hp)
+	if _lbl_repair_defense_line != null:
+		_lbl_repair_defense_line.text = "Northern Defense Line HP: %d / %d [%s]" % [cur_hp, max_hp, status_str]
+	if _lbl_repair_requirements != null:
+		var lock_note: String = ""
+		if phase == "GAME_OVER":
+			lock_note = " | [TERKUNCI: GAME OVER]"
+		elif phase == "BATTLE":
+			lock_note = " | [TERKUNCI: BATTLE LOCK]"
+		elif rep_workers <= 0:
+			lock_note = " | [Butuh >= 1 Repair Worker di halaman Rakyat]"
+		elif est_hp <= 0:
+			lock_note = " | [Defense Line sudah 100% utuh]"
+		_lbl_repair_requirements.text = "Repair Workers: %d | Biaya Emas: %d Gold (0.15 G/HP) | Material: 0 | Estimasi Pemulihan: +%d HP%s" % [
+			rep_workers, est_gold, est_hp, lock_note
+		]
+	if _btn_repair_defense_line != null:
+		_btn_repair_defense_line.disabled = locked or (not can_rep)
+		if phase == "GAME_OVER":
+			_btn_repair_defense_line.text = "🛡 REPAIR TERKUNCI [GAME OVER]"
+		elif phase == "BATTLE":
+			_btn_repair_defense_line.text = "🛡 REPAIR TERKUNCI [BATTLE LOCK]"
+		elif est_hp <= 0:
+			_btn_repair_defense_line.text = "🛡 DEFENSE LINE UTUH (100%)"
+		else:
+			_btn_repair_defense_line.text = "🛡 REPAIR NORTHERN DEFENSE LINE (+%d HP | %d Gold)" % [est_hp, est_gold]
 
 
 func _get_phase_guidance_text(phase: String) -> String:
@@ -1914,7 +2680,7 @@ func get_feedback_text() -> String:
 
 
 # ==============================================================================
-# ACTION PANEL RENDERING (CENTER COLUMN)
+# BATTLE PAGE STAGE RENDERING & PASUKAN DEPLOYMENT BUILDER
 # ==============================================================================
 
 func _render_stage_actions(snapshot: GameStateSnapshot) -> void:
@@ -1927,8 +2693,17 @@ func _render_stage_actions(snapshot: GameStateSnapshot) -> void:
 	_zone_labels.clear()
 	_zone_status_labels.clear()
 	_zone_detail_labels.clear()
+	_northern_zone_panels.clear()
+	_northern_zone_headers.clear()
+	_northern_zone_unit_flows.clear()
+	_northern_zone_unit_tags.clear()
 	_result_overlay = null
 	_game_over_overlay = null
+
+	if _debug_raw_zones_container != null:
+		for child in _debug_raw_zones_container.get_children():
+			_debug_raw_zones_container.remove_child(child)
+			child.queue_free()
 
 	for child in _panel_stage_actions.get_children():
 		_panel_stage_actions.remove_child(child)
@@ -1941,60 +2716,57 @@ func _render_stage_actions(snapshot: GameStateSnapshot) -> void:
 			_panel_stage_actions.add_child(lbl)
 			var btn_start := Button.new()
 			btn_start.text = "START SESSION"
+			btn_start.custom_minimum_size = Vector2(160, 44)
 			btn_start.pressed.connect(func(): if controller: controller.restart_session())
 			_panel_stage_actions.add_child(btn_start)
 
 		"PREPARATION":
+			var stage_card := PanelContainer.new()
+			var stage_vbox := VBoxContainer.new()
+			stage_card.add_child(stage_vbox)
+			_panel_stage_actions.add_child(stage_card)
+
 			var lbl := Label.new()
-			lbl.text = "=== FASE PERSIAPAN: REKRUTMEN MILITER ==="
-			_panel_stage_actions.add_child(lbl)
+			lbl.text = "⚔ MEDAN PERTEMPURAN UTARA — SIAGA GELOMBANG %d" % snapshot.current_wave
+			stage_vbox.add_child(lbl)
 
-			var recruit_hbox := HBoxContainer.new()
-			_panel_stage_actions.add_child(recruit_hbox)
+			var info := Label.new()
+			var dep_cnt: int = controller.get_total_deployed_soldiers() if controller != null else 0
+			info.text = "Belum ada pertempuran aktif. Atur pasukan di halaman ⚔ PASUKAN, lalu tinjau gelombang musuh dari utara sebelum bertempur.\nPasukan Ditempatkan: %d | Fase: PREPARATION" % dep_cnt
+			stage_vbox.add_child(info)
 
-			var btn_r_sword := Button.new()
-			btn_r_sword.text = "+ Swordsman"
-			btn_r_sword.pressed.connect(func(): _recruit("SWORDSMAN"))
-			recruit_hbox.add_child(btn_r_sword)
-
-			var btn_r_shield := Button.new()
-			btn_r_shield.text = "+ Shield"
-			btn_r_shield.pressed.connect(func(): _recruit("SHIELD_INFANTRY"))
-			recruit_hbox.add_child(btn_r_shield)
-
-			var btn_r_archer := Button.new()
-			btn_r_archer.text = "+ Archer"
-			btn_r_archer.pressed.connect(func(): _recruit("ARCHER"))
-			recruit_hbox.add_child(btn_r_archer)
-
-			var btn_r_spear := Button.new()
-			btn_r_spear.text = "+ Spear"
-			btn_r_spear.pressed.connect(func(): _recruit("SPEARMAN"))
-			recruit_hbox.add_child(btn_r_spear)
-
-			var btn_r_heavy := Button.new()
-			btn_r_heavy.text = "+ Heavy"
-			btn_r_heavy.pressed.connect(func(): _recruit("HEAVY_INFANTRY"))
-			recruit_hbox.add_child(btn_r_heavy)
-
-			_render_deployment_controls(snapshot)
+			var act_row := HBoxContainer.new()
+			stage_vbox.add_child(act_row)
 
 			var btn_inspect := Button.new()
-			btn_inspect.text = ">> INSPECT NEXT WAVE (WAVE PREVIEW) >>"
+			btn_inspect.name = "BtnBattleInspectWave"
+			btn_inspect.text = "🔍 INSPECT NEXT WAVE (WAVE PREVIEW)"
+			btn_inspect.custom_minimum_size = Vector2(240, 48)
 			btn_inspect.pressed.connect(func(): _action_inspect_wave())
-			_panel_stage_actions.add_child(btn_inspect)
+			act_row.add_child(btn_inspect)
+
+			var btn_to_pasukan := Button.new()
+			btn_to_pasukan.text = "⚔ Buka Halaman Pasukan"
+			btn_to_pasukan.custom_minimum_size = Vector2(180, 48)
+			btn_to_pasukan.pressed.connect(func(): navigate_to_page(PAGE_PASUKAN))
+			act_row.add_child(btn_to_pasukan)
 
 		"WAVE_PREVIEW":
+			var prev_card := PanelContainer.new()
+			var prev_vbox := VBoxContainer.new()
+			prev_card.add_child(prev_vbox)
+			_panel_stage_actions.add_child(prev_card)
+
 			var lbl := Label.new()
-			lbl.text = "=== WAVE PREVIEW (THREAT INTEL) ==="
-			_panel_stage_actions.add_child(lbl)
+			lbl.text = "=== WAVE %d PREVIEW — PENDEKATAN DARI UTARA (NORTH → SOUTH) ===" % snapshot.current_wave
+			prev_vbox.add_child(lbl)
 
 			var w_data: Dictionary = snapshot.current_wave_data
 			var threat: int = int(w_data.get("threat_budget", 0))
 			var enemies: Dictionary = w_data.get("enemies", {})
 
 			var info_lbl := Label.new()
-			info_lbl.text = "Threat Budget: %d\nEnemy Composition: Minion: %d, Raider: %d, Brute: %d, Flyer: %d, Siege: %d, Boss: %d" % [
+			info_lbl.text = "Threat Budget: %d\nKomposisi Musuh: Goblin %d | Orc %d | Troll %d | Flying %d | Siege %d | Boss %d\nJalur Pendekatan: LEFT / CENTER / RIGHT menuju Northern Defense Line" % [
 				threat,
 				int(enemies.get("MINION", 0)),
 				int(enemies.get("RAIDER", 0)),
@@ -2003,27 +2775,27 @@ func _render_stage_actions(snapshot: GameStateSnapshot) -> void:
 				int(enemies.get("SIEGE", 0)),
 				int(enemies.get("BOSS", 0))
 			]
-			_panel_stage_actions.add_child(info_lbl)
+			prev_vbox.add_child(info_lbl)
 
-			_render_deployment_controls(snapshot)
-
-			# Dead-end check: jika serdadu belum ditempatkan sama sekali
 			var avail_cnt: int = int(snapshot.available_soldiers_count)
 			if snapshot.active_deployments_data.is_empty() and avail_cnt > 0:
 				var warn_lbl := Label.new()
-				warn_lbl.text = "[PERHATIAN: Ada %d serdadu tersedia yang belum ditempatkan ke dalam regu tempur!]" % avail_cnt
-				_panel_stage_actions.add_child(warn_lbl)
+				warn_lbl.text = "[PERHATIAN: Ada %d serdadu tersedia yang belum ditempatkan di halaman ⚔ PASUKAN!]" % avail_cnt
+				prev_vbox.add_child(warn_lbl)
 
 			var btn_hbox := HBoxContainer.new()
-			_panel_stage_actions.add_child(btn_hbox)
+			prev_vbox.add_child(btn_hbox)
 
 			var btn_start_battle := Button.new()
+			btn_start_battle.name = "BtnWavePreviewStartBattle"
 			btn_start_battle.text = "⚔ START BATTLE ⚔"
+			btn_start_battle.custom_minimum_size = Vector2(190, 48)
 			btn_start_battle.pressed.connect(func(): _action_start_battle())
 			btn_hbox.add_child(btn_start_battle)
 
 			var btn_cancel := Button.new()
-			btn_cancel.text = "Back to Preparation"
+			btn_cancel.text = "← Kembali ke Preparation"
+			btn_cancel.custom_minimum_size = Vector2(180, 48)
 			btn_cancel.pressed.connect(func(): if controller: controller.cancel_wave_preview())
 			btn_hbox.add_child(btn_cancel)
 
@@ -2038,29 +2810,38 @@ func _render_stage_actions(snapshot: GameStateSnapshot) -> void:
 
 
 # ==============================================================================
-# SOLDIER DEPLOYMENT CONTROLS & RECONFIGURATION (PHASE 3D POLISH)
+# SOLDIER DEPLOYMENT CONTROLS & RECONFIGURATION (PAGE: PASUKAN)
 # ==============================================================================
 
-func _render_deployment_controls(snapshot: GameStateSnapshot) -> void:
+func _render_pasukan_deployment_controls(snapshot: GameStateSnapshot) -> void:
+	if _pasukan_deployment_container == null:
+		return
+	for child in _pasukan_deployment_container.get_children():
+		_pasukan_deployment_container.remove_child(child)
+		child.queue_free()
+
+	var can_edit_deploy: bool = (snapshot.game_phase == "PREPARATION" or snapshot.game_phase == "WAVE_PREVIEW")
+
 	var dep_title := Label.new()
-	dep_title.text = "=== SOLDIER DEPLOYMENT BUILDER (Wave %d) ===" % snapshot.current_wave
-	_panel_stage_actions.add_child(dep_title)
+	dep_title.text = "-- PENYUSUNAN REGU SERDADU (Wave %d) %s --" % [
+		snapshot.current_wave,
+		"" if can_edit_deploy else "[TERKUNCI: %s]" % snapshot.game_phase
+	]
+	_pasukan_deployment_container.add_child(dep_title)
 
 	var avail_cnt: int = int(snapshot.available_soldiers_count)
 	var tot_cnt: int = int(snapshot.total_living_soldiers_count)
 	var dep_cnt: int = tot_cnt - avail_cnt
 
 	var dep_info := Label.new()
-	dep_info.text = "Available Soldiers: %d | Deployed: %d / %d" % [
-		avail_cnt, dep_cnt, tot_cnt
-	]
-	_panel_stage_actions.add_child(dep_info)
+	dep_info.text = "Available Soldiers: %d | Deployed: %d / %d" % [avail_cnt, dep_cnt, tot_cnt]
+	_pasukan_deployment_container.add_child(dep_info)
 
 	# --- Custom Deployment Builder Box ---
 	var builder_panel := PanelContainer.new()
 	var builder_vbox := VBoxContainer.new()
 	builder_panel.add_child(builder_vbox)
-	_panel_stage_actions.add_child(builder_panel)
+	_pasukan_deployment_container.add_child(builder_panel)
 
 	# Row 1: Jumlah prajurit
 	var count_row := HBoxContainer.new()
@@ -2072,10 +2853,11 @@ func _render_deployment_controls(snapshot: GameStateSnapshot) -> void:
 	for c in [1, 2, 3, 4, 5]:
 		var btn_c := Button.new()
 		btn_c.text = "[%d]" % c if _selected_deploy_count == c else "%d" % c
-		btn_c.disabled = (avail_cnt < c)
+		btn_c.custom_minimum_size = Vector2(48, 44)
+		btn_c.disabled = (not can_edit_deploy) or (avail_cnt < c)
 		btn_c.pressed.connect(func(val=c):
 			_selected_deploy_count = val
-			_render_stage_actions(snapshot)
+			_render_pasukan_deployment_controls(snapshot)
 		)
 		count_row.add_child(btn_c)
 
@@ -2090,10 +2872,12 @@ func _render_deployment_controls(snapshot: GameStateSnapshot) -> void:
 		var stock: int = _get_warehouse_stock(w)
 		var btn_p := Button.new()
 		var is_sel: bool = (_selected_primary == w)
-		btn_p.text = "[*%s* (%d usable)]" % [w, stock] if is_sel else "%s (%d usable)" % [w, stock]
+		btn_p.text = "[*%s* (%d)]" % [w, stock] if is_sel else "%s (%d)" % [w, stock]
+		btn_p.custom_minimum_size = Vector2(105, 44)
+		btn_p.disabled = not can_edit_deploy
 		btn_p.pressed.connect(func(sel=w):
 			_selected_primary = sel
-			_render_stage_actions(snapshot)
+			_render_pasukan_deployment_controls(snapshot)
 		)
 		prim_row.add_child(btn_p)
 
@@ -2106,19 +2890,23 @@ func _render_deployment_controls(snapshot: GameStateSnapshot) -> void:
 
 	var btn_s_none := Button.new()
 	btn_s_none.text = "[*NONE*]" if _selected_secondary == "NONE" else "NONE"
+	btn_s_none.custom_minimum_size = Vector2(90, 44)
+	btn_s_none.disabled = not can_edit_deploy
 	btn_s_none.pressed.connect(func():
 		_selected_secondary = "NONE"
-		_render_stage_actions(snapshot)
+		_render_pasukan_deployment_controls(snapshot)
 	)
 	sec_row.add_child(btn_s_none)
 
 	var shield_stock: int = _get_warehouse_stock("SHIELD")
 	var btn_s_shield := Button.new()
 	var shield_sel: bool = (_selected_secondary == "SHIELD")
-	btn_s_shield.text = "[*SHIELD* (%d usable)]" % shield_stock if shield_sel else "SHIELD (%d usable)" % shield_stock
+	btn_s_shield.text = "[*SHIELD* (%d)]" % shield_stock if shield_sel else "SHIELD (%d)" % shield_stock
+	btn_s_shield.custom_minimum_size = Vector2(115, 44)
+	btn_s_shield.disabled = not can_edit_deploy
 	btn_s_shield.pressed.connect(func():
 		_selected_secondary = "SHIELD"
-		_render_stage_actions(snapshot)
+		_render_pasukan_deployment_controls(snapshot)
 	)
 	sec_row.add_child(btn_s_shield)
 
@@ -2131,19 +2919,23 @@ func _render_deployment_controls(snapshot: GameStateSnapshot) -> void:
 
 	var btn_a_none := Button.new()
 	btn_a_none.text = "[*NONE*]" if _selected_armor == "NONE" else "NONE"
+	btn_a_none.custom_minimum_size = Vector2(90, 44)
+	btn_a_none.disabled = not can_edit_deploy
 	btn_a_none.pressed.connect(func():
 		_selected_armor = "NONE"
-		_render_stage_actions(snapshot)
+		_render_pasukan_deployment_controls(snapshot)
 	)
 	arm_row.add_child(btn_a_none)
 
 	var armor_stock: int = _get_warehouse_stock("HEAVY_ARMOR")
 	var btn_a_armor := Button.new()
 	var armor_sel: bool = (_selected_armor == "HEAVY_ARMOR")
-	btn_a_armor.text = "[*HEAVY_ARMOR* (%d usable)]" % armor_stock if armor_sel else "HEAVY_ARMOR (%d usable)" % armor_stock
+	btn_a_armor.text = "[*HEAVY_ARMOR* (%d)]" % armor_stock if armor_sel else "HEAVY_ARMOR (%d)" % armor_stock
+	btn_a_armor.custom_minimum_size = Vector2(140, 44)
+	btn_a_armor.disabled = not can_edit_deploy
 	btn_a_armor.pressed.connect(func():
 		_selected_armor = "HEAVY_ARMOR"
-		_render_stage_actions(snapshot)
+		_render_pasukan_deployment_controls(snapshot)
 	)
 	arm_row.add_child(btn_a_armor)
 
@@ -2156,43 +2948,46 @@ func _render_deployment_controls(snapshot: GameStateSnapshot) -> void:
 	var s_stock: int = _get_warehouse_stock(_selected_secondary) if _selected_secondary != "NONE" else 999
 	var a_stock: int = _get_warehouse_stock(_selected_armor) if _selected_armor != "NONE" else 999
 
-	var is_valid: bool = true
+	var is_valid: bool = can_edit_deploy
 	var error_msg: String = ""
 
-	if avail_cnt < _selected_deploy_count:
+	if not can_edit_deploy:
+		is_valid = false
+		error_msg = "Terkunci pada fase %s" % snapshot.game_phase
+	elif avail_cnt < _selected_deploy_count:
 		is_valid = false
 		error_msg = "Serdadu tersedia kurang (%d dibutuhkan, %d ada)" % [_selected_deploy_count, avail_cnt]
 	elif p_stock < _selected_deploy_count:
 		is_valid = false
-		error_msg = "Stok gudang %s yang usable tidak cukup (%d dibutuhkan, %d ada)" % [_selected_primary, _selected_deploy_count, p_stock]
+		error_msg = "Stok gudang %s tidak cukup (%d dibutuhkan, %d ada)" % [_selected_primary, _selected_deploy_count, p_stock]
 	elif _selected_secondary != "NONE" and s_stock < _selected_deploy_count:
 		is_valid = false
-		error_msg = "Stok gudang %s yang usable tidak cukup (%d dibutuhkan, %d ada)" % [_selected_secondary, _selected_deploy_count, s_stock]
+		error_msg = "Stok gudang %s tidak cukup (%d dibutuhkan, %d ada)" % [_selected_secondary, _selected_deploy_count, s_stock]
 	elif _selected_armor != "NONE" and a_stock < _selected_deploy_count:
 		is_valid = false
-		error_msg = "Stok gudang %s yang usable tidak cukup (%d dibutuhkan, %d ada)" % [_selected_armor, _selected_deploy_count, a_stock]
+		error_msg = "Stok gudang %s tidak cukup (%d dibutuhkan, %d ada)" % [_selected_armor, _selected_deploy_count, a_stock]
 
 	var lbl_prev := Label.new()
+	lbl_prev.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	if is_valid:
-		lbl_prev.text = "Role Preview: %dx %s [Status: SIAP]" % [_selected_deploy_count, derived_role]
+		lbl_prev.text = "Role Preview: %dx %s [SIAP]" % [_selected_deploy_count, derived_role]
 	else:
 		lbl_prev.text = "Role Preview: %dx %s [DITOLAK: %s]" % [_selected_deploy_count, derived_role, error_msg]
 	preview_row.add_child(lbl_prev)
 
 	var btn_deploy_custom := Button.new()
+	btn_deploy_custom.name = "BtnDeployGroup"
 	btn_deploy_custom.text = "+ Deploy Group (%dx %s)" % [_selected_deploy_count, derived_role]
+	btn_deploy_custom.custom_minimum_size = Vector2(190, 44)
 	btn_deploy_custom.disabled = (not is_valid) or (controller == null)
 	btn_deploy_custom.pressed.connect(func():
 		_action_create_deployment(_selected_deploy_count, _selected_primary, _selected_secondary, _selected_armor)
 	)
 	preview_row.add_child(btn_deploy_custom)
 
-	# --- Quick Preset Buttons (Single-click Convenience) ---
-	var preset_row := HBoxContainer.new()
-	_panel_stage_actions.add_child(preset_row)
-	var preset_lbl := Label.new()
-	preset_lbl.text = "Quick Presets (2x):"
-	preset_row.add_child(preset_lbl)
+	# --- Quick Preset Buttons ---
+	var preset_row := HFlowContainer.new()
+	_pasukan_deployment_container.add_child(preset_row)
 
 	var presets: Array = [
 		{"label": "+2 Swordsman", "p": "SWORD", "s": "NONE", "a": "NONE", "need": {"SWORD": 2}},
@@ -2205,7 +3000,8 @@ func _render_deployment_controls(snapshot: GameStateSnapshot) -> void:
 	for pr in presets:
 		var btn_pr := Button.new()
 		btn_pr.text = str(pr["label"])
-		var pr_ok: bool = (avail_cnt >= 2)
+		btn_pr.custom_minimum_size = Vector2(115, 44)
+		var pr_ok: bool = can_edit_deploy and (avail_cnt >= 2)
 		var need_dict: Dictionary = pr["need"]
 		for k in need_dict:
 			if _get_warehouse_stock(str(k)) < int(need_dict[k]):
@@ -2219,13 +3015,13 @@ func _render_deployment_controls(snapshot: GameStateSnapshot) -> void:
 
 	# --- Active Deployment Groups List ---
 	var active_title := Label.new()
-	active_title.text = "-- Active Deployment Groups (%d active) --" % snapshot.active_deployments_data.size()
-	_panel_stage_actions.add_child(active_title)
+	active_title.text = "-- Regu Tempur Aktif (%d regu) --" % snapshot.active_deployments_data.size()
+	_pasukan_deployment_container.add_child(active_title)
 
 	if snapshot.active_deployments_data.is_empty():
 		var empty_lbl := Label.new()
 		empty_lbl.text = "(Belum ada regu serdadu yang ditempatkan. Seluruh serdadu berada di cadangan benteng.)"
-		_panel_stage_actions.add_child(empty_lbl)
+		_pasukan_deployment_container.add_child(empty_lbl)
 	else:
 		for dep in snapshot.active_deployments_data:
 			var comp_id: String = str(dep.get("composition_id", ""))
@@ -2235,44 +3031,52 @@ func _render_deployment_controls(snapshot: GameStateSnapshot) -> void:
 			var sec_val: String = str(dep.get("secondary_weapon", "NONE"))
 			var arm_val: String = str(dep.get("armor", "NONE"))
 
-			if _editing_composition_id == comp_id:
-				# Tampilan Inline Reconfiguration Form
+			if _editing_composition_id == comp_id and can_edit_deploy:
 				_render_inline_reconfigure_box(snapshot, comp_id, count_val, role_val)
 			else:
 				var row := HBoxContainer.new()
-				_panel_stage_actions.add_child(row)
+				_pasukan_deployment_container.add_child(row)
 
 				var row_lbl := Label.new()
 				row_lbl.text = "• [%dx] %s (%s) | Gear: [P: %s, S: %s, A: %s]" % [
 					count_val, role_val, comp_id, prim_val, sec_val, arm_val
 				]
+				row_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 				row.add_child(row_lbl)
 
 				var btn_edit := Button.new()
-				btn_edit.text = "Edit / Reconfigure"
+				btn_edit.text = "Edit"
+				btn_edit.custom_minimum_size = Vector2(72, 44)
+				btn_edit.disabled = not can_edit_deploy
 				btn_edit.pressed.connect(func(cid=comp_id, c=count_val, p=prim_val, s=sec_val, a=arm_val):
 					_editing_composition_id = cid
 					_edit_count = c
 					_edit_primary = p
 					_edit_secondary = s
 					_edit_armor = a
-					_render_stage_actions(snapshot)
+					_render_pasukan_deployment_controls(snapshot)
 				)
 				row.add_child(btn_edit)
 
 				var btn_cancel_dep := Button.new()
-				btn_cancel_dep.text = "Cancel / Remove"
+				btn_cancel_dep.text = "Hapus"
+				btn_cancel_dep.custom_minimum_size = Vector2(72, 44)
+				btn_cancel_dep.disabled = not can_edit_deploy
 				btn_cancel_dep.pressed.connect(func(cid=comp_id):
 					_action_remove_deployment(cid)
 				)
 				row.add_child(btn_cancel_dep)
 
 
+func _render_deployment_controls(snapshot: GameStateSnapshot) -> void:
+	_render_pasukan_deployment_controls(snapshot)
+
+
 func _render_inline_reconfigure_box(snapshot: GameStateSnapshot, comp_id: String, cur_count: int, cur_role: String) -> void:
 	var edit_box := PanelContainer.new()
 	var edit_vbox := VBoxContainer.new()
 	edit_box.add_child(edit_vbox)
-	_panel_stage_actions.add_child(edit_box)
+	_pasukan_deployment_container.add_child(edit_box)
 
 	var title_lbl := Label.new()
 	title_lbl.text = ">> RECONFIGURING REGIMENT: %s (Current: %dx %s) <<" % [comp_id, cur_count, cur_role]
@@ -2281,7 +3085,6 @@ func _render_inline_reconfigure_box(snapshot: GameStateSnapshot, comp_id: String
 	var avail_cnt: int = int(snapshot.available_soldiers_count)
 	var max_allowed: int = avail_cnt + cur_count
 
-	# Edit Count
 	var ec_row := HBoxContainer.new()
 	edit_vbox.add_child(ec_row)
 	var ec_lbl := Label.new()
@@ -2291,14 +3094,14 @@ func _render_inline_reconfigure_box(snapshot: GameStateSnapshot, comp_id: String
 	for c in [1, 2, 3, 4, 5]:
 		var btn := Button.new()
 		btn.text = "[%d]" % c if _edit_count == c else "%d" % c
+		btn.custom_minimum_size = Vector2(44, 44)
 		btn.disabled = (max_allowed < c)
 		btn.pressed.connect(func(val=c):
 			_edit_count = val
-			_render_stage_actions(snapshot)
+			_render_pasukan_deployment_controls(snapshot)
 		)
 		ec_row.add_child(btn)
 
-	# Edit Primary
 	var ep_row := HBoxContainer.new()
 	edit_vbox.add_child(ep_row)
 	var ep_lbl := Label.new()
@@ -2308,13 +3111,13 @@ func _render_inline_reconfigure_box(snapshot: GameStateSnapshot, comp_id: String
 	for w in ["SWORD", "SPEAR", "BOW"]:
 		var btn := Button.new()
 		btn.text = "[*%s*]" % w if _edit_primary == w else w
+		btn.custom_minimum_size = Vector2(84, 44)
 		btn.pressed.connect(func(sel=w):
 			_edit_primary = sel
-			_render_stage_actions(snapshot)
+			_render_pasukan_deployment_controls(snapshot)
 		)
 		ep_row.add_child(btn)
 
-	# Edit Secondary
 	var es_row := HBoxContainer.new()
 	edit_vbox.add_child(es_row)
 	var es_lbl := Label.new()
@@ -2323,21 +3126,22 @@ func _render_inline_reconfigure_box(snapshot: GameStateSnapshot, comp_id: String
 
 	var btn_s_none := Button.new()
 	btn_s_none.text = "[*NONE*]" if _edit_secondary == "NONE" else "NONE"
+	btn_s_none.custom_minimum_size = Vector2(84, 44)
 	btn_s_none.pressed.connect(func():
 		_edit_secondary = "NONE"
-		_render_stage_actions(snapshot)
+		_render_pasukan_deployment_controls(snapshot)
 	)
 	es_row.add_child(btn_s_none)
 
 	var btn_s_shield := Button.new()
 	btn_s_shield.text = "[*SHIELD*]" if _edit_secondary == "SHIELD" else "SHIELD"
+	btn_s_shield.custom_minimum_size = Vector2(84, 44)
 	btn_s_shield.pressed.connect(func():
 		_edit_secondary = "SHIELD"
-		_render_stage_actions(snapshot)
+		_render_pasukan_deployment_controls(snapshot)
 	)
 	es_row.add_child(btn_s_shield)
 
-	# Edit Armor
 	var ea_row := HBoxContainer.new()
 	edit_vbox.add_child(ea_row)
 	var ea_lbl := Label.new()
@@ -2346,41 +3150,45 @@ func _render_inline_reconfigure_box(snapshot: GameStateSnapshot, comp_id: String
 
 	var btn_a_none := Button.new()
 	btn_a_none.text = "[*NONE*]" if _edit_armor == "NONE" else "NONE"
+	btn_a_none.custom_minimum_size = Vector2(84, 44)
 	btn_a_none.pressed.connect(func():
 		_edit_armor = "NONE"
-		_render_stage_actions(snapshot)
+		_render_pasukan_deployment_controls(snapshot)
 	)
 	ea_row.add_child(btn_a_none)
 
 	var btn_a_armor := Button.new()
 	btn_a_armor.text = "[*HEAVY_ARMOR*]" if _edit_armor == "HEAVY_ARMOR" else "HEAVY_ARMOR"
+	btn_a_armor.custom_minimum_size = Vector2(120, 44)
 	btn_a_armor.pressed.connect(func():
 		_edit_armor = "HEAVY_ARMOR"
-		_render_stage_actions(snapshot)
+		_render_pasukan_deployment_controls(snapshot)
 	)
 	ea_row.add_child(btn_a_armor)
 
-	# Preview & Actions
 	var new_role: String = DeploymentComposition.resolve_role(_edit_primary, _edit_secondary, _edit_armor)
 	var act_row := HBoxContainer.new()
 	edit_vbox.add_child(act_row)
 
 	var lbl_edit_prev := Label.new()
 	lbl_edit_prev.text = "Preview: %dx %s" % [_edit_count, new_role]
+	lbl_edit_prev.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	act_row.add_child(lbl_edit_prev)
 
 	var btn_apply := Button.new()
-	btn_apply.text = "✔ Apply Reconfiguration"
+	btn_apply.text = "✔ Apply"
+	btn_apply.custom_minimum_size = Vector2(96, 44)
 	btn_apply.pressed.connect(func(old_cid=comp_id):
 		_action_reconfigure_deployment(old_cid, _edit_count, _edit_primary, _edit_secondary, _edit_armor)
 	)
 	act_row.add_child(btn_apply)
 
 	var btn_cancel_edit := Button.new()
-	btn_cancel_edit.text = "✖ Cancel Edit"
+	btn_cancel_edit.text = "✖ Cancel"
+	btn_cancel_edit.custom_minimum_size = Vector2(96, 44)
 	btn_cancel_edit.pressed.connect(func():
 		_editing_composition_id = ""
-		_render_stage_actions(snapshot)
+		_render_pasukan_deployment_controls(snapshot)
 	)
 	act_row.add_child(btn_cancel_edit)
 
@@ -2504,6 +3312,8 @@ func _set_feedback(msg: String) -> void:
 func _log(message: String) -> void:
 	if _txt_telemetry_log != null:
 		_txt_telemetry_log.append_text(message + "\n")
+	if _txt_battle_log_modal != null:
+		_txt_battle_log_modal.append_text(message + "\n")
 
 
 func _action_repair_equipment(eq_type: String, count: int = 1) -> void:
@@ -2833,71 +3643,127 @@ func _build_tactical_battle_ui() -> void:
 
 	main_vbox.add_child(HSeparator.new())
 
-	# --- 2. Structural Condition & Casualties ---
-	var struct_hbox := HBoxContainer.new()
-	main_vbox.add_child(struct_hbox)
+	# --- 2. LOCKED 6-ZONE NORTHERN BATTLEFIELD (NORTH -> SOUTH, 3 LANES x 2 DEPTH ROWS) ---
+	var north_banner := Label.new()
+	north_banner.name = "LblNorthernApproachBanner"
+	north_banner.text = "▲  NORTH — ENEMY ENTRY (LEFT / CENTER / RIGHT)  ▼"
+	north_banner.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	main_vbox.add_child(north_banner)
 
-	_lbl_fortress_battle_status = Label.new()
-	_lbl_fortress_battle_status.name = "LblFortressBattleStatus"
-	_lbl_fortress_battle_status.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_lbl_fortress_battle_status.text = "Benteng: HP 1000/1000 | Armor: 50 | Dinding: HP 500/500 | Gerbang: HP 300/300"
-	struct_hbox.add_child(_lbl_fortress_battle_status)
+	var north_grid := GridContainer.new()
+	north_grid.name = "NorthernBattlefieldGrid"
+	north_grid.columns = 3
+	north_grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	main_vbox.add_child(north_grid)
 
-	_lbl_casualties_summary = Label.new()
-	_lbl_casualties_summary.name = "LblCasualtiesSummary"
-	_lbl_casualties_summary.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_lbl_casualties_summary.text = "Korban: Prajurit Gugur: 0 | Hero Gugur: 0 | Kerusakan Benteng: 0"
-	struct_hbox.add_child(_lbl_casualties_summary)
+	_northern_zone_panels.clear()
+	_northern_zone_headers.clear()
+	_northern_zone_unit_flows.clear()
+	_northern_zone_unit_tags.clear()
+
+	var zone_titles := {
+		1: "ZONE 1 · FRONT-L",
+		2: "ZONE 2 · FRONT-C",
+		3: "ZONE 3 · FRONT-R",
+		4: "ZONE 4 · REAR-L",
+		5: "ZONE 5 · REAR-C",
+		6: "ZONE 6 · REAR-R"
+	}
+	for zi in range(1, 7):
+		var z_card := PanelContainer.new()
+		z_card.name = "NorthZone_%d" % zi
+		z_card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		z_card.custom_minimum_size = Vector2(180, 96)
+
+		var z_vbox := VBoxContainer.new()
+		z_card.add_child(z_vbox)
+
+		var z_hdr := Label.new()
+		z_hdr.name = "LblNorthZoneHeader_%d" % zi
+		z_hdr.text = str(zone_titles[zi])
+		z_vbox.add_child(z_hdr)
+
+		var z_flow := HFlowContainer.new()
+		z_flow.name = "FlowNorthZoneUnits_%d" % zi
+		z_flow.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		z_flow.size_flags_vertical = Control.SIZE_EXPAND_FILL
+		z_vbox.add_child(z_flow)
+
+		north_grid.add_child(z_card)
+		_northern_zone_panels[zi] = z_card
+		_northern_zone_headers[zi] = z_hdr
+		_northern_zone_unit_flows[zi] = z_flow
+		_northern_zone_unit_tags[zi] = []
+
+	# --- 3. ONE NORTHERN DEFENSE LINE HP BAR (WALL / GATE / FORTRESS UNIFIED PRESENTATION) ---
+	var def_line_panel := PanelContainer.new()
+	def_line_panel.name = "BattleNorthernDefenseLinePanel"
+	var def_line_vbox := VBoxContainer.new()
+	def_line_panel.add_child(def_line_vbox)
+	main_vbox.add_child(def_line_panel)
+
+	_lbl_battle_defense_line = Label.new()
+	_lbl_battle_defense_line.name = "LblBattleDefenseLine"
+	_lbl_battle_defense_line.text = "════════ NORTHERN DEFENSE LINE · HP 1000 / 1000 ════════"
+	_lbl_battle_defense_line.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	def_line_vbox.add_child(_lbl_battle_defense_line)
+
+	_bar_battle_defense_line = ProgressBar.new()
+	_bar_battle_defense_line.name = "BarBattleDefenseLine"
+	_bar_battle_defense_line.min_value = 0
+	_bar_battle_defense_line.max_value = 1000
+	_bar_battle_defense_line.value = 1000
+	_bar_battle_defense_line.custom_minimum_size = Vector2(0, 24)
+	def_line_vbox.add_child(_bar_battle_defense_line)
 
 	main_vbox.add_child(HSeparator.new())
 
-	# --- 3. Canonical 7 Zones Battlefield Map ---
-	var battlefield_map := VBoxContainer.new()
-	battlefield_map.name = "BattlefieldMapContainer"
-	main_vbox.add_child(battlefield_map)
-
+	# --- 4. RAW 7-ZONE & TECHNICAL BATTLE TELEMETRY (ISOLATED INSIDE DEBUG PAGE) ---
 	_zone_panels.clear()
 	_zone_labels.clear()
 	_zone_status_labels.clear()
 	_zone_detail_labels.clear()
 
-	# Zone 1: OUTER_FIELD (Top)
-	battlefield_map.add_child(_create_zone_card("OUTER_FIELD"))
+	if _debug_raw_zones_container != null:
+		for child in _debug_raw_zones_container.get_children():
+			_debug_raw_zones_container.remove_child(child)
+			child.queue_free()
 
-	# Middle row: LEFT_FLANK, CENTER_APPROACH, RIGHT_FLANK
-	var mid_row := HBoxContainer.new()
-	mid_row.name = "MidRowZones"
-	battlefield_map.add_child(mid_row)
-	mid_row.add_child(_create_zone_card("LEFT_FLANK"))
-	mid_row.add_child(_create_zone_card("CENTER_APPROACH"))
-	mid_row.add_child(_create_zone_card("RIGHT_FLANK"))
+		var struct_hbox := HBoxContainer.new()
+		_debug_raw_zones_container.add_child(struct_hbox)
 
-	# Defense line row: WALL, GATE
-	var def_row := HBoxContainer.new()
-	def_row.name = "DefRowZones"
-	battlefield_map.add_child(def_row)
-	def_row.add_child(_create_zone_card("WALL"))
-	def_row.add_child(_create_zone_card("GATE"))
+		_lbl_fortress_battle_status = Label.new()
+		_lbl_fortress_battle_status.name = "LblFortressBattleStatus"
+		_lbl_fortress_battle_status.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		_lbl_fortress_battle_status.text = "Benteng: HP 1000/1000 | Armor: 50 | Dinding: HP 500/500 | Gerbang: HP 300/300"
+		struct_hbox.add_child(_lbl_fortress_battle_status)
 
-	# Citadel row: FORTRESS
-	battlefield_map.add_child(_create_zone_card("FORTRESS"))
+		_lbl_casualties_summary = Label.new()
+		_lbl_casualties_summary.name = "LblCasualtiesSummary"
+		_lbl_casualties_summary.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		_lbl_casualties_summary.text = "Korban: Prajurit Gugur: 0 | Hero Gugur: 0 | Kerusakan Benteng: 0"
+		struct_hbox.add_child(_lbl_casualties_summary)
 
-	main_vbox.add_child(HSeparator.new())
+		var battlefield_map := VBoxContainer.new()
+		battlefield_map.name = "BattlefieldMapContainer"
+		_debug_raw_zones_container.add_child(battlefield_map)
 
-	# --- 4. Party 1 Active Tactical Forces Visualization ---
-	var forces_panel := PanelContainer.new()
-	forces_panel.name = "Party1ForcesPanel"
-	main_vbox.add_child(forces_panel)
+		battlefield_map.add_child(_create_zone_card("OUTER_FIELD"))
+		var mid_row := HBoxContainer.new()
+		battlefield_map.add_child(mid_row)
+		mid_row.add_child(_create_zone_card("LEFT_FLANK"))
+		mid_row.add_child(_create_zone_card("CENTER_APPROACH"))
+		mid_row.add_child(_create_zone_card("RIGHT_FLANK"))
+		var def_row := HBoxContainer.new()
+		battlefield_map.add_child(def_row)
+		def_row.add_child(_create_zone_card("WALL"))
+		def_row.add_child(_create_zone_card("GATE"))
+		battlefield_map.add_child(_create_zone_card("FORTRESS"))
 
-	var forces_vbox := VBoxContainer.new()
-	forces_panel.add_child(forces_vbox)
-
-	_lbl_party1_summary = Label.new()
-	_lbl_party1_summary.name = "LblParty1Summary"
-	_lbl_party1_summary.text = "Party 1 Tempur: (Memuat status pasukan...)"
-	forces_vbox.add_child(_lbl_party1_summary)
-
-	main_vbox.add_child(HSeparator.new())
+		_lbl_party1_summary = Label.new()
+		_lbl_party1_summary.name = "LblParty1Summary"
+		_lbl_party1_summary.text = "Party 1 Tempur: (Memuat status pasukan...)"
+		_debug_raw_zones_container.add_child(_lbl_party1_summary)
 
 	# --- 5. Commander Command Controls ---
 	var cmd_panel := PanelContainer.new()
@@ -3012,6 +3878,17 @@ func _build_tactical_battle_ui() -> void:
 	_lbl_cmd_feedback.name = "LblCommandFeedback"
 	_lbl_cmd_feedback.text = "Siap menerima perintah komandan."
 	cmd_vbox.add_child(_lbl_cmd_feedback)
+
+	# --- 6. On-Demand Battle Log Button (Raw log hidden from main Battle view) ---
+	var log_btn_row := HBoxContainer.new()
+	main_vbox.add_child(log_btn_row)
+
+	_btn_view_battle_log = Button.new()
+	_btn_view_battle_log.name = "BtnViewBattleLog"
+	_btn_view_battle_log.text = "📜 VIEW BATTLE LOG"
+	_btn_view_battle_log.custom_minimum_size = Vector2(180, 44)
+	_btn_view_battle_log.pressed.connect(func(): open_battle_log_modal())
+	log_btn_row.add_child(_btn_view_battle_log)
 
 
 func _create_zone_card(zone_id: String) -> PanelContainer:
@@ -3191,13 +4068,15 @@ func _update_tactical_battle_ui(snapshot: GameStateSnapshot) -> void:
 			dead_s, dead_h_count, dmg_fort
 		]
 
-	# 3. Canonical 7 Zones
+	# 3. Canonical 7 Zones (Debug Page) + 6-Zone Northern Battlefield Visualization (Battle Page)
 	for zone_id in BattlefieldZone.CANONICAL_ZONES:
 		var status_str: String = _get_zone_status(zone_id, snapshot)
 		if _zone_status_labels.has(zone_id):
 			(_zone_status_labels[zone_id] as Label).text = "%s %s" % [zone_id, status_str]
 		if _zone_detail_labels.has(zone_id):
 			(_zone_detail_labels[zone_id] as Label).text = _get_zone_details_string(zone_id, snapshot)
+
+	_update_northern_six_zone_battlefield(snapshot)
 
 	# 4. Party 1 Tactical Forces Summary
 	if _lbl_party1_summary != null:
@@ -3537,4 +4416,275 @@ func is_result_overlay_visible() -> bool:
 
 func is_game_over_overlay_visible() -> bool:
 	return _game_over_overlay != null and is_instance_valid(_game_over_overlay) and _game_over_overlay.get_parent() == _panel_stage_actions and _game_over_overlay.visible
+
+
+# ==============================================================================
+# WIREFRAME 6-ZONE NORTHERN BATTLEFIELD & DUMMY UNIT VISUALIZATION
+# ==============================================================================
+
+func _map_domain_zone_to_northern_zone(domain_zone: String, lane_hint: int = 1) -> int:
+	var z: String = domain_zone.strip_edges().to_upper()
+	match z:
+		"LEFT_FLANK":
+			return 1 # FRONT-L
+		"CENTER_APPROACH":
+			return 2 # FRONT-C
+		"RIGHT_FLANK":
+			return 3 # FRONT-R
+		"OUTER_FIELD":
+			# Enemy entry from NORTH distributed across FRONT-L (1), FRONT-C (2), FRONT-R (3)
+			var lane_idx: int = lane_hint % 3
+			return 1 + lane_idx
+		"WALL":
+			return 4 if (lane_hint % 2 == 0) else 6 # REAR-L / REAR-R
+		"GATE", "FORTRESS":
+			return 5 # REAR-C (directly in front of Northern Defense Line)
+		_:
+			return 2
+
+
+func _format_enemy_dummy_badge(archetype: String, qty: int, is_boss: bool, is_approaching: bool) -> String:
+	var arch: String = archetype.strip_edges().to_upper()
+	var icon_name: String = ""
+	match arch:
+		"MINION", "GOBLIN", "GOBLIN_SWARM":
+			icon_name = "👹 Goblin"
+		"GOBLIN_ARCHER", "ARCHER_GOBLIN", "ARCHER_FOE":
+			icon_name = "🏹 Gob.Archer"
+		"RAIDER", "ORC", "ORC_FRONTLINE":
+			icon_name = "🪓 Orc"
+		"BRUTE", "TROLL", "TROLL_TANK":
+			icon_name = "🗿 Troll"
+		"SIEGE", "SIEGE_MONSTER":
+			icon_name = "🪵 Siege"
+		"FLYER", "FLYING_ENEMY", "FLYING_BYPASS":
+			icon_name = "🦇 Flyer"
+		"BOSS":
+			icon_name = "👑 Boss"
+		_:
+			icon_name = "👹 " + arch.capitalize()
+	if is_boss and arch != "BOSS":
+		icon_name = "👑 " + icon_name
+	var suffix: String = " [N↓]" if is_approaching else ""
+	return "%s x%d%s" % [icon_name, qty, suffix]
+
+
+func _format_soldier_dummy_badge(role_name: String, qty: int) -> String:
+	var r: String = role_name.strip_edges().to_upper()
+	var icon_name: String = ""
+	match r:
+		"SWORDSMAN":
+			icon_name = "⚔ Swordsman"
+		"SHIELD_INFANTRY":
+			icon_name = "🛡 Shield"
+		"SPEARMAN":
+			icon_name = "🔱 Spearman"
+		"ARCHER":
+			icon_name = "🏹 Archer"
+		"HEAVY_INFANTRY":
+			icon_name = "🪖 Heavy"
+		_:
+			icon_name = "⚔ " + r.capitalize()
+	return "%s x%d" % [icon_name, qty]
+
+
+func _format_hero_dummy_badge(hero_name: String, role_name: String, is_alive: bool) -> String:
+	var r: String = role_name.strip_edges().to_upper()
+	var icon_name: String = ""
+	match r:
+		"KNIGHT":
+			icon_name = "⭐ Knight"
+		"MAGE":
+			icon_name = "🔮 Mage"
+		"ARCHER":
+			icon_name = "🎯 H.Archer"
+		"PRIEST":
+			icon_name = "✨ Priest"
+		_:
+			icon_name = "⭐ " + r.capitalize()
+	var status_mark: String = "" if is_alive else " †"
+	return "%s (%s)%s" % [icon_name, hero_name, status_mark]
+
+
+func _create_dummy_unit_chip(label_text: String, unit_category: String) -> PanelContainer:
+	var chip := PanelContainer.new()
+	chip.name = "DummyUnit_" + unit_category
+	match unit_category:
+		"ENEMY":
+			chip.self_modulate = Color(1.0, 0.55, 0.55, 1.0)
+		"SOLDIER":
+			chip.self_modulate = Color(0.60, 0.82, 1.0, 1.0)
+		"HERO":
+			chip.self_modulate = Color(1.0, 0.88, 0.45, 1.0)
+	var lbl := Label.new()
+	lbl.text = label_text
+	chip.add_child(lbl)
+	return chip
+
+
+func _update_northern_six_zone_battlefield(snapshot: GameStateSnapshot) -> void:
+	# 1. Update unified Northern Defense Line HP bar on Battle page
+	var max_hp: int = int(snapshot.fortress_data.get("max_hp", 1000))
+	var cur_hp: int = clampi(snapshot.fortress_hp, 0, maxi(1, max_hp))
+	if _bar_battle_defense_line != null:
+		_bar_battle_defense_line.max_value = maxi(1, max_hp)
+		_bar_battle_defense_line.value = cur_hp
+	if _lbl_battle_defense_line != null:
+		_lbl_battle_defense_line.text = "════════ NORTHERN DEFENSE LINE · HP %d / %d ════════" % [cur_hp, max_hp]
+
+	if _northern_zone_unit_flows.is_empty():
+		return
+
+	# 2. Clear existing dummy chips in all 6 zones
+	var zone_enemy_counts: Dictionary = {1: 0, 2: 0, 3: 0, 4: 0, 5: 0, 6: 0}
+	var zone_ally_counts: Dictionary = {1: 0, 2: 0, 3: 0, 4: 0, 5: 0, 6: 0}
+	for zi in range(1, 7):
+		var flow: HFlowContainer = _northern_zone_unit_flows.get(zi, null)
+		if flow != null:
+			for child in flow.get_children():
+				flow.remove_child(child)
+				child.queue_free()
+		_northern_zone_unit_tags[zi] = []
+
+	# 3. Render Authoritative Enemy Groups as Dummy Units in Zones 1..6
+	var eg_idx: int = 0
+	for eg in snapshot.enemy_groups_data:
+		var q_eg: int = int(eg.get("quantity", eg.get("count", 0)))
+		var hp_eg: int = int(eg.get("current_hp_pool", 0))
+		if q_eg <= 0 or hp_eg <= 0:
+			eg_idx += 1
+			continue
+		var dom_z: String = str(eg.get("current_zone", "OUTER_FIELD"))
+		var zi: int = _map_domain_zone_to_northern_zone(dom_z, eg_idx)
+		var arch: String = str(eg.get("enemy_type", eg.get("archetype", "MINION")))
+		var is_boss: bool = bool(eg.get("is_boss", false))
+		var badge: String = _format_enemy_dummy_badge(arch, q_eg, is_boss, dom_z == "OUTER_FIELD")
+		var flow: HFlowContainer = _northern_zone_unit_flows.get(zi, null)
+		if flow != null:
+			flow.add_child(_create_dummy_unit_chip(badge, "ENEMY"))
+		(_northern_zone_unit_tags[zi] as Array).append(badge)
+		zone_enemy_counts[zi] = int(zone_enemy_counts[zi]) + q_eg
+		eg_idx += 1
+
+	# 4. Render Authoritative Party 1 Heroes as Dummy Units in their mapped Northern Zone
+	var p1_dom_zone: String = str(snapshot.battle_party_data.get("current_zone", "GATE"))
+	var p1_zi: int = _map_domain_zone_to_northern_zone(p1_dom_zone, 0)
+	var p1_members: Array = snapshot.battle_party_data.get("member_hero_ids", [])
+	for hid in p1_members:
+		for hd in snapshot.heroes_data:
+			if str(hd.get("hero_id", "")) == str(hid):
+				var h_badge: String = _format_hero_dummy_badge(
+					str(hd.get("hero_name", hid)),
+					str(hd.get("role", "KNIGHT")),
+					bool(hd.get("is_alive", true))
+				)
+				var flow: HFlowContainer = _northern_zone_unit_flows.get(p1_zi, null)
+				if flow != null:
+					flow.add_child(_create_dummy_unit_chip(h_badge, "HERO"))
+				(_northern_zone_unit_tags[p1_zi] as Array).append(h_badge)
+				zone_ally_counts[p1_zi] = int(zone_ally_counts[p1_zi]) + 1
+				break
+
+	# 5. Render Authoritative Soldier Deployments as Dummy Units in their mapped Northern Zones
+	var dep_idx: int = 0
+	for dep in snapshot.battle_deployments_data:
+		var cnt: int = int(dep.get("count", 0))
+		if cnt <= 0:
+			dep_idx += 1
+			continue
+		var dep_dom_z: String = str(dep.get("current_zone", dep.get("zone", "GATE")))
+		var d_zi: int = _map_domain_zone_to_northern_zone(dep_dom_z, dep_idx)
+		var role_str: String = str(dep.get("resolved_role", dep.get("role", "SWORDSMAN")))
+		var s_badge: String = _format_soldier_dummy_badge(role_str, cnt)
+		var flow: HFlowContainer = _northern_zone_unit_flows.get(d_zi, null)
+		if flow != null:
+			flow.add_child(_create_dummy_unit_chip(s_badge, "SOLDIER"))
+		(_northern_zone_unit_tags[d_zi] as Array).append(s_badge)
+		zone_ally_counts[d_zi] = int(zone_ally_counts[d_zi]) + cnt
+		dep_idx += 1
+
+	# 6. Update Zone Headers & Empty Placeholder
+	var zone_titles := {
+		1: "ZONE 1 · FRONT-L",
+		2: "ZONE 2 · FRONT-C",
+		3: "ZONE 3 · FRONT-R",
+		4: "ZONE 4 · REAR-L",
+		5: "ZONE 5 · REAR-C",
+		6: "ZONE 6 · REAR-R"
+	}
+	for zi in range(1, 7):
+		var ec: int = int(zone_enemy_counts[zi])
+		var ac: int = int(zone_ally_counts[zi])
+		var st_tag: String = "[EMPTY]"
+		if ec > 0 and ac > 0:
+			st_tag = "[CONTESTED]"
+		elif ec > 0:
+			st_tag = "[ENEMY]"
+		elif ac > 0:
+			st_tag = "[FRIENDLY]"
+		var hdr: Label = _northern_zone_headers.get(zi, null)
+		if hdr != null:
+			hdr.text = "%s %s" % [str(zone_titles[zi]), st_tag]
+		var flow: HFlowContainer = _northern_zone_unit_flows.get(zi, null)
+		if flow != null and flow.get_child_count() == 0:
+			var empty_lbl := Label.new()
+			empty_lbl.text = "(kosong)"
+			flow.add_child(empty_lbl)
+
+
+# ==============================================================================
+# WIREFRAME UI PUBLIC INSPECTION HELPERS
+# ==============================================================================
+
+func get_sidebar_pages() -> Array[String]:
+	return APPROVED_SIDEBAR_PAGES.duplicate()
+
+
+func get_current_page() -> String:
+	return _current_page_id
+
+
+func get_page_container(page_id: String) -> Control:
+	return _page_containers.get(page_id.strip_edges().to_upper(), null)
+
+
+func get_sidebar_button(page_id: String) -> Button:
+	return _sidebar_buttons.get(page_id.strip_edges().to_upper(), null)
+
+
+func get_header_summary_text() -> String:
+	var r: String = _lbl_header_resources.text if _lbl_header_resources != null else ""
+	var p: String = _lbl_header_pop_wave.text if _lbl_header_pop_wave != null else ""
+	var s: String = _lbl_state_badge.text if _lbl_state_badge != null else ""
+	return "%s | %s | %s" % [r, p, s]
+
+
+func get_benteng_defense_line_text() -> String:
+	return _lbl_benteng_defense_line.text if _lbl_benteng_defense_line != null else ""
+
+
+func get_benteng_next_wave_text() -> String:
+	return _lbl_benteng_next_wave.text if _lbl_benteng_next_wave != null else ""
+
+
+func get_repair_defense_line_text() -> String:
+	return _lbl_repair_defense_line.text if _lbl_repair_defense_line != null else ""
+
+
+func get_battle_defense_line_text() -> String:
+	return _lbl_battle_defense_line.text if _lbl_battle_defense_line != null else ""
+
+
+func get_northern_zone_count() -> int:
+	return _northern_zone_panels.size()
+
+
+func get_northern_zone_panel(zone_index: int) -> PanelContainer:
+	return _northern_zone_panels.get(zone_index, null)
+
+
+func get_northern_zone_units(zone_index: int) -> Array:
+	var raw = _northern_zone_unit_tags.get(zone_index, [])
+	return (raw as Array).duplicate() if raw is Array else []
+
 

@@ -2902,6 +2902,86 @@ func repair_structure(target: String, hp_amount: int) -> bool:
 	return true
 
 
+## Read-model intelijen gelombang berikutnya (tanpa mutasi state) untuk tampilan halaman Benteng
+func get_next_wave_intel() -> Dictionary:
+	var wave_data: Dictionary = {}
+	if _current_state != null and not _current_state.current_wave_data.is_empty():
+		wave_data = _current_state.current_wave_data.duplicate(true)
+	elif _wave_gen != null:
+		wave_data = _wave_gen.generate_wave(_current_wave_num, _session_seed)
+
+	var enemies: Dictionary = (wave_data.get("enemies", {}) as Dictionary).duplicate(true)
+	var total_qty: int = 0
+	var traits: Array[String] = []
+	for k in enemies:
+		var cnt: int = int(enemies[k])
+		total_qty += maxi(0, cnt)
+		if cnt > 0:
+			match str(k):
+				"BOSS": traits.append("BOSS")
+				"SIEGE": traits.append("SIEGE_BREAKER")
+				"FLYER": traits.append("AIRBORNE")
+				"BRUTE": traits.append("HEAVY_ARMOR")
+	var threat: int = int(wave_data.get("threat_budget", 0))
+	var difficulty: String = "LOW"
+	if threat >= 250 or int(enemies.get("BOSS", 0)) > 0:
+		difficulty = "EXTREME"
+	elif threat >= 120:
+		difficulty = "HIGH"
+	elif threat >= 60:
+		difficulty = "MODERATE"
+	return {
+		"wave": _current_wave_num,
+		"threat_budget": threat,
+		"difficulty": difficulty,
+		"enemies": enemies,
+		"total_enemies": total_qty,
+		"special_traits": traits,
+		"arrival": "NORTH -> SOUTH (Lanes: LEFT / CENTER / RIGHT)"
+	}
+
+
+## Read-model terpadu Northern Defense Line (1 HP pool otoritatif dari FortressModel tanpa sistem HP kedua)
+func get_defense_line_summary() -> Dictionary:
+	var cur_hp: int = _fortress.current_hp if _fortress != null else 0
+	var max_hp: int = _fortress.max_hp if _fortress != null else 1000
+	var wall_dmg: int = (_fortress.wall_max_hp - _fortress.wall_hp) if _fortress != null else 0
+	var gate_dmg: int = (_fortress.gate_max_hp - _fortress.gate_hp) if _fortress != null else 0
+	var fort_dmg: int = maxi(0, max_hp - cur_hp)
+	var target: String = "FORTRESS"
+	var needed: int = fort_dmg
+	if needed <= 0 and wall_dmg > 0:
+		target = "WALL"
+		needed = wall_dmg
+	elif needed <= 0 and gate_dmg > 0:
+		target = "GATE"
+		needed = gate_dmg
+	var est_hp: int = mini(50, needed)
+	var est_cost: int = int(ceil(float(est_hp) * 0.15)) if est_hp > 0 else 0
+	var rep_workers: int = _worker_model.repair_workers if _worker_model != null else (_economy.repair_workers if _economy != null else 0)
+	var status: String = "DESTROYED" if cur_hp <= 0 else ("DAMAGED" if (fort_dmg > 0 or wall_dmg > 0 or gate_dmg > 0) else "INTACT")
+	return {
+		"current_hp": cur_hp,
+		"max_hp": max_hp,
+		"missing_hp": fort_dmg,
+		"outer_damage_total": wall_dmg + gate_dmg,
+		"status": status,
+		"repair_workers": rep_workers,
+		"next_repair_target": target,
+		"next_repair_hp": est_hp,
+		"next_repair_gold_cost": est_cost,
+		"material_cost": 0,
+		"can_repair": can_repair_structure(target, est_hp) if est_hp > 0 else false
+	}
+
+
+## Reparasi terpadu Northern Defense Line (mendelegasikan langsung ke repair_structure eksisting)
+func repair_defense_line(hp_amount: int = 50) -> bool:
+	var summary: Dictionary = get_defense_line_summary()
+	var target: String = str(summary.get("next_repair_target", "FORTRESS"))
+	return repair_structure(target, hp_amount)
+
+
 ## Cek kelayakan memulai proyek konstruksi
 func can_start_construction(target_building_id: String, gold_cost: int, target_progress: int) -> bool:
 	if _state_machine.current_state == GameplayStateMachine.STATE_BATTLE or is_game_over():

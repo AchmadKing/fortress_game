@@ -1046,3 +1046,21 @@ func ascend_hero_with_result(hero_id: String) -> Dictionary:
 	if coordinator == null:
 		return {"success": false, "reason": "NO_COORDINATOR"}
 	return coordinator.ascend_hero_with_result(hero_id)
+
+
+func get_next_wave_intel() -> Dictionary:
+	if coordinator == null:
+		return {}
+	return coordinator.get_next_wave_intel()
+
+
+func get_defense_line_summary() -> Dictionary:
+	if coordinator == null:
+		return {}
+	return coordinator.get_defense_line_summary()
+
+
+func repair_defense_line(hp_amount: int = 50) -> bool:
+	if coordinator == null:
+		return false
+	return coordinator.repair_defense_line(hp_amount)
