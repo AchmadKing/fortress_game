@@ -31,6 +31,7 @@ const BattlefieldZone = preload("res://scripts/domain/model/battlefield_zone.gd"
 const EnemyArchetype = preload("res://scripts/domain/model/enemy_archetype.gd")
 const EnemyGroup = preload("res://scripts/domain/model/enemy_group.gd")
 const ResourceLedger = preload("res://scripts/domain/model/resource_ledger.gd")
+const MerchantModel = preload("res://scripts/domain/model/merchant_model.gd")
 
 const HERO_RECRUITMENT_COST_DEFAULT: int = 500
 
@@ -42,6 +43,7 @@ var _state_machine: GameplayStateMachine
 var _population: PopulationModel
 var _fortress: FortressModel
 var _resource_ledger: ResourceLedger
+var _merchant: MerchantModel
 var _economy: EconomyManager
 var _wave_gen: WaveGenerator
 var _combat_engine: CombatEngine
@@ -163,6 +165,7 @@ func start_new_session(session_id: String = "session_proto", seed_val: int = 123
 	_has_economic_deficit = false
 	_unpaid_upkeep_amount = 0
 	_last_upkeep_attempt.clear()
+	_current_state.merchant_data = {}
 
 	_init_default_domain_models()
 
@@ -791,6 +794,205 @@ func process_cycle() -> Dictionary:
 	_update_snapshot()
 	state_changed.emit(_current_state.clone())
 	return cycle_res
+
+
+# ==============================================================================
+# PHASE 7D MERCHANT & MATERIAL SUPPLY / SUPPLY DEPOT
+# ==============================================================================
+
+func get_merchant() -> MerchantModel:
+	return _merchant.clone() if _merchant != null else null
+
+
+func get_merchant_inventory() -> Array:
+	if _merchant == null:
+		return []
+	return _merchant.get_slots()
+
+
+func get_merchant_slot(slot_id: String) -> Dictionary:
+	if _merchant == null:
+		return {}
+	return _merchant.get_slot(slot_id)
+
+
+func get_merchant_state() -> Dictionary:
+	if _merchant == null:
+		return {}
+	return _merchant.to_dictionary()
+
+
+func _is_merchant_interaction_state_valid() -> bool:
+	if _state_machine == null:
+		return false
+	var st: String = _state_machine.current_state
+	return st == GameplayStateMachine.STATE_PREPARATION or st == GameplayStateMachine.STATE_WAVE_PREVIEW
+
+
+func can_purchase_merchant_item(slot_id: String, quantity: int = 1) -> bool:
+	if is_game_over():
+		return false
+	if not _is_merchant_interaction_state_valid():
+		return false
+	if _merchant == null or _resource_ledger == null:
+		return false
+	if not _merchant.validate_invariants():
+		return false
+	if quantity <= 0:
+		return false
+	var slot: Dictionary = _merchant.get_slot(slot_id)
+	if slot.is_empty() or not MerchantModel.validate_slot(slot):
+		return false
+	var res_type: String = str(slot.get("resource_type", ""))
+	if not MerchantModel.is_allowed_resource_type(res_type):
+		return false
+	var unit_price: int = int(slot.get("unit_price", 0))
+	if not MerchantModel.is_valid_price(unit_price, res_type):
+		return false
+	if not bool(slot.get("availability", false)) or int(slot.get("stock_quantity", 0)) < quantity:
+		return false
+	var total_cost: int = unit_price * quantity
+	if total_cost <= 0:
+		return false
+	return can_afford_resource(ResourceLedger.RESOURCE_GOLD, total_cost)
+
+
+func purchase_merchant_item(slot_id: String, quantity: int = 1) -> Dictionary:
+	var gold_before: int = get_resource(ResourceLedger.RESOURCE_GOLD)
+	var result: Dictionary = {
+		"success": false,
+		"reason": "",
+		"slot_id": slot_id,
+		"resource_type": "",
+		"quantity": quantity,
+		"unit_price": 0,
+		"total_cost": 0,
+		"gold_before": gold_before,
+		"gold_after": gold_before,
+		"stock_before": 0,
+		"stock_after": 0,
+		"material_before": 0,
+		"material_after": 0
+	}
+
+	# 1. Validate game state (Game Over & Battle Lock)
+	if is_game_over():
+		push_warning("Merchant purchase rejected: Game is in GAME_OVER state.")
+		result["reason"] = "GAME_OVER_LOCKED"
+		return result
+	if _state_machine != null and _state_machine.current_state == GameplayStateMachine.STATE_BATTLE:
+		push_warning("Merchant purchase rejected: Battle Lock active.")
+		result["reason"] = "BATTLE_LOCKED"
+		return result
+	if not _is_merchant_interaction_state_valid():
+		result["reason"] = "INVALID_STATE"
+		return result
+
+	# 2. Validate merchant & ledger authority
+	if _merchant == null or _resource_ledger == null or not _merchant.validate_invariants():
+		result["reason"] = "INVALID_MERCHANT_STATE"
+		return result
+
+	# 3. Validate quantity
+	if quantity <= 0:
+		result["reason"] = "INVALID_QUANTITY"
+		return result
+
+	# 4. Validate merchant slot
+	var slot: Dictionary = _merchant.get_slot(slot_id)
+	if slot.is_empty():
+		result["reason"] = "INVALID_SLOT"
+		return result
+	if not MerchantModel.validate_slot(slot):
+		result["reason"] = "INVALID_SLOT_DATA"
+		return result
+
+	# 5. Validate resource type
+	var res_type: String = ResourceLedger.normalize_resource_type(str(slot.get("resource_type", "")))
+	result["resource_type"] = res_type
+	var mat_before: int = get_resource(res_type) if ResourceLedger.is_canonical_resource(res_type) else 0
+	var stock_before: int = int(slot.get("stock_quantity", 0))
+	result["material_before"] = mat_before
+	result["material_after"] = mat_before
+	result["stock_before"] = stock_before
+	result["stock_after"] = stock_before
+
+	if not MerchantModel.is_allowed_resource_type(res_type):
+		result["reason"] = "INVALID_RESOURCE_TYPE"
+		return result
+
+	# 6. Resolve & validate unit price
+	var unit_price: int = int(slot.get("unit_price", 0))
+	result["unit_price"] = unit_price
+	if not MerchantModel.is_valid_price(unit_price, res_type):
+		result["reason"] = "INVALID_PRICE"
+		return result
+
+	# 7. Validate stock >= requested quantity
+	if not bool(slot.get("availability", false)) or stock_before < quantity:
+		result["reason"] = "INSUFFICIENT_STOCK"
+		return result
+
+	# 8. Calculate total cost & validate Gold
+	var total_cost: int = unit_price * quantity
+	result["total_cost"] = total_cost
+	if total_cost <= 0:
+		result["reason"] = "INVALID_PRICE"
+		return result
+	if not can_afford_resource(ResourceLedger.RESOURCE_GOLD, total_cost):
+		result["reason"] = "INSUFFICIENT_GOLD"
+		return result
+
+	# 9. Atomic execution: Spend Gold -> Reduce Stock -> Add Material (with strict rollback)
+	if not _resource_ledger.spend_resource(ResourceLedger.RESOURCE_GOLD, total_cost):
+		result["reason"] = "GOLD_SPEND_FAILED"
+		return result
+
+	if not _merchant.reduce_stock(slot_id, quantity):
+		_resource_ledger.add_resource(ResourceLedger.RESOURCE_GOLD, total_cost)
+		result["reason"] = "STOCK_REDUCTION_FAILED"
+		return result
+
+	if not _resource_ledger.add_resource(res_type, quantity):
+		_merchant.restore_stock(slot_id, quantity)
+		_resource_ledger.add_resource(ResourceLedger.RESOURCE_GOLD, total_cost)
+		result["reason"] = "MATERIAL_CREDIT_FAILED"
+		return result
+
+	# 10. Emit / update economy & merchant snapshot state
+	_update_snapshot()
+	state_changed.emit(_current_state.clone())
+
+	var updated_slot: Dictionary = _merchant.get_slot(slot_id)
+	result["success"] = true
+	result["reason"] = "OK"
+	result["gold_after"] = _resource_ledger.get_gold()
+	result["stock_after"] = int(updated_slot.get("stock_quantity", 0))
+	result["material_after"] = _resource_ledger.get_resource(res_type)
+	return result
+
+
+func refresh_merchant_stock(custom_seed: int = -1, custom_wave: int = -1) -> bool:
+	if is_game_over():
+		push_warning("Merchant refresh rejected: Game is in GAME_OVER state.")
+		return false
+	if _state_machine != null and _state_machine.current_state == GameplayStateMachine.STATE_BATTLE:
+		push_warning("Merchant refresh rejected: Battle Lock active.")
+		return false
+	if not _is_merchant_interaction_state_valid():
+		return false
+	if _merchant == null:
+		return false
+
+	var target_wave: int = custom_wave if custom_wave >= 1 else _current_wave_num
+	var target_seed: int = custom_seed if custom_seed >= 0 else _session_seed
+	var target_refresh_index: int = 0 if (custom_seed >= 0 or custom_wave >= 1) else (_merchant.refresh_count + 1)
+
+	var ok: bool = _merchant.refresh_stock(target_wave, target_seed, target_refresh_index)
+	if ok:
+		_update_snapshot()
+		state_changed.emit(_current_state.clone())
+	return ok
 
 
 # ==============================================================================
@@ -2161,6 +2363,10 @@ func proceed_from_result() -> bool:
 		_current_wave_num += 1
 		if not _state_machine.transition_to(GameplayStateMachine.STATE_PREPARATION):
 			return false
+
+		# 7. Penyegaran deterministik stok Merchant / Supply Depot untuk gelombang baru (Phase 7D)
+		if _merchant != null:
+			_merchant.refresh_stock(_current_wave_num, _session_seed, 0)
 			
 		_update_snapshot()
 		state_changed.emit(_current_state.clone())
@@ -2440,6 +2646,10 @@ func _init_default_domain_models() -> void:
 		_resource_ledger = ResourceLedger.from_dictionary(_current_state.resources_data)
 	else:
 		_resource_ledger = ResourceLedger.new(150)
+	if _current_state != null and not _current_state.merchant_data.is_empty():
+		_merchant = MerchantModel.from_dictionary(_current_state.merchant_data)
+	else:
+		_merchant = MerchantModel.new(_current_wave_num, _session_seed)
 	_economy = EconomyManager.new(150, _resource_ledger)
 	_wave_gen = WaveGenerator.new()
 	_combat_engine = CombatEngine.new()
@@ -2530,6 +2740,8 @@ func _update_snapshot() -> void:
 
 	if _resource_ledger != null:
 		_current_state.resources_data = _resource_ledger.to_dictionary()
+	if _merchant != null:
+		_current_state.merchant_data = _merchant.to_dictionary()
 
 	_current_state.has_economic_deficit = _has_economic_deficit
 	_current_state.unpaid_upkeep_amount = _unpaid_upkeep_amount

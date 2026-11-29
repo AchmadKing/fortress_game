@@ -73,6 +73,9 @@ var has_economic_deficit: bool = false
 var unpaid_upkeep_amount: int = 0
 var last_upkeep_attempt: Dictionary = {}
 
+# Phase 7D Merchant & Material Supply Fields
+var merchant_data: Dictionary = {}
+
 
 func _init(p_tick: int = 0, p_session_id: String = "", p_state_name: String = "INITIAL", p_metadata: Dictionary = {}) -> void:
 	tick = p_tick
@@ -111,6 +114,7 @@ func _init(p_tick: int = 0, p_session_id: String = "", p_state_name: String = "I
 	has_economic_deficit = false
 	unpaid_upkeep_amount = 0
 	last_upkeep_attempt = {}
+	merchant_data = {}
 
 
 func clone() -> GameStateSnapshot:
@@ -157,6 +161,7 @@ func clone() -> GameStateSnapshot:
 	copy.has_economic_deficit = has_economic_deficit
 	copy.unpaid_upkeep_amount = unpaid_upkeep_amount
 	copy.last_upkeep_attempt = last_upkeep_attempt.duplicate(true)
+	copy.merchant_data = merchant_data.duplicate(true)
 	return copy
 
 
@@ -207,7 +212,8 @@ func to_dictionary() -> Dictionary:
 		"resources_data": resources_data.duplicate(true),
 		"has_economic_deficit": has_economic_deficit,
 		"unpaid_upkeep_amount": unpaid_upkeep_amount,
-		"last_upkeep_attempt": last_upkeep_attempt.duplicate(true)
+		"last_upkeep_attempt": last_upkeep_attempt.duplicate(true),
+		"merchant_data": merchant_data.duplicate(true)
 	}
 
 
@@ -294,5 +300,7 @@ static func from_dictionary(data: Dictionary) -> GameStateSnapshot:
 	snapshot.unpaid_upkeep_amount = int(data.get("unpaid_upkeep_amount", 0))
 	if data.has("last_upkeep_attempt") and data["last_upkeep_attempt"] is Dictionary:
 		snapshot.last_upkeep_attempt = (data["last_upkeep_attempt"] as Dictionary).duplicate(true)
+	if data.has("merchant_data") and data["merchant_data"] is Dictionary:
+		snapshot.merchant_data = (data["merchant_data"] as Dictionary).duplicate(true)
 	
 	return snapshot

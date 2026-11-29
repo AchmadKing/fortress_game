@@ -906,3 +906,43 @@ func process_cycle() -> Dictionary:
 	if coordinator == null:
 		return {}
 	return coordinator.process_cycle()
+
+
+# ==============================================================================
+# PHASE 7D MERCHANT & MATERIAL SUPPLY DELEGATION
+# ==============================================================================
+
+func get_merchant_inventory() -> Array:
+	if coordinator == null:
+		return []
+	return coordinator.get_merchant_inventory()
+
+
+func get_merchant_slot(slot_id: String) -> Dictionary:
+	if coordinator == null:
+		return {}
+	return coordinator.get_merchant_slot(slot_id)
+
+
+func get_merchant_state() -> Dictionary:
+	if coordinator == null:
+		return {}
+	return coordinator.get_merchant_state()
+
+
+func can_purchase_merchant_item(slot_id: String, quantity: int = 1) -> bool:
+	if coordinator == null:
+		return false
+	return coordinator.can_purchase_merchant_item(slot_id, quantity)
+
+
+func purchase_merchant_item(slot_id: String, quantity: int = 1) -> Dictionary:
+	if coordinator == null:
+		return {"success": false, "reason": "NO_COORDINATOR"}
+	return coordinator.purchase_merchant_item(slot_id, quantity)
+
+
+func refresh_merchant_stock(custom_seed: int = -1, custom_wave: int = -1) -> bool:
+	if coordinator == null:
+		return false
+	return coordinator.refresh_merchant_stock(custom_seed, custom_wave)

@@ -67,6 +67,7 @@ var _btn_action: Button
 
 var _lbl_warehouse: Label
 var _blacksmith_container: VBoxContainer
+var _merchant_container: VBoxContainer
 
 # Phase 6F Tactical Battle UI References & State
 var _battlefield_panel: PanelContainer
@@ -492,6 +493,16 @@ func _build_ui() -> void:
 	_blacksmith_container = VBoxContainer.new()
 	right_vbox.add_child(_blacksmith_container)
 
+	right_vbox.add_child(HSeparator.new())
+
+	# 7. Merchant / Supply Depot (Phase 7D Debug/Prototype Integration)
+	var lbl_sec6 := Label.new()
+	lbl_sec6.text = "=== MERCHANT / SUPPLY DEPOT ==="
+	right_vbox.add_child(lbl_sec6)
+
+	_merchant_container = VBoxContainer.new()
+	right_vbox.add_child(_merchant_container)
+
 	# 3. Bottom Action Bar (Wireframe Reference)
 	var bottom_panel := PanelContainer.new()
 	var bottom_hbox := HBoxContainer.new()
@@ -571,11 +582,13 @@ func _on_state_changed(snapshot: GameStateSnapshot) -> void:
 	var p_data: Dictionary = snapshot.population_data
 	var r_data: Dictionary = snapshot.resources_data
 	var deficit_notice: String = " [DEFICIT: -%d G]" % snapshot.unpaid_upkeep_amount if snapshot.has_economic_deficit else ""
-	_lbl_treasury.text = "Treasury: %d Gold%s | %d Cores | %d Materials" % [
+	_lbl_treasury.text = "Treasury: %d Gold%s | %d Cores | %d Materials | %d Basic | %d Rare" % [
 		int(r_data.get("GOLD", e_data.get("treasury_gold", 0))),
 		deficit_notice,
 		int(r_data.get("MONSTER_CORE", 0)),
-		int(r_data.get("MONSTER_MATERIAL", 0))
+		int(r_data.get("MONSTER_MATERIAL", 0)),
+		int(r_data.get("BASIC_MATERIAL", 0)),
+		int(r_data.get("RARE_MATERIAL", 0))
 	]
 	_lbl_civilians.text = "Civilians: %d / %d | Morale: %d" % [
 		int(p_data.get("civilians", 0)),
@@ -629,6 +642,7 @@ func _on_state_changed(snapshot: GameStateSnapshot) -> void:
 	_render_hero_detail_panel(snapshot)
 	_render_warehouse_conservation(snapshot)
 	_render_blacksmith_workshop(snapshot)
+	_render_merchant_panel(snapshot)
 
 	# Center Action Panel rendering
 	_render_stage_actions(snapshot)
@@ -1498,6 +1512,102 @@ func _render_blacksmith_workshop(snapshot: GameStateSnapshot) -> void:
 		var empty_lbl := Label.new()
 		empty_lbl.text = "(Tidak ada perlengkapan rusak di gudang. Semua perlengkapan 100% usable.)"
 		_blacksmith_container.add_child(empty_lbl)
+
+
+func _render_merchant_panel(snapshot: GameStateSnapshot) -> void:
+	if _merchant_container == null:
+		return
+	for child in _merchant_container.get_children():
+		child.queue_free()
+
+	var m_data: Dictionary = snapshot.merchant_data
+	var slots: Array = m_data.get("slots", [])
+	var is_locked: bool = (snapshot.game_phase == "BATTLE" or snapshot.game_phase == "GAME_OVER" or not (snapshot.game_phase in ["PREPARATION", "WAVE_PREVIEW"]))
+	var treasury: int = int(snapshot.resources_data.get("GOLD", snapshot.economy_data.get("treasury_gold", 0)))
+
+	var header_row := HBoxContainer.new()
+	_merchant_container.add_child(header_row)
+
+	var lbl_meta := Label.new()
+	lbl_meta.text = "Wave %d | Refresh #%d | Slots: %d" % [
+		int(m_data.get("current_wave", snapshot.current_wave)),
+		int(m_data.get("refresh_count", 0)),
+		slots.size()
+	]
+	header_row.add_child(lbl_meta)
+
+	var btn_refresh := Button.new()
+	btn_refresh.text = "Refresh Stock (Debug)"
+	btn_refresh.disabled = is_locked or (controller == null)
+	btn_refresh.pressed.connect(func(): _action_refresh_merchant())
+	header_row.add_child(btn_refresh)
+
+	if slots.is_empty():
+		var empty_lbl := Label.new()
+		empty_lbl.text = "(Supply Depot belum memiliki stok.)"
+		_merchant_container.add_child(empty_lbl)
+		return
+
+	for item in slots:
+		if not (item is Dictionary):
+			continue
+		var slot: Dictionary = item as Dictionary
+		var sid: String = str(slot.get("slot_id", ""))
+		var r_type: String = str(slot.get("resource_type", ""))
+		var r_label: String = "Basic Material" if r_type == "BASIC_MATERIAL" else ("Rare Material" if r_type == "RARE_MATERIAL" else r_type)
+		var stock_qty: int = int(slot.get("stock_quantity", 0))
+		var price_val: int = int(slot.get("unit_price", 0))
+		var avail: bool = bool(slot.get("availability", false)) and stock_qty > 0
+
+		var row := HBoxContainer.new()
+		_merchant_container.add_child(row)
+
+		var lbl_slot := Label.new()
+		lbl_slot.text = "• [%s] %s | Stock: %d | Price: %d Gold" % [sid, r_label, stock_qty, price_val]
+		row.add_child(lbl_slot)
+
+		var btn_buy1 := Button.new()
+		btn_buy1.text = "BUY 1 (%d G)" % price_val
+		btn_buy1.disabled = is_locked or (not avail) or (treasury < price_val) or (controller == null)
+		btn_buy1.pressed.connect(func(s_id=sid): _action_purchase_merchant(s_id, 1))
+		row.add_child(btn_buy1)
+
+		if stock_qty >= 3:
+			var bulk_cost: int = price_val * 3
+			var btn_buy3 := Button.new()
+			btn_buy3.text = "BUY 3 (%d G)" % bulk_cost
+			btn_buy3.disabled = is_locked or (not avail) or (treasury < bulk_cost) or (controller == null)
+			btn_buy3.pressed.connect(func(s_id=sid): _action_purchase_merchant(s_id, 3))
+			row.add_child(btn_buy3)
+
+
+func _action_purchase_merchant(slot_id: String, qty: int) -> void:
+	if controller == null:
+		return
+	var res: Dictionary = controller.purchase_merchant_item(slot_id, qty)
+	if bool(res.get("success", false)):
+		_set_feedback("[MERCHANT] Membeli %dx %s seharga %d Gold (Sisa stok: %d)." % [
+			int(res.get("quantity", qty)),
+			str(res.get("resource_type", "")),
+			int(res.get("total_cost", 0)),
+			int(res.get("stock_after", 0))
+		])
+	else:
+		_set_feedback("[MERCHANT] Pembelian ditolak (%s)." % str(res.get("reason", "UNKNOWN")))
+
+
+func _action_refresh_merchant() -> void:
+	if controller == null:
+		return
+	var ok: bool = controller.refresh_merchant_stock()
+	if ok:
+		_set_feedback("[MERCHANT] Stok Supply Depot diperbarui secara deterministik.")
+	else:
+		_set_feedback("[MERCHANT] Penyegaran stok ditolak (terkunci pada state saat ini).")
+
+
+func get_merchant_container() -> VBoxContainer:
+	return _merchant_container
 
 
 # ==============================================================================

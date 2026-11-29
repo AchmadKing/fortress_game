@@ -59,8 +59,13 @@ Tujuan tahap ini adalah membuat proyek mudah dikembangkan, mudah dipahami AI, mu
       - Pengeluaran hero: rekrutmen kanonikal 500 Gold dan ascension `current_star * 150` Gold.
       - Pengeluaran proyek konstruksi: 50 Gold dengan mekanisme refund otomatis saat dibatalkan.
       - Penanganan kas defisit tanpa saldo negatif/utang tak terhingga serta mitigasi moral dengan batas bawah aman $\ge 30$.
-    - `Sub-Phase 7D — Merchant & Supply Depot System`: **NEXT / LOCKED (PENDING APPROVAL)**
-    - `Sub-Phase 7E — Fortress & Hero Progression Economy`: **PLANNED / LOCKED**
+    - `Sub-Phase 7D — Merchant & Supply Depot System`: **COMPLETED / VERIFIED** (50/50 tests PASS).
+      - Model domain murni `MerchantModel` dengan 4–6 slot inventaris terbatas untuk `BASIC_MATERIAL` dan `RARE_MATERIAL`.
+      - Konfigurasi harga & rentang stok terpusat berstatus **PROVISIONAL / CONFIG CANDIDATE**.
+      - Pembelian tunggal & bulk atomik melalui `GameController → GameCoordinator → MerchantModel → ResourceLedger` dengan strict rollback.
+      - Penyegaran stok deterministik berbasis wave & seed tanpa real-time timer, terkunci saat `BATTLE` & `GAME_OVER`.
+      - Isolasi snapshot deep-copy `merchant_data` dan integrasi panel debug `MERCHANT / SUPPLY DEPOT` di `PrototypeDebugView`.
+    - `Sub-Phase 7E — Fortress & Hero Progression Economy`: **NEXT / LOCKED (PENDING APPROVAL)**
     - `Sub-Phase 7F — Economy & Merchant UX Integration`: **PLANNED / LOCKED**
     - `Sub-Phase 7G — Full Economy Verification & Phase 7 Exit Gate`: **PLANNED / LOCKED**
 - **Fase Berikutnya (Locked)**:

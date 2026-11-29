@@ -4,6 +4,38 @@ Semua perubahan pada proyek dicatat dalam dokumen ini. Format mengacu pada prins
 
 ---
 
+## [0.7.4] - Phase 7D: Merchant & Material Supply / Supply Depot
+
+### Added
+- **Pure Domain Merchant Model** (`scripts/domain/model/merchant_model.gd`):
+  - Model domain murni `MerchantModel` (turunan `RefCounted`) tanpa saldo Gold atau kepemilikan dompet sendiri (Single Source of Truth tetap `ResourceLedger`).
+  - Inventaris terbatas 4–6 slot per rotasi dengan skema tervalidasi: `slot_id`, `resource_type`, `stock_quantity`, `max_stock`, `unit_price`, dan `availability`.
+  - Strict whitelist resource dagang: hanya `BASIC_MATERIAL` dan `RARE_MATERIAL` (menolak Gold, Monster Core, Monster Material, Equipment, Hero, Soldier, Building).
+  - Konfigurasi harga dan rentang stok terpusat (`PROVISIONAL_PRICE_CONFIG`, `PROVISIONAL_STOCK_CONFIG`) diklasifikasikan sebagai **PROVISIONAL / CONFIG CANDIDATE**.
+  - Generator penyegaran stok deterministik murni berbasis integer hash dari `(session_seed, current_wave, refresh_count)` tanpa global RNG dan tanpa real-time timer/`_process()`.
+  - Validasi invarian ketat (`validate_slot`, `is_valid_inventory_array`, `validate_invariants`), pencegahan duplikasi `slot_id`, penolakan inventaris korup/malformed, serta dukungan penuh `clone()`, `to_dictionary()`, dan `from_dictionary()`.
+- **Atomic Purchase & Wave Refresh Authority** (`scripts/application/coordinators/game_coordinator.gd`):
+  - Kepemilikan `_merchant: MerchantModel` dengan inisialisasi otomatis di `start_new_session()` / `_init_default_domain_models()` dan auto-refresh deterministik saat transisi gelombang (`proceed_from_result()`).
+  - Transaksi pembelian tunggal & bulk atomik `purchase_merchant_item(slot_id, quantity)` melalui alur ketat: validasi state (`PREPARATION`/`WAVE_PREVIEW`, tolak `BATTLE` & `GAME_OVER`) → validasi slot/resource/harga/stok/Gold → `spend_resource(GOLD)` → `reduce_stock()` → `add_resource(material)` dengan strict rollback penuh jika langkah mana pun gagal.
+  - Metode query & refresh: `get_merchant()`, `get_merchant_inventory()`, `get_merchant_slot()`, `get_merchant_state()`, `can_purchase_merchant_item()`, dan `refresh_merchant_stock()` (tidak memutasi `ResourceLedger` secara langsung dan terkunci pada `GAME_OVER`/`BATTLE`).
+- **Snapshot & Serialization Integration** (`scripts/domain/state/game_state_snapshot.gd`):
+  - Penambahan field `merchant_data: Dictionary` pada `_init()`, `clone()`, `to_dictionary()`, dan `from_dictionary()` dengan isolasi deep-copy penuh serta kompatibilitas penuh `SaveSnapshotDto`.
+- **GameController Delegation** (`scripts/presentation/controllers/game_controller.gd`):
+  - Metode delegasi: `get_merchant_inventory()`, `get_merchant_slot()`, `get_merchant_state()`, `can_purchase_merchant_item()`, `purchase_merchant_item()`, dan `refresh_merchant_stock()`.
+- **Debug / Prototype UI Integration** (`scripts/presentation/views/prototype_debug_view.gd`):
+  - Panel debug `=== MERCHANT / SUPPLY DEPOT ===` menampilkan daftar slot material, stok, harga, tombol `[BUY 1]`, tombol bulk `[BUY 3]`, dan tombol `[Refresh Stock (Debug)]` yang seluruhnya melewati `GameController`.
+  - Pembaruan telemetri `_lbl_treasury` untuk menampilkan saldo `Basic` dan `Rare` material.
+- **Dedicated Phase 7D Test Suite** (`tests/test_phase7d_merchant_supply.gd`):
+  - 50 pengujian otomatis mencakup seluruh Group A–T (Inventory Model, Slot/Price/Resource Validation, Gold Authority, Basic/Rare/Bulk Purchase, Insufficient Gold/Stock, Invalid Input, Atomicity & Rollback, Conservation, Wave & Manual Refresh, Determinism, Purchase+Refresh Interaction, Game Over & Battle Lock, Snapshot/Clone Isolation, Controller/Coordinator/UI Integration, dan 60+ Transaction Stress Lifecycle).
+
+### Verified
+- **Test Suite Phase 7D**: 50/50 tests PASS.
+- **Phase 7A / 7B / 7C Regression**: 27/27 PASS, 35/35 PASS, 38/38 PASS.
+- **Full Regression Test Suite**: 28/28 suites PASS (1.127 unit/integration tests + Smoke Playtest).
+- **Prototype Scene Smoke Playtest**: ALL PASS, 0 ERRORS.
+
+---
+
 ## [0.7.3] - Phase 7C: Expense Normalization & Dynamic Sinks
 
 ### Added
