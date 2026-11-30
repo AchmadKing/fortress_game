@@ -49,16 +49,23 @@ func _init(
 		"arrival_day": int(p_arrival_timing.get("arrival_day", 0)),
 		"approach_distance": int(p_arrival_timing.get("approach_distance", 2))
 	}
+	if p_arrival_timing.has("lane_schedule") and p_arrival_timing["lane_schedule"] is Dictionary:
+		arrival_timing["lane_schedule"] = (p_arrival_timing["lane_schedule"] as Dictionary).duplicate(true)
 
 	enemy_composition = []
 	for entry in p_enemy_composition:
 		if entry is Dictionary:
 			var e_dict: Dictionary = entry as Dictionary
-			enemy_composition.append({
+			var normalized_entry: Dictionary = {
 				"enemy_id": str(e_dict.get("enemy_id", "")),
 				"count": int(e_dict.get("count", 0)),
 				"lane_hint": str(e_dict.get("lane_hint", "")).strip_edges().to_upper()
-			})
+			}
+			if e_dict.has("approach_distance"):
+				normalized_entry["approach_distance"] = int(e_dict.get("approach_distance", 2))
+			if e_dict.has("arrival_delay_ticks"):
+				normalized_entry["arrival_delay_ticks"] = int(e_dict.get("arrival_delay_ticks", 0))
+			enemy_composition.append(normalized_entry)
 
 	boss_ref = p_boss_ref
 	boss_count = p_boss_count if not boss_ref.is_empty() else p_boss_count
@@ -141,6 +148,10 @@ func validate() -> Dictionary:
 			errors.append("INVALID_COMPOSITION_COUNT[%d]:%d" % [i, cnt])
 		if not lane_h.is_empty() and not EnemyGroupScript.is_valid_lane(lane_h):
 			errors.append("INVALID_LANE_HINT[%d]:%s" % [i, lane_h])
+		if entry.has("approach_distance") and int(entry.get("approach_distance", 0)) < 0:
+			errors.append("NEGATIVE_COMPOSITION_APPROACH_DISTANCE[%d]" % i)
+		if entry.has("arrival_delay_ticks") and int(entry.get("arrival_delay_ticks", 0)) < 0:
+			errors.append("NEGATIVE_COMPOSITION_ARRIVAL_DELAY[%d]" % i)
 
 	# Validasi referensi boss
 	if not boss_ref.is_empty():

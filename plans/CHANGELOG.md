@@ -4,7 +4,29 @@ Semua perubahan pada proyek dicatat dalam dokumen ini. Format mengacu pada prins
 
 ---
 
-## [0.8.1] - Phase 8B: Enemy & Boss Content (Pending GitHub Audit & Manual Playtest)
+## [0.8.2] - Phase 8D: Wave & Hidden Stage System (Implemented / Pending Audit & Manual Playtest)
+
+### Added / Extended
+- **Threat Budget Formula Single Source of Truth & Wave 1–100 Engine** (`scripts/simulation/wave_generator.gd`, `scripts/simulation/simulation_runner.gd`):
+  - Mengimplementasikan formula Threat Budget final `ceil(wave / 5) * 200` (`Wave 1–5 = 200`, `Wave 6–10 = 400`, ..., `Wave 50 = 2000`, `Wave 96–100 = 4000`) pada `WaveGenerator.calculate_phase8_threat_budget()` untuk rentang MVP Wave 1–100 (menolak Wave 0 & Wave 101).
+  - Memperluas `WaveGenerator` existing (tanpa generator paralel) dengan `generate_phase8_wave()`, `select_wave_family()`, `distribute_count_across_lanes_deterministic()`, `build_battle_runtime_context()`, dan `populate_phase8d_registry()` yang menggunakan ulang allocator TC 90/10 dari `Phase8BMonsterCatalog`, menegakkan **1 wave = 1 monster family** (tanpa `DRAGON`), menangani remainder TC secara deterministik tanpa unit fraksional, serta menempatkan Boss `Dullahan` di luar Threat Budget pada setiap kelipatan 10 (`Wave 10..100`).
+- **Hidden Stage Internal Progression (`Stage 1..10`)** (`scripts/domain/content/progression_stage_data.gd`):
+  - Memperluas `ProgressionStageData` dengan pemetaan `Stage 1 = Wave 1–10` s/d `Stage 10 = Wave 91–100`, helper `build_default_hidden_stages()` / `register_default_hidden_stages()`, serta `get_player_facing_metadata()` kosong guna memastikan Stage tidak pernah terekspos ke player UI.
+- **Arrival Timing, Lane Distribution & Combat Runtime Integration** (`scripts/domain/content/wave_content_data.gd`, `scripts/domain/model/enemy_group.gd`, `scripts/simulation/combat_engine.gd`, `scripts/application/coordinators/game_coordinator.gd`, `scripts/presentation/controllers/game_controller.gd`, `scripts/presentation/views/prototype_debug_view.gd`):
+  - Memisahkan wave creation dari arrival/spawn timing melalui `lane_schedule` dan `EnemyGroup.arrival_delay_ticks`, memproses `ENEMY_ARRIVAL_PENDING` dan delayed Boss spawn (`<= 50%` remaining live regular monster TC, tepat 1x per battle, spawn di North Approach `OUTER_FIELD` tanpa defense-zone spawn) pada `CombatEngine.step_simulation_tick()`.
+  - Menghubungkan `ContentRegistry`, `init_phase8d_battlefield()`, classified battle rewards (`BASIC/ELITE/BOSS` Monster Core + separate Monster Material), batas MVP Wave 100, serta Debug Telemetry Wave (`Wave`, `Threat Budget`, `Used Threat`, `Remaining Threat`, `Family`, `Basic`, `Elite`, `Boss Status`, `Seed`, `Lanes`) di halaman `DEBUG` tanpa membocorkan Stage.
+- **Dedicated Phase 8D Test Suite** (`tests/test_phase8d_wave_hidden_stage.gd`): **22 / 22 tests PASS** (`0 FAILED`, `0 LEAKS`).
+
+### Verified
+- **Phase 8D Dedicated Suite**: **22 / 22 PASS**.
+- **Phase 8A & 8B Regression**: Phase 8A **21 / 21 PASS**, Phase 8B **24 / 24 PASS**.
+- **Full Automated Regression Suite**: **37 / 37 suites PASS**, **1.503 unit & integration tests PASS, 0 FAILED**.
+- **Prototype Scene Smoke Playtest**: **ALL PASS, 0 ERRORS**.
+- **Status**: `IMPLEMENTED / PENDING AUDIT` (menunggu GitHub Audit & Manual Playtest; Phase 8C, 8E, 8F tetap `LOCKED`).
+
+---
+
+## [0.8.1] - Phase 8B: Enemy & Boss Content (PASS — Verified & Manual Playtest Passed)
 
 ### Added
 - **Monster Taxonomy Authority** (`scripts/domain/content/monster_taxonomy.gd`):

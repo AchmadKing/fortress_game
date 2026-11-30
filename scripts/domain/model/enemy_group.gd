@@ -24,6 +24,7 @@ var target_zone: String = ""
 var lane: String = LANE_CENTER
 var tactical_zone: int = 0 # 0 = North Approach Area (outside Zones 1..6), 1..6 = Player Defensive Zones
 var approach_distance: int = 0 # Steps remaining in North Approach Area before entering Front Zone
+var arrival_delay_ticks: int = 0 # Phase 8D: Optional ticks before group starts advancing in North Approach
 var at_wall: bool = false
 var base_hp_per_unit: int = 10
 var base_atk_per_unit: int = 1
@@ -140,12 +141,14 @@ static func from_enemy_content(
 	p_quantity: int = 1,
 	p_current_zone: String = BattlefieldZone.ZONE_OUTER_FIELD,
 	p_lane: String = LANE_CENTER,
-	p_approach_distance: int = 2
+	p_approach_distance: int = 2,
+	p_arrival_delay_ticks: int = 0
 ) -> EnemyGroup:
 	if data == null:
 		return null
 	var legacy_type: String = data.legacy_archetype_ref if not data.legacy_archetype_ref.is_empty() else data.id.to_upper()
 	var eg := EnemyGroup.new(p_group_id, legacy_type, p_quantity, p_current_zone, false, p_lane, p_approach_distance)
+	eg.arrival_delay_ticks = maxi(0, p_arrival_delay_ticks)
 	eg.content_id = data.id
 	eg.family_id = data.family_id
 	eg.monster_type = data.monster_type
@@ -176,11 +179,13 @@ static func from_boss_content(
 	data: BossContentDataScript,
 	p_current_zone: String = BattlefieldZone.ZONE_OUTER_FIELD,
 	p_lane: String = LANE_CENTER,
-	p_approach_distance: int = 2
+	p_approach_distance: int = 2,
+	p_arrival_delay_ticks: int = 0
 ) -> EnemyGroup:
 	if data == null:
 		return null
 	var eg := EnemyGroup.new(p_group_id, data.id.to_upper(), 1, p_current_zone, true, p_lane, p_approach_distance)
+	eg.arrival_delay_ticks = maxi(0, p_arrival_delay_ticks)
 	eg.content_id = data.id
 	eg.family_id = data.family_id
 	eg.monster_type = data.monster_type
@@ -526,6 +531,8 @@ func validate_invariants() -> bool:
 		return false
 	if approach_distance < 0:
 		return false
+	if arrival_delay_ticks < 0:
+		return false
 	if base_hp_per_unit <= 0:
 		return false
 	if base_atk_per_unit < 0:
@@ -558,6 +565,7 @@ func clone() -> EnemyGroup:
 	copy.lane = lane
 	copy.tactical_zone = tactical_zone
 	copy.approach_distance = approach_distance
+	copy.arrival_delay_ticks = arrival_delay_ticks
 	copy.at_wall = at_wall
 	copy.base_hp_per_unit = base_hp_per_unit
 	copy.base_atk_per_unit = base_atk_per_unit
@@ -610,6 +618,7 @@ func to_dictionary() -> Dictionary:
 		"lane": lane,
 		"tactical_zone": tactical_zone,
 		"approach_distance": approach_distance,
+		"arrival_delay_ticks": arrival_delay_ticks,
 		"approach_stage": get_approach_stage_label(),
 		"at_wall": at_wall,
 		"base_hp_per_unit": base_hp_per_unit,
@@ -647,6 +656,7 @@ static func from_dictionary(dict: Dictionary) -> EnemyGroup:
 	var app_dist: int = int(dict.get("approach_distance", 0))
 
 	var eg := EnemyGroup.new(gid, etype, qty, czone, boss, pl, app_dist)
+	eg.arrival_delay_ticks = maxi(0, int(dict.get("arrival_delay_ticks", 0)))
 	eg.target_zone = str(dict.get("target_zone", ""))
 	if dict.has("tactical_zone"):
 		eg.tactical_zone = clampi(int(dict.get("tactical_zone", eg.tactical_zone)), 0, 6)

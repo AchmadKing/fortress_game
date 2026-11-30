@@ -8,6 +8,13 @@ extends RefCounted
 ## Tidak menentukan batas stage final maupun aturan pool final (scope Design Gate 8D).
 
 const ContentIdScript = preload("res://scripts/domain/content/content_id.gd")
+const MonsterTaxonomyScript = preload("res://scripts/domain/content/monster_taxonomy.gd")
+
+const STAGE_WAVE_SPAN: int = 10
+const MIN_STAGE_NUMBER: int = 1
+const MAX_STAGE_NUMBER: int = 10
+const MIN_MVP_WAVE: int = 1
+const MAX_MVP_WAVE: int = 100
 
 var stage_id: String = ""
 var wave_start: int = 1
@@ -55,6 +62,102 @@ func overlaps_with(other: ProgressionStageData) -> bool:
 	if other == null:
 		return false
 	return wave_start <= other.wave_end and other.wave_start <= wave_end
+
+
+## Menghitung nomor Hidden Stage internal (1..10) untuk wave 1..100:
+## Stage 1 = Wave 1-10, Stage 2 = Wave 11-20, ..., Stage 10 = Wave 91-100.
+## Mengembalikan -1 jika wave berada di luar rentang MVP 1..100.
+static func calculate_stage_number_for_wave(p_wave_number: int) -> int:
+	if p_wave_number < MIN_MVP_WAVE or p_wave_number > MAX_MVP_WAVE:
+		return -1
+	return int(ceil(float(p_wave_number) / float(STAGE_WAVE_SPAN)))
+
+
+static func make_internal_stage_id(stage_number: int) -> String:
+	return "progression.stage_%02d" % stage_number
+
+
+func get_stage_number() -> int:
+	if progression_metadata.has("stage_number"):
+		return int(progression_metadata.get("stage_number", -1))
+	return calculate_stage_number_for_wave(wave_start)
+
+
+## Invarian terkunci: Stage TIDAK pernah diekspos sebagai informasi player-facing.
+func get_player_facing_metadata() -> Dictionary:
+	return {}
+
+
+## Membangun 10 Hidden Stage default untuk Wave 1..100 (Stage 1 = W1-10 .. Stage 10 = W91-100).
+## Jika registry diberikan dan berisi enemy/boss, pool mereferensi ID terdaftar;
+## jika tidak, menggunakan pool kosong yang valid sampai diisi.
+static func build_default_hidden_stages(registry = null) -> Array:
+	var stages: Array = []
+	var enemy_ids: Array = []
+	var boss_ids: Array = []
+	if registry != null:
+		if registry.has_method("get_all_enemy_ids"):
+			enemy_ids = registry.get_all_enemy_ids()
+		if registry.has_method("get_all_boss_ids"):
+			boss_ids = registry.get_all_boss_ids()
+
+	var active_families: Array = []
+	for fam in MonsterTaxonomyScript.ACTIVE_FAMILIES:
+		active_families.append(fam)
+
+	for stage_num in range(MIN_STAGE_NUMBER, MAX_STAGE_NUMBER + 1):
+		var w_start: int = (stage_num - 1) * STAGE_WAVE_SPAN + 1
+		var w_end: int = stage_num * STAGE_WAVE_SPAN
+		var wave_ids: Array = []
+		if registry != null and registry.has_method("get_wave_by_number"):
+			for w in range(w_start, w_end + 1):
+				var w_data = registry.get_wave_by_number(w)
+				if w_data != null and not str(w_data.wave_id).is_empty():
+					wave_ids.append(str(w_data.wave_id))
+
+		var tb_min: float = float(int(ceil(float(w_start) / 5.0))) * 200.0
+		var tb_max: float = float(int(ceil(float(w_end) / 5.0))) * 200.0
+		var st := new(
+			make_internal_stage_id(stage_num),
+			w_start,
+			w_end,
+			{
+				"enemy_ids": enemy_ids.duplicate(),
+				"boss_ids": boss_ids.duplicate(),
+				"wave_ids": wave_ids
+			},
+			{
+				"stage_number": stage_num,
+				"visibility": "INTERNAL_ONLY",
+				"boss_wave_number": w_end,
+				"active_families": active_families.duplicate(),
+				"threat_budget_min": tb_min,
+				"threat_budget_max": tb_max,
+				"phase": "8D"
+			},
+			true # LOCKED: selalu hidden dari player
+		)
+		stages.append(st)
+	return stages
+
+
+## Mendaftarkan seluruh 10 Hidden Stage default ke ContentRegistry yang sudah ada.
+static func register_default_hidden_stages(registry, validate_references_now: bool = false) -> Dictionary:
+	if registry == null:
+		return {"success": false, "errors": ["NULL_REGISTRY"], "registered_count": 0}
+	var errors: Array[String] = []
+	var count: int = 0
+	for st in build_default_hidden_stages(registry):
+		var res: Dictionary = registry.register_progression_stage(st, validate_references_now)
+		if bool(res.get("success", false)):
+			count += 1
+		else:
+			errors.append("%s:%s" % [st.stage_id, str(res.get("reason", "UNKNOWN"))])
+	return {
+		"success": errors.is_empty(),
+		"errors": errors,
+		"registered_count": count
+	}
 
 
 func validate() -> Dictionary:

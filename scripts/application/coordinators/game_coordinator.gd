@@ -33,6 +33,11 @@ const EnemyGroup = preload("res://scripts/domain/model/enemy_group.gd")
 const ResourceLedger = preload("res://scripts/domain/model/resource_ledger.gd")
 const MerchantModel = preload("res://scripts/domain/model/merchant_model.gd")
 const ProgressionRules = preload("res://scripts/domain/model/progression_rules.gd")
+const ContentRegistry = preload("res://scripts/domain/content/content_registry.gd")
+const Phase8BMonsterCatalog = preload("res://scripts/domain/content/phase8b_monster_catalog.gd")
+const WaveContentData = preload("res://scripts/domain/content/wave_content_data.gd")
+const ProgressionStageData = preload("res://scripts/domain/content/progression_stage_data.gd")
+const MonsterTaxonomy = preload("res://scripts/domain/content/monster_taxonomy.gd")
 
 const HERO_RECRUITMENT_COST_DEFAULT: int = 500
 const DEFAULT_DAYS_BETWEEN_WAVES: int = 3
@@ -102,6 +107,18 @@ var _settled_battle_ids: Dictionary = {} # settlement_id (String) -> bool (Phase
 var _has_economic_deficit: bool = false # Phase 7C
 var _unpaid_upkeep_amount: int = 0 # Phase 7C
 var _last_upkeep_attempt: Dictionary = {} # Phase 7C
+
+# Phase 8D Content Registry, Threat Budget, Boss Runtime & Hidden Stage State
+var _content_registry: ContentRegistry = null
+var _phase8d_wave_content: WaveContentData = null
+var _phase8d_wave_config: Dictionary = {}
+var _battle_pending_boss = null
+var _battle_boss_spawned: bool = false
+var _battle_boss_lane: String = EnemyGroup.LANE_CENTER
+var _battle_boss_approach_distance: int = 2
+var _battle_initial_threat_budget: float = 0.0
+var _battle_boss_spawn_threshold_ratio: float = 0.50
+var _battle_wave_seed: int = 12345
 
 
 func _init(initial_state: GameStateSnapshot = null, runner: SimulationRunner = null) -> void:
@@ -2562,12 +2579,25 @@ func step_simulation() -> bool:
 			"accumulated_pressure": _accumulated_pressure,
 			"battle_seed": _session_seed + _current_wave_num + _battle_tick,
 			"party_zone": p_zone,
-			"party_tactical_zone": p_tz
+			"party_tactical_zone": p_tz,
+			"pending_boss": _battle_pending_boss,
+			"boss_spawned": _battle_boss_spawned,
+			"boss_lane": _battle_boss_lane,
+			"boss_approach_distance": _battle_boss_approach_distance,
+			"initial_threat_budget": _battle_initial_threat_budget,
+			"boss_spawn_threshold_ratio": _battle_boss_spawn_threshold_ratio
 		}
 
 		var step_res: Dictionary = _combat_engine.step_simulation_tick(_battle_tick - 1, battle_ctx)
 		_battle_zone_pressure = step_res.get("zone_pressure", {})
 		_accumulated_pressure = step_res.get("accumulated_pressure", {})
+		_battle_boss_spawned = bool(step_res.get("boss_spawned", _battle_boss_spawned))
+		if bool(step_res.get("boss_spawned_now", false)):
+			for g in _battle_enemy_groups:
+				if g is EnemyGroup:
+					var eg_b: EnemyGroup = g as EnemyGroup
+					if (eg_b.is_boss or eg_b.monster_class == MonsterTaxonomy.CLASS_BOSS) and not _battle_initial_enemy_counts.has(eg_b.group_id):
+						_battle_initial_enemy_counts[eg_b.group_id] = maxi(1, eg_b.quantity)
 
 		# Proses korban jiwa serdadu
 		var step_cas: Dictionary = step_res.get("casualties", {})
@@ -2620,6 +2650,8 @@ func step_simulation() -> bool:
 
 
 func _are_all_battle_enemies_defeated() -> bool:
+	if _battle_pending_boss != null and not _battle_boss_spawned:
+		return false
 	for g in _battle_enemy_groups:
 		if g is EnemyGroup and not (g as EnemyGroup).is_defeated():
 			return false
@@ -2648,6 +2680,8 @@ func _finalize_tactical_battle(is_victory: bool, is_wall_destroyed: bool) -> voi
 
 	var defeated_enemies_map: Dictionary = {}
 	var total_defeated_count: int = 0
+	var classified_group_records: Array = []
+	var has_content_groups: bool = false
 	for g in _battle_enemy_groups:
 		if g is EnemyGroup:
 			var eg: EnemyGroup = g as EnemyGroup
@@ -2655,6 +2689,9 @@ func _finalize_tactical_battle(is_victory: bool, is_wall_destroyed: bool) -> voi
 			if init_qty < 0:
 				init_qty = int(ceil(float(eg.max_hp_pool) / float(maxi(1, eg.base_hp_per_unit))))
 			var killed_qty: int = maxi(0, init_qty - eg.quantity)
+			if not eg.content_id.is_empty():
+				has_content_groups = true
+				classified_group_records.append({"group": eg, "initial_quantity": init_qty})
 			if killed_qty > 0:
 				defeated_enemies_map[eg.enemy_type] = int(defeated_enemies_map.get(eg.enemy_type, 0)) + killed_qty
 				total_defeated_count += killed_qty
@@ -2665,6 +2702,13 @@ func _finalize_tactical_battle(is_victory: bool, is_wall_destroyed: bool) -> voi
 		is_victory,
 		is_wall_destroyed
 	)
+	var classified_rewards: Dictionary = {}
+	if has_content_groups:
+		classified_rewards = CombatEngine.calculate_classified_battle_rewards(
+			classified_group_records,
+			is_victory,
+			is_wall_destroyed
+		)
 
 	var surviving_heroes: Array = []
 	var surviving_hero_ids: Array = []
@@ -2712,8 +2756,10 @@ func _finalize_tactical_battle(is_victory: bool, is_wall_destroyed: bool) -> voi
 		"casualties": role_casualties,
 		"breach_threat": wall_damage_taken,
 		"loot_gold": int(rewards.get("loot_gold", 0)),
-		"loot_monster_core": int(rewards.get("loot_monster_core", 0)),
+		"loot_monster_core": int(classified_rewards.get("total_monster_cores", rewards.get("loot_monster_core", 0))) if has_content_groups else int(rewards.get("loot_monster_core", 0)),
 		"loot_monster_material": int(rewards.get("loot_monster_material", 0)),
+		"monster_cores_by_class": (classified_rewards.get("monster_cores", {}) as Dictionary).duplicate(true) if has_content_groups else {},
+		"monster_materials_by_id": (classified_rewards.get("monster_materials", {}) as Dictionary).duplicate(true) if has_content_groups else {},
 		"exp_per_hero": exp_per_hero,
 		"battle_exp_total": total_battle_exp,
 		"exp_distribution": exp_distribution,
@@ -2875,11 +2921,16 @@ func proceed_from_result() -> bool:
 		# Kembalikan seluruh prajurit hidup ke kolam prajurit benteng
 		_available_soldiers = _population.get_total_soldiers()
 		
-		# 6. Naikkan nomor gelombang, reset countdown gelombang baru, dan kembali ke PREPARATION
+		# 6. Naikkan nomor gelombang (batas MVP Wave 1..100, tanpa membuat Wave 101), reset countdown gelombang baru, dan kembali ke PREPARATION
 		# Catatan: Hero daily action TIDAK di-reset oleh battle; hanya di-reset oleh next_day().
-		_current_wave_num += 1
+		if _current_wave_num < WaveGenerator.MAX_WAVE_NUMBER:
+			_current_wave_num += 1
 		_days_until_wave = DEFAULT_DAYS_BETWEEN_WAVES
 		_current_wave_data = {}
+		_phase8d_wave_content = null
+		_battle_pending_boss = null
+		_battle_boss_spawned = false
+		_battle_initial_threat_budget = 0.0
 		if not _state_machine.transition_to(GameplayStateMachine.STATE_PREPARATION):
 			return false
 
@@ -3512,6 +3563,16 @@ func _init_default_domain_models() -> void:
 	_economy = EconomyManager.new(150, _resource_ledger)
 	_wave_gen = WaveGenerator.new()
 	_combat_engine = CombatEngine.new()
+	_content_registry = Phase8BMonsterCatalog.create_populated_registry()
+	ProgressionStageData.register_default_hidden_stages(_content_registry, false)
+	_phase8d_wave_content = null
+	_battle_pending_boss = null
+	_battle_boss_spawned = false
+	_battle_boss_lane = EnemyGroup.LANE_CENTER
+	_battle_boss_approach_distance = 2
+	_battle_initial_threat_budget = 0.0
+	_battle_boss_spawn_threshold_ratio = WaveGenerator.DEFAULT_BOSS_SPAWN_THRESHOLD_RATIO
+	_battle_wave_seed = _session_seed
 
 	_heroes = []
 	var h1 := HeroModel.new("hero_alder", "Alder Ironclad", 1, 4, HeroRole.KNIGHT, HeroLifecycleState.ROSTER_ACTIVE)
@@ -3836,6 +3897,10 @@ func init_battlefield(wave_data: Dictionary = {}) -> void:
 			_battle_initial_deployment_counts[dc.composition_id] = dc.count
 
 	_battle_enemy_groups = EnemyArchetype.map_wave_to_enemy_groups(_current_wave_data, _session_seed + _current_wave_num * 131)
+	_battle_pending_boss = null
+	_battle_boss_spawned = false
+	_battle_initial_threat_budget = float(_current_wave_data.get("threat_budget", 0))
+	_battle_boss_spawn_threshold_ratio = WaveGenerator.DEFAULT_BOSS_SPAWN_THRESHOLD_RATIO
 	_battle_initial_enemy_counts.clear()
 	for g in _battle_enemy_groups:
 		if g is EnemyGroup:
@@ -3888,5 +3953,153 @@ func is_battle_victory() -> bool:
 ## Mengambil daftar ID pahlawan yang gugur dalam pertempuran aktif (Phase 6E).
 func get_battle_heroes_killed() -> Array:
 	return _battle_heroes_killed.duplicate()
+
+
+# ==============================================================================
+# PHASE 8D: WAVE & HIDDEN STAGE RUNTIME & DEBUG TELEMETRY API
+# ==============================================================================
+
+func get_content_registry() -> ContentRegistry:
+	if _content_registry == null:
+		_content_registry = Phase8BMonsterCatalog.create_populated_registry()
+		ProgressionStageData.register_default_hidden_stages(_content_registry, false)
+	return _content_registry.clone()
+
+
+## Menghasilkan WaveContentData otoritatif Phase 8D untuk wave 1..100 secara deterministik.
+func get_phase8d_wave_content(wave_num: int = -1, seed_val: int = -1, config: Dictionary = {}) -> WaveContentData:
+	var target_w: int = wave_num if wave_num >= 1 else _current_wave_num
+	var target_seed: int = seed_val if seed_val >= 0 else (_session_seed + target_w)
+	var eff_cfg: Dictionary = config if not config.is_empty() else _phase8d_wave_config
+	if _wave_gen == null:
+		_wave_gen = WaveGenerator.new()
+	if _content_registry == null:
+		_content_registry = Phase8BMonsterCatalog.create_populated_registry()
+		ProgressionStageData.register_default_hidden_stages(_content_registry, false)
+	return _wave_gen.generate_phase8_wave(target_w, target_seed, _content_registry, eff_cfg)
+
+
+## Lookup Hidden Stage internal (Stage 1..10) — INTERNAL METADATA ONLY (tidak untuk player UI).
+func get_hidden_stage_for_wave(wave_num: int = -1) -> ProgressionStageData:
+	var target_w: int = wave_num if wave_num >= 1 else _current_wave_num
+	if _content_registry == null:
+		_content_registry = Phase8BMonsterCatalog.create_populated_registry()
+		ProgressionStageData.register_default_hidden_stages(_content_registry, false)
+	return _content_registry.get_stage_for_wave(target_w)
+
+
+## Menginisialisasi medan tempur taktis dengan gelombang otoritatif Phase 8D
+## (TC dari ContentRegistry, 90/10 Basic/Elite, 1 family/wave, Boss pending <= 50% remaining threat).
+func init_phase8d_battlefield(wave_num: int = -1, seed_val: int = -1, config: Dictionary = {}) -> Dictionary:
+	var target_w: int = wave_num if wave_num >= 1 else _current_wave_num
+	var target_seed: int = seed_val if seed_val >= 0 else (_session_seed + target_w)
+	var wave_content: WaveContentData = get_phase8d_wave_content(target_w, target_seed, config)
+	if wave_content == null:
+		return {"success": false, "reason": "INVALID_WAVE_NUMBER"}
+
+	var ctx: Dictionary = _wave_gen.build_battle_runtime_context(wave_content, _content_registry, target_seed, config)
+	if not bool(ctx.get("success", false)):
+		return ctx
+
+	_phase8d_wave_content = wave_content
+	_battlefield_active = true
+	_battle_wave_seed = target_seed
+	_battle_enemy_groups = ctx.get("enemy_groups", [])
+	_battle_pending_boss = ctx.get("pending_boss", null)
+	_battle_boss_spawned = false
+	_battle_boss_lane = str(ctx.get("boss_lane", EnemyGroup.LANE_CENTER))
+	_battle_boss_approach_distance = int(ctx.get("boss_approach_distance", 2))
+	_battle_initial_threat_budget = float(ctx.get("initial_threat_budget", wave_content.threat_budget))
+	_battle_boss_spawn_threshold_ratio = float(ctx.get("boss_spawn_threshold_ratio", WaveGenerator.DEFAULT_BOSS_SPAWN_THRESHOLD_RATIO))
+
+	_current_wave_data = {
+		"wave": wave_content.wave_number,
+		"wave_id": wave_content.wave_id,
+		"family_id": wave_content.family_id,
+		"threat_budget": int(wave_content.threat_budget),
+		"threat_budget_exact": wave_content.threat_budget,
+		"used_threat": float(ctx.get("used_threat", 0.0)),
+		"remainder_threat": float(ctx.get("remainder_threat", 0.0)),
+		"is_boss_wave": wave_content.has_boss(),
+		"seed": target_seed,
+		"lane_distribution": (ctx.get("lane_distribution", {}) as Dictionary).duplicate(true),
+		"enemies": {}
+	}
+
+	_battle_initial_wall_hp = _fortress.current_hp if _fortress != null else 1000
+	_battle_initial_deployment_counts.clear()
+	for comp in _active_deployments:
+		if comp is DeploymentComposition:
+			var dc: DeploymentComposition = comp as DeploymentComposition
+			_battle_initial_deployment_counts[dc.composition_id] = dc.count
+
+	_battle_initial_enemy_counts.clear()
+	for g in _battle_enemy_groups:
+		if g is EnemyGroup:
+			var eg: EnemyGroup = g as EnemyGroup
+			_battle_initial_enemy_counts[eg.group_id] = eg.quantity
+
+	_battle_zone_pressure = {}
+	_accumulated_pressure = {}
+	_battle_casualties = {}
+	_battle_heroes_killed = []
+	_battle_is_finished = false
+	_battle_victory = false
+	_update_snapshot()
+	state_changed.emit(_current_state.clone())
+	return ctx
+
+
+## Read-model telemetry khusus halaman DEBUG (Section 20 Phase 8D).
+## Tidak mengekspos Stage sebagai player-facing UI.
+func get_wave_debug_telemetry() -> Dictionary:
+	var target_w: int = clampi(_current_wave_num, WaveGenerator.MIN_WAVE_NUMBER, WaveGenerator.MAX_WAVE_NUMBER)
+	var target_seed: int = _battle_wave_seed if (_phase8d_wave_content != null and _phase8d_wave_content.wave_number == target_w) else (_session_seed + target_w)
+	if _phase8d_wave_content == null or _phase8d_wave_content.wave_number != target_w:
+		_phase8d_wave_content = get_phase8d_wave_content(target_w, target_seed)
+		_battle_wave_seed = target_seed
+	var wave_content: WaveContentData = _phase8d_wave_content
+
+	var tb: float = wave_content.threat_budget if wave_content != null else WaveGenerator.calculate_phase8_threat_budget(target_w)
+	var used_t: float = float(wave_content.metadata.get("used_threat", 0.0)) if wave_content != null else 0.0
+	var rem_t: float = used_t
+	var boss_status: String = "PENDING" if (wave_content != null and wave_content.has_boss()) else "NONE"
+
+	if _battlefield_active and not _battle_enemy_groups.is_empty():
+		var has_p8_groups: bool = false
+		for g in _battle_enemy_groups:
+			if g is EnemyGroup and not (g as EnemyGroup).content_id.is_empty():
+				has_p8_groups = true
+				break
+		if has_p8_groups:
+			rem_t = CombatEngine.calculate_remaining_threat(_battle_enemy_groups)
+			var found_boss: EnemyGroup = null
+			for g in _battle_enemy_groups:
+				if g is EnemyGroup and ((g as EnemyGroup).is_boss or (g as EnemyGroup).monster_class == MonsterTaxonomy.CLASS_BOSS):
+					found_boss = g as EnemyGroup
+					break
+			if found_boss != null:
+				boss_status = "DEFEATED" if found_boss.is_defeated() else "ACTIVE"
+			elif _battle_pending_boss != null:
+				boss_status = "DEFEATED" if _battle_boss_spawned else "PENDING"
+			else:
+				boss_status = "NONE"
+
+	var lane_dist: Dictionary = (wave_content.metadata.get("lane_distribution", {"LEFT": 0, "CENTER": 0, "RIGHT": 0}) as Dictionary).duplicate(true) if wave_content != null else {"LEFT": 0, "CENTER": 0, "RIGHT": 0}
+	return {
+		"wave": target_w,
+		"threat_budget": tb,
+		"used_threat": used_t,
+		"remaining_threat": rem_t,
+		"remainder_threat": maxf(0.0, tb - used_t),
+		"family": wave_content.family_id if wave_content != null else "",
+		"basic_count": int(wave_content.metadata.get("basic_count", 0)) if wave_content != null else 0,
+		"elite_count": int(wave_content.metadata.get("elite_count", 0)) if wave_content != null else 0,
+		"boss_status": boss_status,
+		"is_boss_wave": WaveGenerator.is_boss_wave(target_w),
+		"seed": target_seed,
+		"lane_distribution": lane_dist,
+		"days_until_wave": _days_until_wave
+	}
 
 

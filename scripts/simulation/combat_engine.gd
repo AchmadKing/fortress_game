@@ -82,6 +82,18 @@ func step_simulation_tick(current_tick: int, battle_context: Dictionary = {}) ->
 		if g is EnemyGroup:
 			var eg: EnemyGroup = g as EnemyGroup
 			if not eg.is_defeated():
+				# Phase 8D Arrival Timing: grup di North Approach menunggu arrival_delay_ticks sebelum mulai maju
+				if (eg.current_zone == BattlefieldZoneScript.ZONE_OUTER_FIELD or eg.tactical_zone == 0) and eg.arrival_delay_ticks > 0:
+					eg.arrival_delay_ticks -= 1
+					events.append({
+						"type": "ENEMY_ARRIVAL_PENDING",
+						"group_id": eg.group_id,
+						"lane": eg.lane,
+						"arrival_delay_ticks": eg.arrival_delay_ticks,
+						"tick": next_tick
+					})
+					continue
+
 				var engaged_in_zone: bool = eg.tactical_zone >= 1 and _has_living_defender_in_tactical_zone(
 					eg.tactical_zone, deployments, party_heroes, party_tactical_zone
 				)
@@ -295,16 +307,24 @@ func step_simulation_tick(current_tick: int, battle_context: Dictionary = {}) ->
 	var remaining_threat: float = calculate_remaining_threat(enemy_groups)
 
 	if pending_boss != null and should_trigger_boss_spawn(remaining_threat, initial_tb, spawn_threshold, boss_already_spawned):
+		var boss_lane: String = str(battle_context.get("boss_lane", EnemyGroupScript.LANE_CENTER)).strip_edges().to_upper()
+		if not EnemyGroupScript.is_valid_lane(boss_lane):
+			boss_lane = EnemyGroupScript.LANE_CENTER
+		var boss_approach: int = maxi(1, int(battle_context.get("boss_approach_distance", 2)))
 		var boss_group: EnemyGroup = null
 		if pending_boss is EnemyGroup:
 			boss_group = (pending_boss as EnemyGroup).clone()
+			boss_group.current_zone = BattlefieldZoneScript.ZONE_OUTER_FIELD
+			boss_group.tactical_zone = 0
+			boss_group.lane = boss_lane
+			boss_group.approach_distance = maxi(1, boss_group.approach_distance)
 		elif pending_boss is BossContentDataScript:
 			boss_group = EnemyGroupScript.from_boss_content(
 				"boss_%s_tick_%d" % [(pending_boss as BossContentDataScript).id, next_tick],
 				pending_boss as BossContentDataScript,
 				BattlefieldZoneScript.ZONE_OUTER_FIELD,
-				EnemyGroupScript.LANE_CENTER,
-				2
+				boss_lane,
+				boss_approach
 			)
 		if boss_group != null:
 			enemy_groups.append(boss_group)
@@ -315,6 +335,9 @@ func step_simulation_tick(current_tick: int, battle_context: Dictionary = {}) ->
 				"type": "BOSS_SPAWNED",
 				"group_id": boss_group.group_id,
 				"content_id": boss_group.content_id,
+				"lane": boss_group.lane,
+				"tactical_zone": boss_group.tactical_zone,
+				"approach_distance": boss_group.approach_distance,
 				"remaining_threat": remaining_threat,
 				"threshold": initial_tb * spawn_threshold,
 				"tick": next_tick
@@ -341,6 +364,17 @@ func step_simulation_tick(current_tick: int, battle_context: Dictionary = {}) ->
 	var is_victory: bool = all_enemies_defeated and not wall_destroyed
 	var is_game_over: bool = wall_destroyed
 
+	var boss_status: String = "NONE"
+	var found_boss_group: EnemyGroup = null
+	for g in enemy_groups:
+		if g is EnemyGroup and ((g as EnemyGroup).is_boss or (g as EnemyGroup).monster_class == MonsterTaxonomyScript.CLASS_BOSS):
+			found_boss_group = g as EnemyGroup
+			break
+	if found_boss_group != null:
+		boss_status = "DEFEATED" if found_boss_group.is_defeated() else "ACTIVE"
+	elif pending_boss != null:
+		boss_status = "DEFEATED" if boss_already_spawned else "PENDING"
+
 	return {
 		"tick": next_tick,
 		"events": events,
@@ -348,9 +382,11 @@ func step_simulation_tick(current_tick: int, battle_context: Dictionary = {}) ->
 		"accumulated_pressure": accumulated_pressure,
 		"casualties": casualties,
 		"wall_damage": wall_damage_this_tick,
+		"initial_threat_budget": initial_tb,
 		"remaining_threat": remaining_threat,
 		"boss_spawned_now": boss_spawned_now,
 		"boss_spawned": boss_already_spawned,
+		"boss_status": boss_status,
 		"all_enemies_defeated": all_enemies_defeated,
 		"is_finished": is_finished,
 		"victory": is_victory,

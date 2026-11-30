@@ -1166,3 +1166,31 @@ func repair_defense_line(hp_amount: int = 50) -> bool:
 	if coordinator == null:
 		return false
 	return coordinator.repair_defense_line(hp_amount)
+
+
+# ==============================================================================
+# PHASE 8D: WAVE & HIDDEN STAGE DELEGATIONS
+# ==============================================================================
+
+func get_phase8d_wave_content(wave_num: int = -1, seed_val: int = -1, config: Dictionary = {}):
+	if coordinator == null:
+		return null
+	return coordinator.get_phase8d_wave_content(wave_num, seed_val, config)
+
+
+func get_hidden_stage_for_wave(wave_num: int = -1):
+	if coordinator == null:
+		return null
+	return coordinator.get_hidden_stage_for_wave(wave_num)
+
+
+func init_phase8d_battlefield(wave_num: int = -1, seed_val: int = -1, config: Dictionary = {}) -> Dictionary:
+	if coordinator == null:
+		return {"success": false, "reason": "NO_COORDINATOR"}
+	return coordinator.init_phase8d_battlefield(wave_num, seed_val, config)
+
+
+func get_wave_debug_telemetry() -> Dictionary:
+	if coordinator == null:
+		return {}
+	return coordinator.get_wave_debug_telemetry()

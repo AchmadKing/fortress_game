@@ -57,6 +57,7 @@ var _lbl_hero_daily_action: Label
 # Phase 5 Fortress & Management UI References
 var _lbl_wall_hp: Label
 var _lbl_debug_day_wave: Label
+var _lbl_debug_wave_telemetry: Label
 var _lbl_population_summary: Label
 var _lbl_worker_morale_prod: Label
 var _btn_start_battle: Button
@@ -998,6 +999,11 @@ func _build_page_debug() -> void:
 	_lbl_debug_day_wave.text = "Current Day: 1 | Current Wave: 1 | Next Wave: 1 | Days Until Arrival: 3 | Wave Status: COUNTDOWN"
 	dw_vbox.add_child(_lbl_debug_day_wave)
 
+	_lbl_debug_wave_telemetry = Label.new()
+	_lbl_debug_wave_telemetry.name = "LblDebugWaveThreatTelemetry"
+	_lbl_debug_wave_telemetry.text = "Wave: 1 | Threat Budget: 200 | Used Threat: 0 | Remaining Threat: 0\nFamily: - | Basic: 0 | Elite: 0 | Boss Status: NONE | Seed: 0 | Lanes: L:0 / C:0 / R:0"
+	dw_vbox.add_child(_lbl_debug_wave_telemetry)
+
 	# 3. Unified Wall Telemetry (Single Defense HP — No Gate / Fortress HP split)
 	var struct_panel := PanelContainer.new()
 	struct_panel.name = "DebugWallTelemetryPanel"
@@ -1232,6 +1238,24 @@ func _on_state_changed(snapshot: GameStateSnapshot) -> void:
 			next_w_num,
 			snapshot.days_until_wave,
 			snapshot.wave_arrival_status
+		]
+
+	if _lbl_debug_wave_telemetry != null and controller != null and controller.has_method("get_wave_debug_telemetry"):
+		var wt: Dictionary = controller.get_wave_debug_telemetry()
+		var lanes: Dictionary = wt.get("lane_distribution", {})
+		_lbl_debug_wave_telemetry.text = "Wave: %d | Threat Budget: %.0f | Used Threat: %.1f | Remaining Threat: %.1f\nFamily: %s | Basic: %d | Elite: %d | Boss Status: %s | Seed: %d | Lanes: L:%d / C:%d / R:%d" % [
+			int(wt.get("wave", snapshot.current_wave)),
+			float(wt.get("threat_budget", 0.0)),
+			float(wt.get("used_threat", 0.0)),
+			float(wt.get("remaining_threat", 0.0)),
+			str(wt.get("family", "-")),
+			int(wt.get("basic_count", 0)),
+			int(wt.get("elite_count", 0)),
+			str(wt.get("boss_status", "NONE")),
+			int(wt.get("seed", 0)),
+			int(lanes.get("LEFT", 0)),
+			int(lanes.get("CENTER", 0)),
+			int(lanes.get("RIGHT", 0))
 		]
 
 	# Start Battle Button state
@@ -5130,6 +5154,10 @@ func get_next_day_button() -> Button:
 
 func get_debug_day_wave_text() -> String:
 	return _lbl_debug_day_wave.text if _lbl_debug_day_wave != null else ""
+
+
+func get_debug_wave_telemetry_text() -> String:
+	return _lbl_debug_wave_telemetry.text if _lbl_debug_wave_telemetry != null else ""
 
 
 func get_debug_wall_text() -> String:

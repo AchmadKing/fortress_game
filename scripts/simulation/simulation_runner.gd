@@ -35,6 +35,12 @@ func prepare_wave(wave_num: int, seed_val: int = 12345) -> Dictionary:
 	return gen.generate_wave(wave_num, seed_val)
 
 
+## Menghasilkan WaveContentData otoritatif Phase 8D melalui WaveGenerator (Wave 1..100)
+func prepare_phase8_wave(wave_num: int, seed_val: int = 12345, registry = null, config: Dictionary = {}):
+	var gen: WaveGenerator = WaveGenerator.new()
+	return gen.generate_phase8_wave(wave_num, seed_val, registry, config)
+
+
 ## Menjalankan pertempuran multi-fase melalui CombatEngine Phase 2
 func run_battle(population: PopulationModel, heroes: Array, warehouse: Array, fortress: FortressModel, wave_data: Dictionary, seed_val: int = 42) -> Dictionary:
 	var engine: CombatEngine = CombatEngine.new()
