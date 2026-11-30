@@ -1024,14 +1024,21 @@ func simulate_battle(population: PopulationModel, heroes: Array, warehouse_equip
 	
 	# === FASE 4: WALL BREACH & SIEGE ASSAULT ===
 	# Sisa musuh yang belum tereliminasi menyerang benteng secara langsung
-	var residual_threat: int = (
-		int(enemies.get("MINION", 0)) * 2 +
-		int(enemies.get("RAIDER", 0)) * 6 +
-		int(enemies.get("BRUTE", 0)) * 16 +
-		int(enemies.get("FLYER", 0)) * 12 +
-		int(enemies.get("SIEGE", 0)) * 40 +
-		int(enemies.get("BOSS", 0)) * 120
-	)
+	var is_phase8d_wave: bool = (str(wave.get("phase", "")) == "8D")
+	var residual_threat: int = 0
+	if is_phase8d_wave:
+		var total_wave_threat: float = float(wave.get("used_threat", float(threat_budget)))
+		var total_defender_power: float = archer_power + shield_defense + spear_power + melee_total_power + float(fortress.armor)
+		residual_threat = maxi(0, int(ceil(total_wave_threat - total_defender_power)))
+	else:
+		residual_threat = (
+			int(enemies.get("MINION", 0)) * 2 +
+			int(enemies.get("RAIDER", 0)) * 6 +
+			int(enemies.get("BRUTE", 0)) * 16 +
+			int(enemies.get("FLYER", 0)) * 12 +
+			int(enemies.get("SIEGE", 0)) * 40 +
+			int(enemies.get("BOSS", 0)) * 120
+		)
 	
 	# Shield infantry menyerap sebagian residual threat sebelum mengenai tembok
 	var threat_absorbed_by_shield: int = mini(residual_threat, int(floor(shield_defense * 0.50)))
@@ -1095,17 +1102,39 @@ func simulate_battle(population: PopulationModel, heroes: Array, warehouse_equip
 		population.morale = clampi(population.morale - 12, 30, 150)
 
 	var defeated_enemies: Dictionary = {}
+	var cores_by_class: Dictionary = {}
 	if is_victory:
 		defeated_enemies = (wave["enemies"] as Dictionary).duplicate(true)
+		if is_phase8d_wave:
+			var b_cnt: int = maxi(0, int(wave.get("basic_count", 0)))
+			var e_cnt: int = maxi(0, int(wave.get("elite_count", 0)))
+			var boss_cnt: int = 1 if bool(wave.get("is_boss_wave", false)) else 0
+			if boss_cnt > 0:
+				var boss_id: String = str(wave.get("boss_ref", "boss.dullahan"))
+				if not boss_id.is_empty():
+					defeated_enemies[boss_id] = boss_cnt
+			cores_by_class = {
+				MonsterTaxonomyScript.CORE_BASIC: b_cnt,
+				MonsterTaxonomyScript.CORE_ELITE: e_cnt,
+				MonsterTaxonomyScript.CORE_BOSS: boss_cnt
+			}
 	else:
-		defeated_enemies = {
-			"MINION": minions_killed_ranged + minions_killed_melee,
-			"RAIDER": raiders_killed,
-			"BRUTE": brutes_killed,
-			"FLYER": flyers_killed,
-			"SIEGE": 0,
-			"BOSS": 0
-		}
+		if is_phase8d_wave:
+			defeated_enemies = {}
+			cores_by_class = {
+				MonsterTaxonomyScript.CORE_BASIC: 0,
+				MonsterTaxonomyScript.CORE_ELITE: 0,
+				MonsterTaxonomyScript.CORE_BOSS: 0
+			}
+		else:
+			defeated_enemies = {
+				"MINION": minions_killed_ranged + minions_killed_melee,
+				"RAIDER": raiders_killed,
+				"BRUTE": brutes_killed,
+				"FLYER": flyers_killed,
+				"SIEGE": 0,
+				"BOSS": 0
+			}
 
 	var total_defeated_count: int = 0
 	for k in defeated_enemies:
@@ -1138,6 +1167,7 @@ func simulate_battle(population: PopulationModel, heroes: Array, warehouse_equip
 		"loot_gold": int(rewards.get("loot_gold", 0)),
 		"loot_monster_core": int(rewards.get("loot_monster_core", 0)),
 		"loot_monster_material": int(rewards.get("loot_monster_material", 0)),
+		"monster_cores_by_class": cores_by_class,
 		"exp_per_hero": exp_gained_per_hero,
 		"battle_exp_total": total_battle_exp,
 		"exp_distribution": exp_distribution,

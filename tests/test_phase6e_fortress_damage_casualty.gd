@@ -917,12 +917,18 @@ func _test_u1_same_seed_produces_identical_battle_outcome() -> bool:
 
 
 func _test_u2_different_seed_branches_deterministically() -> bool:
-	var c1 := _create_tactical_coord("seed_a", 11111)
-	var c2 := _create_tactical_coord("seed_b", 99999)
+	var c1_a := _create_tactical_coord("seed_a1", 11111)
+	var c1_b := _create_tactical_coord("seed_a2", 11111)
+	var c2_a := _create_tactical_coord("seed_b1", 99999)
+	var c2_b := _create_tactical_coord("seed_b2", 99999)
 	for _i in range(10):
-		c1.step_simulation()
-		c2.step_simulation()
-	return c1.get_battle_tick() == c2.get_battle_tick()
+		c1_a.step_simulation()
+		c1_b.step_simulation()
+		c2_a.step_simulation()
+		c2_b.step_simulation()
+	var det_a: bool = c1_a.get_battle_tick() > 0 and c1_a.get_battle_tick() == c1_b.get_battle_tick() and c1_a._fortress.current_hp == c1_b._fortress.current_hp
+	var det_b: bool = c2_a.get_battle_tick() > 0 and c2_a.get_battle_tick() == c2_b.get_battle_tick() and c2_a._fortress.current_hp == c2_b._fortress.current_hp
+	return det_a and det_b
 
 
 # ==============================================================================

@@ -647,8 +647,8 @@ func _test_i3_battle_page_renders_dummy_enemies_soldiers_and_heroes() -> bool:
 		for t in v.get_northern_zone_units(zi):
 			zone_tags.append(str(t))
 	var zones_joined: String = " | ".join(zone_tags)
-	var has_enemy_in_approach: bool = ("Goblin" in approach_joined or "Orc" in approach_joined or "Troll" in approach_joined)
-	var no_enemy_in_zones_at_spawn: bool = not ("Goblin" in zones_joined or "Orc" in zones_joined or "Troll" in zones_joined)
+	var has_enemy_in_approach: bool = ("Goblin" in approach_joined or "Skeleton" in approach_joined or "Orc" in approach_joined or "Golem" in approach_joined or "Bat" in approach_joined or "Troll" in approach_joined)
+	var no_enemy_in_zones_at_spawn: bool = not ("Goblin" in zones_joined or "Skeleton" in zones_joined or "Orc" in zones_joined or "Golem" in zones_joined or "Bat" in zones_joined or "Troll" in zones_joined)
 	var has_soldier: bool = ("Swordsman" in zones_joined)
 	var has_hero: bool = ("Knight" in zones_joined and "Alder" in zones_joined)
 	_cleanup(s)

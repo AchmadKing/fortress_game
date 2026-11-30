@@ -71,6 +71,15 @@ func _init() -> void:
 	_run_test("test_g4_wave_100_boundary_does_not_generate_wave_101", _test_g4_wave_100_boundary_does_not_generate_wave_101)
 	_run_test("test_g5_debug_telemetry_reports_all_section_20_fields_without_leaking_stage", _test_g5_debug_telemetry_reports_all_section_20_fields_without_leaking_stage)
 
+	# Group H: Default Gameplay Flow Phase 8D Integration (Tests A-G)
+	_run_test("test_h1_default_wave_1_flow_uses_phase8d_tb_200", _test_h1_default_wave_1_flow_uses_phase8d_tb_200)
+	_run_test("test_h2_default_wave_1_spawned_enemies_have_valid_phase8d_metadata", _test_h2_default_wave_1_spawned_enemies_have_valid_phase8d_metadata)
+	_run_test("test_h3_benteng_preview_and_active_battle_strictly_synchronized", _test_h3_benteng_preview_and_active_battle_strictly_synchronized)
+	_run_test("test_h4_default_wave_10_flow_uses_skeleton_tb_400_and_pending_dullahan", _test_h4_default_wave_10_flow_uses_skeleton_tb_400_and_pending_dullahan)
+	_run_test("test_h5_default_wave_10_dullahan_delayed_spawn_triggers_once_at_lte_200", _test_h5_default_wave_10_dullahan_delayed_spawn_triggers_once_at_lte_200)
+	_run_test("test_h6_default_phase8d_battle_produces_zero_legacy_enemy_types", _test_h6_default_phase8d_battle_produces_zero_legacy_enemy_types)
+	_run_test("test_h7_debug_telemetry_strictly_matches_active_default_battle", _test_h7_debug_telemetry_strictly_matches_active_default_battle)
+
 	print("=== PHASE 8D SUMMARY: %d PASSED, %d FAILED ===" % [_passed, _failed])
 	quit(0 if _failed == 0 else 1)
 
@@ -950,3 +959,248 @@ func _test_g5_debug_telemetry_reports_all_section_20_fields_without_leaking_stag
 		and ("Lanes: L:" in dbg_txt) \
 		and (not ("stage" in dbg_txt.to_lower()))
 	return ok_txt
+
+
+# ==============================================================================
+# GROUP H: DEFAULT GAMEPLAY FLOW PHASE 8D INTEGRATION (TESTS A - G)
+# ==============================================================================
+
+## Test A — Default Wave 1: next_day() -> inspect_wave() / arrival -> start_battle(true) => TB = 200 (not 25)
+func _test_h1_default_wave_1_flow_uses_phase8d_tb_200() -> bool:
+	var coord := GameCoordinator.new()
+	coord.start_new_session("test_h1_default_w1", 12345)
+
+	# Jalur normal: next_day() 3x memicu kedatangan Wave 1 (WAVE_PREVIEW)
+	coord.next_day()
+	coord.next_day()
+	var arr := coord.next_day()
+	if not bool(arr.get("wave_arrived", false)):
+		return false
+	if coord.get_current_state().game_phase != "WAVE_PREVIEW":
+		return false
+	if int(coord.get_current_state().current_wave_data.get("threat_budget", 0)) != 200:
+		return false
+
+	# Jalur normal: start_battle(true) -> active Phase 8D battlefield
+	if not coord.start_battle(true):
+		return false
+	var snap := coord.get_current_state()
+	if int(snap.current_wave_data.get("threat_budget", 0)) != 200:
+		return false
+	if str(snap.current_wave_data.get("phase", "")) != "8D":
+		return false
+	if coord.get_battle_enemy_groups().is_empty():
+		return false
+	return true
+
+
+## Test B — Default Wave 1 enemy metadata: content_id != "", family_id != "", threat_cost > 0, valid lane & movement
+func _test_h2_default_wave_1_spawned_enemies_have_valid_phase8d_metadata() -> bool:
+	var coord := GameCoordinator.new()
+	coord.start_new_session("test_h2_meta", 12345)
+	if not coord.inspect_wave():
+		return false
+	if not coord.start_battle(true):
+		return false
+
+	var groups: Array = coord.get_battle_enemy_groups()
+	if groups.is_empty():
+		return false
+
+	var seen_families: Dictionary = {}
+	for g in groups:
+		var eg: EnemyGroup = g as EnemyGroup
+		if eg == null:
+			return false
+		if eg.content_id.is_empty() or eg.family_id.is_empty():
+			return false
+		if eg.threat_cost_per_unit <= 0.0:
+			return false
+		if not EnemyGroup.is_valid_lane(eg.lane):
+			return false
+		if eg.movement_domain.is_empty():
+			return false
+		if eg.tactical_zone != 0 or eg.current_zone != BattlefieldZone.ZONE_OUTER_FIELD:
+			return false
+		seen_families[eg.family_id] = true
+
+	return seen_families.size() == 1
+
+
+## Test C — Benteng Preview == Active Battle synchronization (TB, family, basic, elite, lanes)
+func _test_h3_benteng_preview_and_active_battle_strictly_synchronized() -> bool:
+	var coord := GameCoordinator.new()
+	coord.start_new_session("test_h3_sync", 2026)
+
+	var preview: Dictionary = coord.get_next_wave_intel()
+	if int(preview.get("threat_budget", 0)) != 200:
+		return false
+	if not coord.inspect_wave():
+		return false
+	if not coord.start_battle(true):
+		return false
+
+	var groups: Array = coord.get_battle_enemy_groups()
+	var active_basic: int = 0
+	var active_elite: int = 0
+	var active_fam: String = ""
+	var active_lanes: Dictionary = {"LEFT": 0, "CENTER": 0, "RIGHT": 0}
+	for g in groups:
+		var eg: EnemyGroup = g as EnemyGroup
+		active_fam = eg.family_id
+		if eg.monster_class == MonsterTaxonomy.CLASS_ELITE:
+			active_elite += eg.quantity
+		else:
+			active_basic += eg.quantity
+		active_lanes[eg.lane] = int(active_lanes[eg.lane]) + eg.quantity
+
+	var active_tb: int = int(coord.get_current_state().current_wave_data.get("threat_budget", 0))
+	return active_tb == int(preview.get("threat_budget", -1)) \
+		and active_fam == str(preview.get("family", "")) \
+		and active_basic == int(preview.get("basic_count", -1)) \
+		and active_elite == int(preview.get("elite_count", -1)) \
+		and active_lanes == (preview.get("lane_distribution", {}) as Dictionary)
+
+
+## Test D — Default Wave 10: inspect_wave(10) -> start_battle(true) => TB=400, skeleton, B=240, E=6, Boss=PENDING
+func _test_h4_default_wave_10_flow_uses_skeleton_tb_400_and_pending_dullahan() -> bool:
+	var coord := GameCoordinator.new()
+	coord.start_new_session("test_h4_w10", 777)
+	if not coord.inspect_wave(10):
+		return false
+	if not coord.start_battle(true):
+		return false
+
+	var tel: Dictionary = coord.get_wave_debug_telemetry()
+	if int(tel.get("wave", 0)) != 10:
+		return false
+	if not is_equal_approx(float(tel.get("threat_budget", 0.0)), 400.0):
+		return false
+	if str(tel.get("family", "")) != MonsterTaxonomy.FAMILY_SKELETON:
+		return false
+	if int(tel.get("basic_count", 0)) != 240 or int(tel.get("elite_count", 0)) != 6:
+		return false
+	if str(tel.get("boss_status", "")) != "PENDING":
+		return false
+
+	# Boss belum boleh spawn di awal battle
+	for g in coord.get_battle_enemy_groups():
+		var eg: EnemyGroup = g as EnemyGroup
+		if eg.is_boss or eg.monster_class == MonsterTaxonomy.CLASS_BOSS:
+			return false
+	return true
+
+
+## Test E — Default Wave 10 Dullahan trigger: regular kills hingga remaining threat <= 200 => tepat 1 Dullahan ACTIVE
+func _test_h5_default_wave_10_dullahan_delayed_spawn_triggers_once_at_lte_200() -> bool:
+	var coord := GameCoordinator.new()
+	coord.start_new_session("test_h5_boss_trig", 777)
+	if not coord.inspect_wave(10):
+		return false
+	if not coord.start_battle(true):
+		return false
+
+	# Kurangi regular threat sampai <= 200.0 (<= 50% of 400)
+	for g in coord.get_battle_enemy_groups():
+		var eg: EnemyGroup = g as EnemyGroup
+		if CombatEngine.calculate_remaining_threat(coord.get_battle_enemy_groups()) > 200.0:
+			var rem_over: float = CombatEngine.calculate_remaining_threat(coord.get_battle_enemy_groups()) - 195.0
+			var to_kill: int = mini(eg.quantity, int(ceil(rem_over / maxf(0.1, eg.threat_cost_per_unit))))
+			eg.apply_damage(to_kill * eg.base_hp_per_unit)
+
+	coord.step_simulation()
+	var tel := coord.get_wave_debug_telemetry()
+	if str(tel.get("boss_status", "")) != "ACTIVE":
+		return false
+
+	var boss_count: int = 0
+	for g in coord.get_battle_enemy_groups():
+		var eg: EnemyGroup = g as EnemyGroup
+		if eg.is_boss:
+			boss_count += 1
+			if eg.content_id != Phase8BMonsterCatalog.ID_BOSS_DULLAHAN or eg.family_id != MonsterTaxonomy.FAMILY_SKELETON:
+				return false
+	if boss_count != 1:
+		return false
+
+	# Bunuh sisa regular monster -> tidak boleh spawn Dullahan kedua
+	for g in coord.get_battle_enemy_groups():
+		var eg: EnemyGroup = g as EnemyGroup
+		if not eg.is_boss:
+			eg.apply_damage(eg.current_hp_pool)
+	coord.step_simulation()
+
+	var boss_count_after: int = 0
+	for g in coord.get_battle_enemy_groups():
+		if (g as EnemyGroup).is_boss:
+			boss_count_after += 1
+	return boss_count_after == 1
+
+
+## Test F — No legacy enemy types in default Phase 8D battle
+func _test_h6_default_phase8d_battle_produces_zero_legacy_enemy_types() -> bool:
+	var forbidden: Array[String] = [
+		"MINION", "RAIDER", "BRUTE", "FLYER", "SIEGE",
+		"GOBLIN_SWARM", "ORC_FRONTLINE", "TROLL_TANK", "FLYING_BYPASS", "SIEGE_MONSTER"
+	]
+	for w in [1, 5, 10, 20]:
+		var coord := GameCoordinator.new()
+		coord.start_new_session("test_h6_no_legacy_%d" % w, 1000 + w)
+		if not coord.inspect_wave(w):
+			return false
+		if not coord.start_battle(true):
+			return false
+
+		var wave_enemies: Dictionary = coord.get_current_state().current_wave_data.get("enemies", {})
+		for k in wave_enemies:
+			if str(k).to_upper() in forbidden:
+				printerr("Legacy wave key found on W%d: %s" % [w, str(k)])
+				return false
+
+		for g in coord.get_battle_enemy_groups():
+			var eg: EnemyGroup = g as EnemyGroup
+			if eg.enemy_type.to_upper() in forbidden:
+				printerr("Legacy enemy_type found on W%d: %s" % [w, eg.enemy_type])
+				return false
+	return true
+
+
+## Test G — Debug telemetry strictly matches active default battle (including live remaining threat & UI)
+func _test_h7_debug_telemetry_strictly_matches_active_default_battle() -> bool:
+	var coord := GameCoordinator.new()
+	coord.start_new_session("test_h7_dbg_sync", 4242)
+	var ctrl := GameController.new()
+	ctrl.coordinator = coord
+	var view := PrototypeDebugView.new()
+	root.add_child(view)
+	view.setup(coord, ctrl)
+
+	var pre_intel := ctrl.get_next_wave_intel()
+	ctrl.inspect_wave()
+	ctrl.start_battle(true)
+
+	var groups: Array = coord.get_battle_enemy_groups()
+	var live_rem_before: float = CombatEngine.calculate_remaining_threat(groups)
+	var tel_before: Dictionary = ctrl.get_wave_debug_telemetry()
+
+	# Kurangi sebagian musuh di active battle -> Remaining Threat pada Debug Telemetry WAJIB ikut turun!
+	var first_eg: EnemyGroup = groups[0] as EnemyGroup
+	first_eg.apply_damage(first_eg.base_hp_per_unit * mini(first_eg.quantity, 5))
+	var live_rem_after: float = CombatEngine.calculate_remaining_threat(groups)
+	var tel_after: Dictionary = ctrl.get_wave_debug_telemetry()
+
+	var ok: bool = int(tel_before.get("wave", 0)) == 1 \
+		and is_equal_approx(float(tel_before.get("threat_budget", 0.0)), 200.0) \
+		and str(tel_before.get("family", "")) == str(pre_intel.get("family", "")) \
+		and int(tel_before.get("basic_count", 0)) == int(pre_intel.get("basic_count", -1)) \
+		and int(tel_before.get("elite_count", 0)) == int(pre_intel.get("elite_count", -1)) \
+		and is_equal_approx(float(tel_before.get("remaining_threat", -1.0)), live_rem_before) \
+		and is_equal_approx(float(tel_after.get("remaining_threat", -1.0)), live_rem_after) \
+		and live_rem_after < live_rem_before \
+		and ("Threat: 200" in view.get_benteng_next_wave_text()) \
+		and ("Threat Budget: 200" in view.get_debug_wave_telemetry_text())
+
+	root.remove_child(view)
+	view.free()
+	ctrl.free()
+	return ok

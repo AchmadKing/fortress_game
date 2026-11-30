@@ -1211,10 +1211,10 @@ func next_day() -> Dictionary:
 	if _days_until_wave > 0:
 		_days_until_wave -= 1
 
-	# 4. Check Wave Arrival (countdown == 0 -> enter WAVE_PREVIEW)
+	# 4. Check Wave Arrival (countdown == 0 -> enter WAVE_PREVIEW using Phase 8D wave runtime)
 	var wave_arrived: bool = (_days_until_wave <= 0)
 	if wave_arrived:
-		_current_wave_data = _simulation_runner.prepare_wave(_current_wave_num, _session_seed + _current_wave_num)
+		_prepare_active_phase8d_wave()
 		_state_machine.transition_to(GameplayStateMachine.STATE_WAVE_PREVIEW)
 
 	# 5. Update preview, snapshot & emit reactive state_changed
@@ -2151,12 +2151,20 @@ func set_party_leader(hero_id: String, party_id: String) -> bool:
 
 
 ## Inspeksi gelombang ancaman berikutnya (transisi PREPARATION -> WAVE_PREVIEW)
-func inspect_wave() -> bool:
+## Mendukung custom_wave_num opsional (1..100) untuk inspeksi wave tertentu sambil tetap menggunakan Phase 8D runtime.
+func inspect_wave(custom_wave_num: int = -1) -> bool:
 	if _state_machine.current_state != GameplayStateMachine.STATE_PREPARATION:
 		return false
+	if custom_wave_num >= 1:
+		if not WaveGenerator.is_valid_mvp_wave(custom_wave_num):
+			return false
+		if _current_wave_num != custom_wave_num:
+			_current_wave_num = custom_wave_num
+			_phase8d_wave_content = null
+			_current_wave_data = {}
 	if not _state_machine.transition_to(GameplayStateMachine.STATE_WAVE_PREVIEW):
 		return false
-	_current_wave_data = _simulation_runner.prepare_wave(_current_wave_num, _session_seed + _current_wave_num)
+	_prepare_active_phase8d_wave()
 	_update_snapshot()
 	state_changed.emit(_current_state.clone())
 	return true
@@ -2222,7 +2230,7 @@ func execute_battle(seed_val: int = 42) -> Dictionary:
 		return {}
 	
 	if _current_wave_data.is_empty():
-		_current_wave_data = _simulation_runner.prepare_wave(_current_wave_num, _session_seed + _current_wave_num)
+		_prepare_active_phase8d_wave()
 		
 	var battle_seed: int = seed_val + _current_wave_num
 	var battle_population: PopulationModel = _population.clone()
@@ -2562,9 +2570,9 @@ func step_simulation() -> bool:
 	_current_state.battle_tick = _battle_tick
 
 	if _combat_engine != null and _battlefield_active:
-		# Inisialisasi kelompok musuh jika belum ada tapi berada dalam wave aktif
-		if _battle_enemy_groups.is_empty() and not _current_wave_data.is_empty():
-			_battle_enemy_groups = EnemyArchetype.map_wave_to_enemy_groups(_current_wave_data, _session_seed + _current_wave_num * 131)
+		# Inisialisasi kelompok musuh Phase 8D jika belum ada saat berada dalam battle aktif
+		if _battle_enemy_groups.is_empty():
+			init_phase8d_battlefield(_current_wave_num, _battle_wave_seed)
 
 		var p1 := get_party(PartyModel.PARTY_1_ID)
 		var p_zone: String = p1.current_zone if p1 != null else BattlefieldZone.ZONE_GATE
@@ -3376,34 +3384,49 @@ func repair_structure(target: String, hp_amount: int) -> bool:
 	return true
 
 
-## Read-model intelijen gelombang berikutnya (tanpa mutasi state) untuk tampilan halaman Benteng
+## Read-model intelijen gelombang berikutnya (tanpa mutasi state gameplay) untuk tampilan halaman Benteng.
+## Menggunakan exact same Phase 8D WaveContentData yang digunakan oleh inspect_wave(), start_battle(), dan Debug Telemetry.
 func get_next_wave_intel() -> Dictionary:
-	var wave_data: Dictionary = {}
-	if _current_state != null and not _current_state.current_wave_data.is_empty():
-		wave_data = _current_state.current_wave_data.duplicate(true)
-	elif _wave_gen != null:
-		wave_data = _wave_gen.generate_wave(_current_wave_num, _session_seed)
+	var wc: WaveContentData = _ensure_active_phase8d_wave_content()
+	if wc == null:
+		return {}
 
-	var enemies: Dictionary = (wave_data.get("enemies", {}) as Dictionary).duplicate(true)
-	var total_qty: int = 0
+	var threat: int = int(wc.threat_budget)
+	var used_threat: float = float(wc.metadata.get("used_threat", 0.0))
+	var remainder_threat: float = float(wc.metadata.get("remainder_threat", 0.0))
+	var basic_id: String = str(wc.metadata.get("basic_enemy_id", ""))
+	var basic_count: int = int(wc.metadata.get("basic_count", 0))
+	var elite_id: String = str(wc.metadata.get("elite_enemy_id", ""))
+	var elite_count: int = int(wc.metadata.get("elite_count", 0))
+
+	var basic_name: String = basic_id
+	var elite_name: String = elite_id
+	if _content_registry != null:
+		var b_obj = _content_registry.get_enemy(basic_id) if not basic_id.is_empty() else null
+		if b_obj != null:
+			basic_name = b_obj.display_name
+		var e_obj = _content_registry.get_enemy(elite_id) if not elite_id.is_empty() else null
+		if e_obj != null:
+			elite_name = e_obj.display_name
+
+	var enemies: Dictionary = {}
+	if not basic_id.is_empty() and basic_count > 0:
+		enemies[basic_id] = basic_count
+	if not elite_id.is_empty() and elite_count > 0:
+		enemies[elite_id] = elite_count
+
+	var is_boss_w: bool = wc.has_boss()
+	var boss_name: String = ""
+	if is_boss_w and _content_registry != null:
+		var boss_obj = _content_registry.get_boss(wc.boss_ref)
+		boss_name = boss_obj.display_name if boss_obj != null else wc.boss_ref
+
+	var total_qty: int = basic_count + elite_count
 	var traits: Array[String] = []
-	for k in enemies:
-		var cnt: int = int(enemies[k])
-		total_qty += maxi(0, cnt)
-		if cnt > 0:
-			match str(k):
-				"BOSS": traits.append("BOSS")
-				"SIEGE": traits.append("SIEGE_BREAKER")
-				"FLYER": traits.append("AIRBORNE")
-				"BRUTE": traits.append("HEAVY_ARMOR")
-	var threat: int = int(wave_data.get("threat_budget", 0))
-	var difficulty: String = "LOW"
-	if threat >= 250 or int(enemies.get("BOSS", 0)) > 0:
-		difficulty = "EXTREME"
-	elif threat >= 120:
-		difficulty = "HIGH"
-	elif threat >= 60:
-		difficulty = "MODERATE"
+	for t in wc.special_traits:
+		traits.append(str(t))
+
+	var difficulty: String = str(wc.preview_metadata.get("difficulty_label", "STANDARD"))
 	var arrival_countdown_text: String = ""
 	if _days_until_wave <= 0:
 		arrival_countdown_text = "WAVE %d ARRIVING" % _current_wave_num
@@ -3411,17 +3434,38 @@ func get_next_wave_intel() -> Dictionary:
 		arrival_countdown_text = "Arrival in 1 Day"
 	else:
 		arrival_countdown_text = "Arrival in %d Days" % _days_until_wave
+
 	return {
-		"wave": _current_wave_num,
+		"phase": "8D",
+		"wave": wc.wave_number,
 		"current_day": _current_day,
 		"days_until_wave": _days_until_wave,
 		"is_wave_arriving": _days_until_wave <= 0,
 		"wave_status": get_wave_arrival_status(),
 		"arrival_countdown_text": arrival_countdown_text,
 		"threat_budget": threat,
+		"threat_budget_exact": wc.threat_budget,
+		"used_threat": used_threat,
+		"remainder_threat": remainder_threat,
+		"family": wc.family_id,
+		"basic_enemy_id": basic_id,
+		"basic_name": basic_name,
+		"basic_count": basic_count,
+		"basic_threat_used": float(wc.metadata.get("basic_threat_used", 0.0)),
+		"elite_enemy_id": elite_id,
+		"elite_name": elite_name,
+		"elite_count": elite_count,
+		"elite_threat_used": float(wc.metadata.get("elite_threat_used", 0.0)),
+		"is_boss_wave": is_boss_w,
+		"boss_ref": wc.boss_ref,
+		"boss_name": boss_name,
+		"boss_status": "PENDING" if is_boss_w else "NONE",
 		"difficulty": difficulty,
 		"enemies": enemies,
 		"total_enemies": total_qty,
+		"lane_distribution": (wc.metadata.get("lane_distribution", {"LEFT": 0, "CENTER": 0, "RIGHT": 0}) as Dictionary).duplicate(true),
+		"arrival_timing": wc.arrival_timing.duplicate(true),
+		"seed": int(wc.metadata.get("seed", _battle_wave_seed)),
 		"special_traits": traits,
 		"arrival": "NORTH -> SOUTH (Approach Lanes: LEFT / CENTER / RIGHT -> Wall)"
 	}
@@ -3902,14 +3946,19 @@ func _update_snapshot() -> void:
 # PHASE 6E: TACTICAL BATTLE & CASUALTY RESOLUTION API
 # ==============================================================================
 
-## Menginisialisasi grup musuh di medan pertempuran (Phase 6E).
+## Menginisialisasi grup musuh di medan pertempuran.
+## Default gameplay path (tanpa custom legacy wave_data) selalu menggunakan Phase 8D Wave Runtime.
+## Jika caller test legacy secara eksplisit menyuntikkan wave_data non-8D, tetap kompatibel dengan Phase 6E.
 func init_battlefield(wave_data: Dictionary = {}) -> void:
-	_battlefield_active = true
-	if not wave_data.is_empty():
-		_current_wave_data = wave_data.duplicate(true)
-	elif _current_wave_data.is_empty():
-		_current_wave_data = _simulation_runner.prepare_wave(_current_wave_num, _session_seed + _current_wave_num)
+	if wave_data.is_empty() or str(wave_data.get("phase", "")) == "8D":
+		var target_w: int = int(wave_data.get("wave", _current_wave_num)) if not wave_data.is_empty() else _current_wave_num
+		var target_seed: int = int(wave_data.get("seed", _battle_wave_seed)) if (not wave_data.is_empty() and wave_data.has("seed")) else (_battle_wave_seed if (_phase8d_wave_content != null and _phase8d_wave_content.wave_number == target_w) else (_session_seed + target_w))
+		init_phase8d_battlefield(target_w, target_seed)
+		return
 
+	# Explicit legacy test fixture fallback (mis. test_phase6e yang menyuntikkan {"enemies": {"MINION": 2}})
+	_battlefield_active = true
+	_current_wave_data = wave_data.duplicate(true)
 	_battle_initial_wall_hp = _fortress.current_hp if _fortress != null else 1000
 	_battle_initial_deployment_counts.clear()
 	for comp in _active_deployments:
@@ -3987,6 +4036,73 @@ func get_content_registry() -> ContentRegistry:
 	return _content_registry.clone()
 
 
+## Single source of truth internal untuk menyiapkan/memastikan WaveContentData Phase 8D aktif.
+## Digunakan bersama oleh next_day(), inspect_wave(), get_next_wave_intel(), start_battle(), dan get_wave_debug_telemetry().
+func _ensure_active_phase8d_wave_content(wave_num: int = -1, seed_val: int = -1, config: Dictionary = {}) -> WaveContentData:
+	var target_w: int = clampi(wave_num if wave_num >= 1 else _current_wave_num, WaveGenerator.MIN_WAVE_NUMBER, WaveGenerator.MAX_WAVE_NUMBER)
+	var use_existing_seed: bool = (seed_val < 0 and _phase8d_wave_content != null and _phase8d_wave_content.wave_number == target_w and config.is_empty())
+	var target_seed: int = _battle_wave_seed if use_existing_seed else (seed_val if seed_val >= 0 else (_session_seed + target_w))
+	if _phase8d_wave_content == null or _phase8d_wave_content.wave_number != target_w or _battle_wave_seed != target_seed or not config.is_empty():
+		var eff_cfg: Dictionary = config if not config.is_empty() else _phase8d_wave_config
+		if _content_registry == null:
+			_content_registry = Phase8BMonsterCatalog.create_populated_registry()
+			ProgressionStageData.register_default_hidden_stages(_content_registry, false)
+		var generated: WaveContentData = null
+		if _simulation_runner != null and _simulation_runner.has_method("prepare_phase8_wave"):
+			generated = _simulation_runner.prepare_phase8_wave(target_w, target_seed, _content_registry, eff_cfg)
+		else:
+			if _wave_gen == null:
+				_wave_gen = WaveGenerator.new()
+			generated = _wave_gen.generate_phase8_wave(target_w, target_seed, _content_registry, eff_cfg)
+		_phase8d_wave_content = generated
+		_battle_wave_seed = target_seed
+	return _phase8d_wave_content
+
+
+func _build_phase8d_wave_dictionary(wc: WaveContentData, seed_val: int) -> Dictionary:
+	if wc == null:
+		return {}
+	var basic_id: String = str(wc.metadata.get("basic_enemy_id", ""))
+	var basic_count: int = int(wc.metadata.get("basic_count", 0))
+	var elite_id: String = str(wc.metadata.get("elite_enemy_id", ""))
+	var elite_count: int = int(wc.metadata.get("elite_count", 0))
+	var enemies_map: Dictionary = {}
+	if not basic_id.is_empty() and basic_count > 0:
+		enemies_map[basic_id] = basic_count
+	if not elite_id.is_empty() and elite_count > 0:
+		enemies_map[elite_id] = elite_count
+	return {
+		"phase": "8D",
+		"wave": wc.wave_number,
+		"wave_id": wc.wave_id,
+		"family_id": wc.family_id,
+		"threat_budget": int(wc.threat_budget),
+		"threat_budget_exact": wc.threat_budget,
+		"used_threat": float(wc.metadata.get("used_threat", 0.0)),
+		"remainder_threat": float(wc.metadata.get("remainder_threat", 0.0)),
+		"basic_enemy_id": basic_id,
+		"basic_count": basic_count,
+		"basic_threat_used": float(wc.metadata.get("basic_threat_used", 0.0)),
+		"elite_enemy_id": elite_id,
+		"elite_count": elite_count,
+		"elite_threat_used": float(wc.metadata.get("elite_threat_used", 0.0)),
+		"is_boss_wave": wc.has_boss(),
+		"boss_ref": wc.boss_ref,
+		"boss_status": "PENDING" if wc.has_boss() else "NONE",
+		"seed": seed_val,
+		"lane_distribution": (wc.metadata.get("lane_distribution", {"LEFT": 0, "CENTER": 0, "RIGHT": 0}) as Dictionary).duplicate(true),
+		"arrival_timing": wc.arrival_timing.duplicate(true),
+		"enemies": enemies_map
+	}
+
+
+func _prepare_active_phase8d_wave(wave_num: int = -1, seed_val: int = -1, config: Dictionary = {}) -> WaveContentData:
+	var wc: WaveContentData = _ensure_active_phase8d_wave_content(wave_num, seed_val, config)
+	if wc != null:
+		_current_wave_data = _build_phase8d_wave_dictionary(wc, _battle_wave_seed)
+	return wc
+
+
 ## Menghasilkan WaveContentData otoritatif Phase 8D untuk wave 1..100 secara deterministik.
 func get_phase8d_wave_content(wave_num: int = -1, seed_val: int = -1, config: Dictionary = {}) -> WaveContentData:
 	var target_w: int = wave_num if wave_num >= 1 else _current_wave_num
@@ -4013,11 +4129,13 @@ func get_hidden_stage_for_wave(wave_num: int = -1) -> ProgressionStageData:
 ## (TC dari ContentRegistry, 90/10 Basic/Elite, 1 family/wave, Boss pending <= 50% remaining threat).
 func init_phase8d_battlefield(wave_num: int = -1, seed_val: int = -1, config: Dictionary = {}) -> Dictionary:
 	var target_w: int = wave_num if wave_num >= 1 else _current_wave_num
-	var target_seed: int = seed_val if seed_val >= 0 else (_session_seed + target_w)
-	var wave_content: WaveContentData = get_phase8d_wave_content(target_w, target_seed, config)
+	if not WaveGenerator.is_valid_mvp_wave(target_w):
+		return {"success": false, "reason": "INVALID_WAVE_NUMBER"}
+	var wave_content: WaveContentData = _ensure_active_phase8d_wave_content(target_w, seed_val, config)
 	if wave_content == null:
 		return {"success": false, "reason": "INVALID_WAVE_NUMBER"}
 
+	var target_seed: int = _battle_wave_seed
 	var ctx: Dictionary = _wave_gen.build_battle_runtime_context(wave_content, _content_registry, target_seed, config)
 	if not bool(ctx.get("success", false)):
 		return ctx
@@ -4033,19 +4151,7 @@ func init_phase8d_battlefield(wave_num: int = -1, seed_val: int = -1, config: Di
 	_battle_initial_threat_budget = float(ctx.get("initial_threat_budget", wave_content.threat_budget))
 	_battle_boss_spawn_threshold_ratio = float(ctx.get("boss_spawn_threshold_ratio", WaveGenerator.DEFAULT_BOSS_SPAWN_THRESHOLD_RATIO))
 
-	_current_wave_data = {
-		"wave": wave_content.wave_number,
-		"wave_id": wave_content.wave_id,
-		"family_id": wave_content.family_id,
-		"threat_budget": int(wave_content.threat_budget),
-		"threat_budget_exact": wave_content.threat_budget,
-		"used_threat": float(ctx.get("used_threat", 0.0)),
-		"remainder_threat": float(ctx.get("remainder_threat", 0.0)),
-		"is_boss_wave": wave_content.has_boss(),
-		"seed": target_seed,
-		"lane_distribution": (ctx.get("lane_distribution", {}) as Dictionary).duplicate(true),
-		"enemies": {}
-	}
+	_current_wave_data = _build_phase8d_wave_dictionary(wave_content, target_seed)
 
 	_battle_initial_wall_hp = _fortress.current_hp if _fortress != null else 1000
 	_battle_initial_deployment_counts.clear()
@@ -4072,28 +4178,48 @@ func init_phase8d_battlefield(wave_num: int = -1, seed_val: int = -1, config: Di
 
 
 ## Read-model telemetry khusus halaman DEBUG (Section 20 Phase 8D).
-## Tidak mengekspos Stage sebagai player-facing UI.
+## Selalu sinkron dengan active wave / active battle (tidak mengekspos Stage sebagai player-facing UI).
 func get_wave_debug_telemetry() -> Dictionary:
-	var target_w: int = clampi(_current_wave_num, WaveGenerator.MIN_WAVE_NUMBER, WaveGenerator.MAX_WAVE_NUMBER)
-	var target_seed: int = _battle_wave_seed if (_phase8d_wave_content != null and _phase8d_wave_content.wave_number == target_w) else (_session_seed + target_w)
-	if _phase8d_wave_content == null or _phase8d_wave_content.wave_number != target_w:
-		_phase8d_wave_content = get_phase8d_wave_content(target_w, target_seed)
-		_battle_wave_seed = target_seed
-	var wave_content: WaveContentData = _phase8d_wave_content
+	var wave_content: WaveContentData = _ensure_active_phase8d_wave_content()
+	var target_w: int = wave_content.wave_number if wave_content != null else clampi(_current_wave_num, WaveGenerator.MIN_WAVE_NUMBER, WaveGenerator.MAX_WAVE_NUMBER)
+	var target_seed: int = _battle_wave_seed
 
 	var tb: float = wave_content.threat_budget if wave_content != null else WaveGenerator.calculate_phase8_threat_budget(target_w)
 	var used_t: float = float(wave_content.metadata.get("used_threat", 0.0)) if wave_content != null else 0.0
 	var rem_t: float = used_t
+	var fam: String = wave_content.family_id if wave_content != null else ""
+	var basic_c: int = int(wave_content.metadata.get("basic_count", 0)) if wave_content != null else 0
+	var elite_c: int = int(wave_content.metadata.get("elite_count", 0)) if wave_content != null else 0
 	var boss_status: String = "PENDING" if (wave_content != null and wave_content.has_boss()) else "NONE"
+	var lane_dist: Dictionary = (wave_content.metadata.get("lane_distribution", {"LEFT": 0, "CENTER": 0, "RIGHT": 0}) as Dictionary).duplicate(true) if wave_content != null else {"LEFT": 0, "CENTER": 0, "RIGHT": 0}
 
 	if _battlefield_active and not _battle_enemy_groups.is_empty():
 		var has_p8_groups: bool = false
+		var live_lanes: Dictionary = {"LEFT": 0, "CENTER": 0, "RIGHT": 0}
+		var live_basic: int = 0
+		var live_elite: int = 0
 		for g in _battle_enemy_groups:
-			if g is EnemyGroup and not (g as EnemyGroup).content_id.is_empty():
-				has_p8_groups = true
-				break
+			if g is EnemyGroup:
+				var eg: EnemyGroup = g as EnemyGroup
+				if not eg.content_id.is_empty():
+					has_p8_groups = true
+					if fam.is_empty() and not eg.family_id.is_empty():
+						fam = eg.family_id
+				if not eg.is_boss and eg.monster_class != MonsterTaxonomy.CLASS_BOSS:
+					var init_q: int = int(_battle_initial_enemy_counts.get(eg.group_id, eg.quantity))
+					if eg.monster_class == MonsterTaxonomy.CLASS_ELITE:
+						live_elite += init_q
+					else:
+						live_basic += init_q
+					if EnemyGroup.is_valid_lane(eg.lane):
+						live_lanes[eg.lane] = int(live_lanes[eg.lane]) + init_q
 		if has_p8_groups:
+			if _battle_initial_threat_budget > 0.0:
+				tb = _battle_initial_threat_budget
 			rem_t = CombatEngine.calculate_remaining_threat(_battle_enemy_groups)
+			basic_c = live_basic
+			elite_c = live_elite
+			lane_dist = live_lanes
 			var found_boss: EnemyGroup = null
 			for g in _battle_enemy_groups:
 				if g is EnemyGroup and ((g as EnemyGroup).is_boss or (g as EnemyGroup).monster_class == MonsterTaxonomy.CLASS_BOSS):
@@ -4106,16 +4232,15 @@ func get_wave_debug_telemetry() -> Dictionary:
 			else:
 				boss_status = "NONE"
 
-	var lane_dist: Dictionary = (wave_content.metadata.get("lane_distribution", {"LEFT": 0, "CENTER": 0, "RIGHT": 0}) as Dictionary).duplicate(true) if wave_content != null else {"LEFT": 0, "CENTER": 0, "RIGHT": 0}
 	return {
 		"wave": target_w,
 		"threat_budget": tb,
 		"used_threat": used_t,
 		"remaining_threat": rem_t,
 		"remainder_threat": maxf(0.0, tb - used_t),
-		"family": wave_content.family_id if wave_content != null else "",
-		"basic_count": int(wave_content.metadata.get("basic_count", 0)) if wave_content != null else 0,
-		"elite_count": int(wave_content.metadata.get("elite_count", 0)) if wave_content != null else 0,
+		"family": fam,
+		"basic_count": basic_c,
+		"elite_count": elite_c,
 		"boss_status": boss_status,
 		"is_boss_wave": WaveGenerator.is_boss_wave(target_w),
 		"seed": target_seed,

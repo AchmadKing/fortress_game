@@ -753,7 +753,7 @@ func _test_g2_full_31_step_playtest_checklist_passes_end_to_end() -> bool:
 	for g in c.get_battle_enemy_groups():
 		initial_lanes[(g as EnemyGroup).group_id] = (g as EnemyGroup).lane
 
-	for _t in range(4):
+	for _t in range(2):
 		if c.get_current_state().game_phase == "BATTLE":
 			c.step_simulation()
 

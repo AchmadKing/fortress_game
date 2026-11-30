@@ -146,8 +146,8 @@ static func from_enemy_content(
 ) -> EnemyGroup:
 	if data == null:
 		return null
-	var legacy_type: String = data.legacy_archetype_ref if not data.legacy_archetype_ref.is_empty() else data.id.to_upper()
-	var eg := EnemyGroup.new(p_group_id, legacy_type, p_quantity, p_current_zone, false, p_lane, p_approach_distance)
+	var content_type: String = data.id.to_upper()
+	var eg := EnemyGroup.new(p_group_id, content_type, p_quantity, p_current_zone, false, p_lane, p_approach_distance)
 	eg.arrival_delay_ticks = maxi(0, p_arrival_delay_ticks)
 	eg.content_id = data.id
 	eg.family_id = data.family_id

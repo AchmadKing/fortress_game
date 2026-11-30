@@ -64,7 +64,7 @@ NEXT SUB-PHASE
 | **8A** | **Content Data Foundation** | `PASS` (`COMPLETED / VERIFIED`) | Fondasi data-driven murni (`ContentId`, Enemy/Boss/Hero/Wave/Hidden Stage schemas, `ContentRegistry`, validasi ketat, kompatibilitas serialisasi/snapshot, dan suite test 8A — 21/21 PASS; Full Regression 35/35 suites / 1.457 tests PASS; Smoke Playtest ALL PASS). |
 | **8B** | **Enemy & Boss Content** | `PASS` (`COMPLETED / VERIFIED`) | 5 Basic (`Goblin`, `Skeleton`, `Orc`, `Golem`, `Bat`), 5 Elite (`Goblin Warlord`, `Skeleton Knight`, `Orc Berserker`, `Crystal Golem`, `Bloodwing Bat`), 1 Boss (`Dullahan — The Headless Knight`), Monster Family/Type/Class taxonomy, Threat Cost & 90/10 composition, Boss outside Threat Budget + 50% remaining-threat trigger, Resurrection, Phase 2, Skeleton Aura, Monster Core vs separate Monster Material, 24/24 Phase 8B tests PASS + Manual Playtest PASS (Commit `aebc560`). |
 | **8C** | **Hero Content** | `LOCKED` | Mengisi roster awal **6 Hero** menggunakan existing Hero System Phase 4 (Hero Domain, progression, skills/talent foundation, equipment compatibility, recruitment/roster) tanpa membuat Hero System kedua. |
-| **8D** | **Wave & Hidden Stage System** | `IMPLEMENTED / PENDING AUDIT` | Threat Budget formula final `ceil(wave / 5) * 200` (Wave 1–5 = 200 ... Wave 96–100 = 4000), TC-based 90% Basic : 10% Elite allocation, one-family-per-wave, Boss Wave setiap kelipatan 10 (`Dullahan` di luar Threat Budget, delayed spawn `<= 50%` remaining live regular threat, 1x per battle), Hidden Stage internal `Stage 1..10` (`ProgressionStageData`, tidak player-facing), Wave 1–100 MVP support, deterministic seed, lane distribution (`LEFT/CENTER/RIGHT`, no defense-zone spawn), arrival timing terpisah, runtime integration & Debug telemetry, 22/22 Phase 8D tests PASS (menunggu GitHub Audit & Manual Playtest). |
+| **8D** | **Wave & Hidden Stage System** | `IMPLEMENTED / PENDING MANUAL PLAYTEST` | Threat Budget formula final `ceil(wave / 5) * 200` (Wave 1–5 = 200 ... Wave 96–100 = 4000), TC-based 90% Basic : 10% Elite allocation, one-family-per-wave, Boss Wave setiap kelipatan 10 (`Dullahan` di luar Threat Budget, delayed spawn `<= 50%` remaining live regular threat, 1x per battle), Hidden Stage internal `Stage 1..10` (`ProgressionStageData`, tidak player-facing), Wave 1–100 MVP support, deterministic seed, lane distribution (`LEFT/CENTER/RIGHT`, no defense-zone spawn), arrival timing terpisah, full default gameplay wiring (`next_day`, `inspect_wave`, `get_next_wave_intel`, `start_battle(true)`, `init_battlefield`, `execute_battle`, Benteng Preview, Battle & Debug Telemetry 100% sinkron tanpa legacy wave path), 29/29 Phase 8D tests PASS (menunggu GitHub Audit & Manual Playtest). |
 | **8E** | **Content Integration** | `LOCKED` | Integrasi konten 8B–8D ke existing systems: `WaveGenerator`, `CombatEngine`, enemy spawning, hero roster & recruitment, Wave Preview, Day progression, Economy rewards, Monster Core, Threat Budget, dan Battle Result tanpa rewrite engine. |
 | **8F** | **Content Balance & Verification** | `LOCKED` | Validasi konten menyeluruh, duplicate ID check, invalid reference check, simulasi 100-wave, verifikasi boss-wave kelipatan 10, verifikasi reward, difficulty sanity check, full regression, prototype smoke test, manual playtest, dan Phase 8 Exit Gate. |
 
@@ -259,10 +259,10 @@ Selama 8A **TIDAK** diimplementasikan:
 
 ---
 
-## 8. Phase 8D — Wave & Hidden Stage System (`IMPLEMENTED / PENDING AUDIT`)
+## 8. Phase 8D — Wave & Hidden Stage System (`IMPLEMENTED / PENDING MANUAL PLAYTEST`)
 
 > [!NOTE]
-> Phase 8D berstatus **`IMPLEMENTED / PENDING AUDIT`** dan **belum dinyatakan PASS** sampai GitHub Audit dan Manual Playtest selesai.
+> Phase 8D berstatus **`IMPLEMENTED / PENDING MANUAL PLAYTEST`** dan **belum dinyatakan PASS** sampai GitHub Audit dan Manual Playtest ulang selesai. Default gameplay flow (`next_day`, `inspect_wave`, `get_next_wave_intel`, `start_battle(true)`, `init_battlefield`, `execute_battle`, Benteng Preview, dan Debug Telemetry) kini seluruhnya terhubung ke **Phase 8D Wave Runtime** sebagai single source of truth.
 
 ### 8.1 Threat Budget Formula Final (Single Source of Truth)
 Formula terkunci pada `WaveGenerator.calculate_phase8_threat_budget(wave)`:
@@ -295,8 +295,9 @@ ThreatBudget = ceil(wave / 5) * 200
 - **Post-Wave-100 Completion Behavior**: MVP berhenti pada batas Wave 100 (tanpa Wave 101); UX kemenangan kampanye final / endless mode menunggu keputusan desain.
 
 ### 8.5 Verifikasi Phase 8D
-- **Phase 8D Dedicated Suite** (`tests/test_phase8d_wave_hidden_stage.gd`): **22 / 22 PASS** (`0 FAILED`, `0 LEAKS`).
+- **Phase 8D Dedicated Suite** (`tests/test_phase8d_wave_hidden_stage.gd`): **29 / 29 PASS** (`0 FAILED`, `0 LEAKS`, mencakup Group A–H termasuk 7 integration test default gameplay flow).
 - **Phase 8A & 8B Zero Regression**: Phase 8A **21 / 21 PASS**, Phase 8B **24 / 24 PASS**.
-- **Full Regression Suite**: **37 / 37 suites PASS**, **1.503 unit & integration tests PASS, 0 FAILED**.
+- **Worker Bugfix Suite**: **6 / 6 PASS**.
+- **Full Regression Suite**: **38 / 38 suites PASS**, **1.516 unit & integration tests PASS, 0 FAILED**.
 - **Prototype Scene Smoke Playtest** (`tests/test_playtest_smoke.gd`): **ALL PASS, 0 ERRORS**.
 

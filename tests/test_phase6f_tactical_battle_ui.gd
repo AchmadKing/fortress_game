@@ -348,7 +348,7 @@ func _test_c1_enemy_group_archetype_and_count_displayed_in_zone() -> bool:
 	var view: PrototypeDebugView = s["view"]
 	_transition_to_battle(s)
 	var outer_detail: String = view.get_zone_detail_text("OUTER_FIELD")
-	var ok: bool = ("Musuh:" in outer_detail and ("GOBLIN_SWARM" in outer_detail or "ORC_FRONTLINE" in outer_detail or "MINION" in outer_detail or "RAIDER" in outer_detail))
+	var ok: bool = ("Musuh:" in outer_detail and ("ENEMY." in outer_detail or "GOBLIN_SWARM" in outer_detail or "ORC_FRONTLINE" in outer_detail or "MINION" in outer_detail or "RAIDER" in outer_detail))
 	_cleanup_session(s)
 	return ok
 

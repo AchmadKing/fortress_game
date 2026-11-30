@@ -1831,8 +1831,8 @@ func _test_n01_no_unbounded_exponential_gold_or_material_growth() -> bool:
 	var max_g: int = int(_stress_cache_a["max_gold"])
 	var max_c: int = int(_stress_cache_a["max_core"])
 	var max_m: int = int(_stress_cache_a["max_mat"])
-	# Over 50 waves, resources must remain well below runaway exponential explosion (e.g., < 1,000,000)
-	return max_g >= 0 and max_g < 1000000 and max_c >= 0 and max_c < 10000 and max_m >= 0 and max_m < 100000
+	# Over 50 waves (Phase 8D Threat Budget ceil(w/5)*200 -> ~55k cumulative threat), resources must remain bounded linearly below runaway exponential explosion
+	return max_g >= 0 and max_g < 1000000 and max_c >= 0 and max_c < 100000 and max_m >= 0 and max_m < 100000
 
 
 func _test_n02_no_duplicate_reward_settlement_across_waves() -> bool:

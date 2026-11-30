@@ -4,6 +4,18 @@ Semua perubahan pada proyek dicatat dalam dokumen ini. Format mengacu pada prins
 
 ---
 
+## [0.8.2-fix.2] - Phase 8D Integration Fix: Wire Default Gameplay to Phase 8D Wave Runtime (Pending Manual Playtest)
+
+### Fixed / Integrated
+- **Single Source of Truth Default Gameplay Wiring** (`scripts/application/coordinators/game_coordinator.gd`, `scripts/presentation/controllers/game_controller.gd`, `scripts/domain/model/enemy_group.gd`, `scripts/simulation/combat_engine.gd`, `scripts/presentation/views/prototype_debug_view.gd`):
+  - Menghilangkan jalur legacy `WaveGenerator.generate_wave()` / `EnemyArchetype.map_wave_to_enemy_groups()` sebagai authority pada default gameplay flow (`next_day()`, `inspect_wave()`, `get_next_wave_intel()`, `start_battle(true)`, `init_battlefield()`, `execute_battle()`, `step_simulation()`, dan `get_wave_debug_telemetry()`).
+  - Benteng Preview, Wave Preview, Active Battle, Delayed Boss (`boss.dullahan` pada `<= 50%` remaining live regular threat), dan Debug Telemetry kini seluruhnya mereferensikan satu objek `WaveContentData` Phase 8D yang sama (konsisten seed, family, TB `ceil(wave/5)*200`, 90/10 Basic/Elite, lane, dan arrival timing).
+  - `EnemyGroup.from_enemy_content()` menggunakan canonical content ID (`ENEMY.*`) sehingga default Phase 8D battle tidak menghasilkan legacy enemy types (`MINION`, `RAIDER`, `BRUTE`, `FLYER`, `SIEGE`, `GOBLIN_SWARM`, `ORC_FRONTLINE`, `TROLL_TANK`, `FLYING_BYPASS`).
+  - Memperluas `CombatEngine.simulate_battle()` untuk menangani Phase 8D waves dengan tetap menjaga 100% kompatibilitas legacy Phase 2 tests dan reward `1 defeated monster = 1 Monster Core` (`BASIC/ELITE/BOSS`).
+- **Default Gameplay Integration Tests** (`tests/test_phase8d_wave_hidden_stage.gd` Group H): 7 integration tests baru (Tests A–G) — total **29 / 29 PASS** (`0 FAILED`, `0 LEAKS`).
+
+---
+
 ## [0.8.2-fix.1] - Bugfix: Civilian → Worker Idle Worker Sync
 
 ### Fixed

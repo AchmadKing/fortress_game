@@ -461,10 +461,10 @@ func cancel_construction() -> bool:
 	return coordinator.cancel_construction()
 
 
-func inspect_wave() -> bool:
+func inspect_wave(custom_wave_num: int = -1) -> bool:
 	if coordinator == null:
 		return false
-	return coordinator.inspect_wave()
+	return coordinator.inspect_wave(custom_wave_num)
 
 
 func cancel_wave_preview() -> bool:

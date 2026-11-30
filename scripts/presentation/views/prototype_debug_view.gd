@@ -1448,24 +1448,39 @@ func _render_benteng_overview(snapshot: GameStateSnapshot) -> void:
 			else:
 				countdown_txt = "Arrival in %d Days" % days_left
 		var threat: int = int(intel.get("threat_budget", 0))
-		var diff: String = str(intel.get("difficulty", "LOW"))
+		var diff: String = str(intel.get("difficulty", "STANDARD"))
 		var total_e: int = int(intel.get("total_enemies", 0))
-		var enemies: Dictionary = intel.get("enemies", {})
 		var traits: Array = intel.get("special_traits", [])
 		var arrival: String = str(intel.get("arrival", "NORTH -> SOUTH (Lanes: LEFT / CENTER / RIGHT)"))
 		var e_parts: Array[String] = []
-		var name_map := {
-			"MINION": "Goblin", "RAIDER": "Orc", "BRUTE": "Troll",
-			"FLYER": "Flying Enemy", "SIEGE": "Siege Monster", "BOSS": "Boss"
-		}
-		for k in ["MINION", "RAIDER", "BRUTE", "FLYER", "SIEGE", "BOSS"]:
-			var q: int = int(enemies.get(k, 0))
-			if q > 0:
-				e_parts.append("%s x%d" % [str(name_map.get(k, k)), q])
+		if str(intel.get("phase", "")) == "8D":
+			var b_cnt: int = int(intel.get("basic_count", 0))
+			var e_cnt: int = int(intel.get("elite_count", 0))
+			var b_name: String = str(intel.get("basic_name", "Basic"))
+			var e_name: String = str(intel.get("elite_name", "Elite"))
+			if b_cnt > 0:
+				e_parts.append("%s x%d" % [b_name, b_cnt])
+			if e_cnt > 0:
+				e_parts.append("%s x%d" % [e_name, e_cnt])
+			if bool(intel.get("is_boss_wave", false)):
+				var boss_lbl: String = str(intel.get("boss_name", "Dullahan"))
+				e_parts.append("Boss: %s (%s)" % [boss_lbl, str(intel.get("boss_status", "PENDING"))])
+		else:
+			var enemies: Dictionary = intel.get("enemies", {})
+			var name_map := {
+				"MINION": "Goblin", "RAIDER": "Orc", "BRUTE": "Troll",
+				"FLYER": "Flying Enemy", "SIEGE": "Siege Monster", "BOSS": "Boss"
+			}
+			for k in ["MINION", "RAIDER", "BRUTE", "FLYER", "SIEGE", "BOSS"]:
+				var q: int = int(enemies.get(k, 0))
+				if q > 0:
+					e_parts.append("%s x%d" % [str(name_map.get(k, k)), q])
 		var enemy_str: String = ", ".join(e_parts) if not e_parts.is_empty() else "Scout Party"
 		var trait_str: String = ", ".join(traits) if not traits.is_empty() else "Standard"
-		_lbl_benteng_next_wave.text = "NEXT WAVE: Wave %d (%s) | Day %d\nThreat: %d (%s)\nEstimasi Musuh (%d total): %s\nSpecial Traits: %s\nKedatangan: %s" % [
-			w_num, countdown_txt, snapshot.current_day, threat, diff, total_e, enemy_str, trait_str, arrival
+		var fam_str: String = str(intel.get("family", "")).capitalize()
+		var fam_suffix: String = (" | Family: %s" % fam_str) if not fam_str.is_empty() else ""
+		_lbl_benteng_next_wave.text = "NEXT WAVE: Wave %d (%s) | Day %d\nThreat: %d (%s)%s\nEstimasi Musuh (%d total): %s\nSpecial Traits: %s\nKedatangan: %s" % [
+			w_num, countdown_txt, snapshot.current_day, threat, diff, fam_suffix, total_e, enemy_str, trait_str, arrival
 		]
 
 	if _lbl_benteng_pop_soldier_hero != null:
@@ -2941,18 +2956,27 @@ func _render_stage_actions(snapshot: GameStateSnapshot) -> void:
 
 			var w_data: Dictionary = snapshot.current_wave_data
 			var threat: int = int(w_data.get("threat_budget", 0))
-			var enemies: Dictionary = w_data.get("enemies", {})
-
 			var info_lbl := Label.new()
-			info_lbl.text = "Threat Budget: %d\nKomposisi Musuh: Goblin %d | Orc %d | Troll %d | Flying %d | Siege %d | Boss %d\nJalur Pendekatan: LEFT / CENTER / RIGHT (dari North Approach Area menuju Wall)" % [
-				threat,
-				int(enemies.get("MINION", 0)),
-				int(enemies.get("RAIDER", 0)),
-				int(enemies.get("BRUTE", 0)),
-				int(enemies.get("FLYER", 0)),
-				int(enemies.get("SIEGE", 0)),
-				int(enemies.get("BOSS", 0))
-			]
+			if str(w_data.get("phase", "")) == "8D":
+				var fam_s: String = str(w_data.get("family_id", "-")).capitalize()
+				var b_cnt: int = int(w_data.get("basic_count", 0))
+				var e_cnt: int = int(w_data.get("elite_count", 0))
+				var boss_st: String = str(w_data.get("boss_status", "NONE"))
+				var boss_line: String = " | Boss: Dullahan (%s)" % boss_st if bool(w_data.get("is_boss_wave", false)) else ""
+				info_lbl.text = "Threat Budget: %d | Family: %s\nKomposisi Musuh: Basic %d | Elite %d%s\nJalur Pendekatan: LEFT / CENTER / RIGHT (dari North Approach Area menuju Wall)" % [
+					threat, fam_s, b_cnt, e_cnt, boss_line
+				]
+			else:
+				var enemies: Dictionary = w_data.get("enemies", {})
+				info_lbl.text = "Threat Budget: %d\nKomposisi Musuh: Goblin %d | Orc %d | Troll %d | Flying %d | Siege %d | Boss %d\nJalur Pendekatan: LEFT / CENTER / RIGHT (dari North Approach Area menuju Wall)" % [
+					threat,
+					int(enemies.get("MINION", 0)),
+					int(enemies.get("RAIDER", 0)),
+					int(enemies.get("BRUTE", 0)),
+					int(enemies.get("FLYER", 0)),
+					int(enemies.get("SIEGE", 0)),
+					int(enemies.get("BOSS", 0))
+				]
 			prev_vbox.add_child(info_lbl)
 
 			var avail_cnt: int = int(snapshot.available_soldiers_count)
@@ -4828,12 +4852,30 @@ func _format_enemy_dummy_badge(archetype: String, qty: int, is_boss: bool, lane:
 	var arch: String = archetype.strip_edges().to_upper()
 	var icon_name: String = ""
 	match arch:
-		"MINION", "GOBLIN", "GOBLIN_SWARM":
+		"ENEMY.GOBLIN", "MINION", "GOBLIN", "GOBLIN_SWARM":
 			icon_name = "👹 Goblin"
+		"ENEMY.GOBLIN_WARLORD":
+			icon_name = "👹 Gob.Warlord"
+		"ENEMY.SKELETON":
+			icon_name = "💀 Skeleton"
+		"ENEMY.SKELETON_KNIGHT":
+			icon_name = "💀 Skel.Knight"
+		"ENEMY.ORC", "RAIDER", "ORC", "ORC_FRONTLINE":
+			icon_name = "🪓 Orc"
+		"ENEMY.ORC_BERSERKER":
+			icon_name = "🪓 Orc Berserker"
+		"ENEMY.GOLEM":
+			icon_name = "🗿 Golem"
+		"ENEMY.CRYSTAL_GOLEM":
+			icon_name = "💎 Crystal Golem"
+		"ENEMY.BAT":
+			icon_name = "🦇 Bat"
+		"ENEMY.BLOODWING_BAT":
+			icon_name = "🦇 Bloodwing Bat"
+		"BOSS.DULLAHAN":
+			icon_name = "👑 Dullahan"
 		"GOBLIN_ARCHER", "ARCHER_GOBLIN", "ARCHER_FOE":
 			icon_name = "🏹 Gob.Archer"
-		"RAIDER", "ORC", "ORC_FRONTLINE":
-			icon_name = "🪓 Orc"
 		"BRUTE", "TROLL", "TROLL_TANK":
 			icon_name = "🗿 Troll"
 		"SIEGE", "SIEGE_MONSTER":
@@ -4844,7 +4886,7 @@ func _format_enemy_dummy_badge(archetype: String, qty: int, is_boss: bool, lane:
 			icon_name = "👑 Boss"
 		_:
 			icon_name = "👹 " + arch.capitalize()
-	if is_boss and arch != "BOSS":
+	if is_boss and not ("👑" in icon_name):
 		icon_name = "👑 " + icon_name
 	return "%s x%d [%s·%s]" % [icon_name, qty, lane, stage_tag]
 
