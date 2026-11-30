@@ -48,27 +48,27 @@ PrototypeDebugView (9 Persistent Page Containers + Global Header + Battle Log Mo
 | 3 | `PASUKAN` | `⚔ PASUKAN` | Persiapan regu serdadu, deployment builder & alokasi gudang |
 | 4 | `HERO` | `🦸 HERO` | Rekrutmen hero, manajemen party, roster, detail, equipment, latihan & ascension |
 | 5 | `BLACKSMITH` | `🔨 BLACKSMITH` | Stok material, daftar resep eksisting domain, dan bengkel reparasi (cap 60%) |
-| 6 | `MARKET` | `🛒 MARKET` | Pembelian material dengan Gold menggunakan `MerchantModel` Phase 7D |
+| 6 | `MARKET` | `🛒 MARKET` | Pembelian & penjualan material (`BUY` / `SELL`) dengan Gold menggunakan `MerchantModel` + `ResourceLedger` |
 | 7 | `PERBAIKAN_BENTENG` | `🛡 PERBAIKAN BENTENG` | Reparasi terpadu ONE Wall HP |
 | 8 | `BATTLE` | `⚔ BATTLE` | Layar pertempuran terdedikasi: Enemy Approach (North), 6 defensive zones, Wall, deployment, MOVE & modal log |
-| 9 | `DEBUG` | `⚙ DEBUG` | Telemetri teknis, raw 7-zone domain info, struktural wall/gate/fortress, bangunan/konstruksi & event log |
+| 9 | `DEBUG` | `⚙ DEBUG` | Telemetri teknis: Day/Wave telemetry, unified Wall telemetry, raw battle telemetry & event/battle log |
 
-**Menu yang Sengaja TIDAK Ditambahkan**: Mission, Story, Research, World Map, Building Upgrade menu, Construction menu, dan Supply Depot menu (istilah Supply Depot diganti menjadi **Market** pada gameplay UI).
+**Menu yang Sengaja TIDAK Ditambahkan**: Mission, Story, Research, World Map, Building Upgrade menu, Construction menu, dan Supply Depot menu (istilah Supply Depot diganti menjadi **Market** pada gameplay UI). Blok legacy `FASILITAS & KONSTRUKSI` serta pemisahan `Gate / Fortress HP` juga telah dihapus sepenuhnya dari halaman `⚙ DEBUG`.
 
 ---
 
 ## 4. Tanggung Jawab Tiap Halaman
 
-- **Global Header**: Menampilkan `Gold`, `Monster Core`, `Monster Material`, `Basic Material`, `Rare Material`, `Population`, `Day / Wave`, `[STATE]`, dan tag `[DEFICIT]` bila terjadi defisit upah.
-- **🏰 BENTENG**: Menampilkan `Wall` (1 HP bar), intelijen gelombang berikutnya (nomor wave, jenis musuh, estimasi kuantitas, threat/difficulty, special traits, arah pendekatan `NORTH → SOUTH`), ringkasan populasi/pasukan/hero/resource, dan aksi kontekstual utama. Tidak menampilkan raw event log, deployment editor, merchant, maupun daftar upgrade bangunan.
-- **👥 RAKYAT**: Menampilkan Total/Civilians/Workers/Soldiers/Mercenaries, kapasitas operasional, konversi satu arah (`Civilian → Worker`, `Civilian → Soldier` tanpa tombol demote kembali ke Civilian), alokasi pekerja (`Idle`, `Blacksmith`, `Repair`, `Construction`), moral, serta telemetri upkeep read-only dari `EconomyManager`.
-- **⚔ PASUKAN**: Menampilkan jumlah serdadu tersedia vs ditempatkan, ringkasan peran, Deployment Builder (Count, Primary, Secondary, Armor, role preview, quick presets, Edit/Cancel), serta tabel alokasi & konservasi Shared Warehouse. Terkunci otomatis selama `BATTLE` / `RESULT` / `GAME_OVER`.
-- **🦸 HERO**: Mengelompokkan rekrutmen hero (Mercenary Guild), Party Management (Party 1 & 2), Hero Roster, dan Hero Detail Panel (stats, equip/unequip/swap, skills/talents, chemistry, dynamic Training EXP, Rest, dan Ascension preview lengkap).
+- **Global Header**: Menampilkan `Gold`, `Monster Core`, `Monster Material`, `Basic Material`, `Rare Material`, `Population`, `Day X | Wave Y (countdown / ARRIVING)`, `[STATE]`, tombol `[ NEXT DAY ]` (di kanan atas, `>= 44x44` px), dan tag `[DEFICIT]` bila terjadi defisit upah.
+- **🏰 BENTENG**: Menampilkan `Wall` (1 HP bar), kartu `NEXT WAVE` yang selalu menampilkan nomor wave, countdown kedatangan (`Arrival in X Days` / `WAVE X ARRIVING`), jenis musuh, estimasi kuantitas, threat/difficulty, special traits, dan arah pendekatan `NORTH → SOUTH`, ringkasan populasi/pasukan/hero/resource, serta aksi kontekstual utama. Tidak menampilkan raw event log, deployment editor, merchant, maupun daftar upgrade bangunan.
+- **👥 RAKYAT**: Menampilkan Total/Civilians/Workers/Soldiers/Mercenaries, kapasitas operasional, konversi satu arah (`Civilian → Worker`, `Civilian → Prajurit` **tanpa pilihan role** dengan pemilih jumlah `[-] N [+] [Rekrut Prajurit]`, tanpa tombol demote kembali ke Civilian), alokasi pekerja (`Idle`, `Blacksmith`, `Repair`, `Construction`), moral, serta telemetri upkeep read-only dari `EconomyManager`.
+- **⚔ PASUKAN**: Menampilkan jumlah prajurit tersedia vs ditempatkan (role tempur ditentukan oleh equipment saat deployment), Deployment Builder (Count, Primary, Secondary, Armor, role preview, quick presets, Edit/Cancel), serta tabel alokasi & konservasi Shared Warehouse. Terkunci otomatis selama `BATTLE` / `RESULT` / `GAME_OVER`.
+- **🦸 HERO**: Mengelompokkan rekrutmen hero (Mercenary Guild), Party Management (Party 1 & 2), Hero Roster (beserta status aksi harian `Ready` / `TRAINED` / `RESTED`), dan Hero Detail Panel (`Day X | Daily Action`, stats, equip/unequip/swap, skills/talents, chemistry, dynamic Training EXP, Rest, dan Ascension preview lengkap).
 - **🔨 BLACKSMITH**: Menampilkan stok material (`Basic`, `Rare`, `Monster Material`, `Monster Core`), bagian Resep Tempa yang secara jujur menampilkan hanya resep domain eksisting (saat ini belum ada resep crafting di domain Phase 1–7 — tidak mengarang resep baru), dan Bengkel Reparasi perlengkapan (diskon maksimum kanonikal **60%**).
-- **🛒 MARKET**: Menggunakan `MerchantModel` Phase 7D untuk jual-beli `Basic Material` dan `Rare Material` dengan status eksplisit (`AVAILABLE`, `OUT OF STOCK`, `INSUFFICIENT GOLD`, `BATTLE LOCK`, `GAME OVER`, `INVALID STATE`), tombol `BUY 1`, `BUY 3`, serta tombol `[DEBUG] Refresh Stock`.
-- **🛡 PERBAIKAN BENTENG**: Menampilkan **ONE Wall** HP bar, kebutuhan Repair Worker, estimasi biaya Gold (`0.15 Gold/HP`), Material (`0`), estimasi pemulihan HP, dan tombol `[REPAIR WALL]` yang mendelegasikan ke `repair_structure()` eksisting.
+- **🛒 MARKET**: Menggunakan `MerchantModel` Phase 7D + `ResourceLedger` untuk **BUY** (`Basic Material`, `Rare Material` via `BUY 1` / `BUY 3`) dan **SELL** (`Basic Material`, `Rare Material`, `Monster Material`, `Monster Core` via `SELL 1` / `SELL ALL`) dengan status eksplisit (`AVAILABLE`, `OUT OF STOCK`, `NO STOCK`, `INSUFFICIENT GOLD`, `BATTLE LOCK`, `GAME OVER`, `INVALID STATE`) serta tombol `[DEBUG] Refresh Stock`.
+- **🛡 PERBAIKAN BENTENG**: Menampilkan **ONE Wall** HP bar, kebutuhan Repair Worker, estimasi biaya Gold (`0.15 Gold/HP`), Material (`0`), estimasi pemulihan HP, dan tombol `[REPAIR WALL]` yang mendelegasikan ke `repair_wall()` / `repair_structure()` eksisting.
 - **⚔ BATTLE**: Layar tempur terdedikasi dengan panel `PARTY / FORCE DEPLOYMENT` pre-battle (penempatan Party 1 & Soldier Groups ke `Zone 1–6`), top bar tempo (`PAUSE`, `1x`, `2x`, `4x`, `Step Tick`, `Instant Resolve`), 3 lapis visual (**Enemy Approach Area North**, **6 Player Defensive Zones**, **ONE Wall HP bar**), kontrol perintah komandan eksisting (`ADVANCE`, `MOVE` + tombol cepat `→ Z1`..`→ Z6`, `HOLD POSITION`, `RETREAT`, `PROTECT`, `FOCUS TARGET`, `FOLLOW`), tombol `[VIEW BATTLE LOG]`, serta overlay `RESULT` dan `GAME OVER`.
-- **⚙ DEBUG**: Menyimpan seluruh telemetri teknis tanpa dihapus: raw `TxtDebugTelemetryLog`, raw 7-zone canonical battle telemetry, raw structural telemetry (`Fortress`, `Wall`, `Gate` + tombol reparasi granular), panel debug fasilitas/konstruksi, dan kontrol sesi/simulasi.
+- **⚙ DEBUG**: Hanya menampilkan telemetri teknis yang relevan bagi developer: Day/Wave telemetry (`Current Day`, `Current Wave`, `Next Wave`, `Days Until Arrival`, `Wave Status`), unified **WALL** telemetry (`HP`, `Armor`, `Status`, tombol `+Rep Wall`), raw battle domain telemetry (zona & Party 1), kontrol sesi/simulasi, dan full event/battle log (`TxtDebugTelemetryLog`). Seluruh elemen legacy `Gate HP`, `Fortress HP`, `BtnRepFort`, `BtnRepGate`, serta blok `FASILITAS & KONSTRUKSI` (`DebugBuildingsContainer`, `Mulai Proyek`, `+Progres`, `Batal Proyek`, `BtnUp_*`) telah dihapus sepenuhnya.
 
 ---
 
@@ -145,13 +145,53 @@ Setiap entitas otoritatif pada snapshot dirender sebagai chip berwarna ringan me
 
 ---
 
-## 6. Perilaku Battle Log & Responsive Mobile
-- **Battle Log**: Dihapus dari tampilan permanen layar utama; diakses sesuai permintaan lewat tombol `[📜 VIEW BATTLE LOG]` di halaman Battle yang membuka `BattleLogModal` (tertutup secara default, ditutup via `[X]`). Log lengkap tetap tersedia di `⚙ DEBUG`.
-- **Mobile Landscape Prototype**: Seluruh tombol sidebar, aksi utama, kontrol battle, dan modal memiliki ukuran sentuh minimum `>= 44x44` px.
+## 6. Refined Prototype Gameplay Rules (Pre-Phase 8 Stabilization V2)
+
+### 6.1 Population Recruitment Rule
+- Rekrutmen pasukan dari warga sipil bersifat **bebas role (role-free)**: `Civilian → Soldier / Prajurit` menggunakan kontrol jumlah `[-] N [+] [Rekrut Prajurit]`.
+- Tidak ada pilihan role (`Swordsman`, `Spearman`, `Archer`, `Shield`, `Heavy`) pada halaman `👥 RAKYAT`.
+- **Role tempur prajurit ditentukan sepenuhnya oleh equipment saat deployment** pada halaman `⚔ PASUKAN` (`DeploymentComposition.resolve_role()`).
+- Transisi tetap **satu arah (one-way)**: prajurit dan pekerja tidak dapat dikembalikan menjadi `Civilian`, dan rekrutmen tunduk pada ketersediaan `Civilian`, kapasitas pasukan, serta Battle / Game Over lock.
+
+### 6.2 Market Buy/Sell Rule
+- `🛒 MARKET` memperluas `MerchantModel` + `ResourceLedger` eksisting (tanpa duplikasi economy/inventory manager) agar mendukung transaksi dua arah:
+  - **BUY**: Membeli `Basic Material` & `Rare Material` dari slot Merchant dengan Gold (`BUY 1`, `BUY 3`).
+  - **SELL**: Menjual material milik player (`Basic Material`, `Rare Material`, `Monster Material`, `Monster Core`) untuk mendapatkan Gold (`SELL 1`, `SELL ALL`) menggunakan tabel harga jual terpusat di `MerchantModel`.
+- Seluruh transaksi bersifat **atomik** melalui `ResourceLedger`, menolak kuantitas tidak valid (`<= 0` atau `> owned`), menolak material non-sellable, dan mematuhi `BATTLE LOCK`, `GAME OVER LOCK`, serta validasi fase.
+
+### 6.3 Monster Core Reward Rule
+- Formula reward Monster Core pada kemenangan pertempuran adalah rasio langsung **1:1 terhadap jumlah monster yang benar-benar dikalahkan**:
+  - `Monster Core Reward = actual_defeated_monsters × 1` (misal: 12 monster kalah = 12 Monster Core; 0 kalah = 0 Core).
+- Pada kondisi **Defeat** atau **Game Over**, Monster Core reward = **0** (mengikuti kontrak Phase 7B).
+- Settlement tetap disalurkan tepat satu kali secara atomik ke `ResourceLedger` pada fase `RECOVERY` dengan proteksi duplicate settlement.
+
+### 6.4 Day vs Wave Rule
+- **Day** dan **Wave** dipisahkan sebagai dua counter independen pada `GameCoordinator` & `GameStateSnapshot`:
+  - `Day` bertambah hanya ketika player menekan `[ NEXT DAY ]` (`next_day()`).
+  - `Wave` **tidak** bertambah setiap hari; `Wave` hanya bertambah setelah pertempuran wave tersebut diselesaikan (`proceed_from_result()`).
+- Setiap wave memiliki countdown kedatangan default `3 Days` (`Day 1: Arrival in 3 Days → Day 2: Arrival in 2 Days → Day 3: Arrival in 1 Day → Day 4: WAVE X ARRIVING`).
+- Saat `days_until_wave == 0`, game otomatis masuk ke fase `WAVE_PREVIEW` dan tombol `[ NEXT DAY ]` dikunci sampai pertempuran wave diselesaikan. Setelah pertempuran selesai (`proceed_from_result()`), `Wave` maju ke `Wave + 1`, countdown kembali ke `3 Days`, dan `Day` tetap terjaga.
+
+### 6.5 Wave Preview Rule
+- Informasi **NEXT WAVE** selalu terlihat di halaman `🏰 BENTENG` (beserta ringkasan singkat di Global Header dan telemetri lengkap di `⚙ DEBUG`):
+  - Nomor Wave berikutnya (`NEXT WAVE: Wave X`), status countdown (`Arrival in X Days` / `WAVE X ARRIVING`), threat/difficulty, estimasi jumlah & jenis musuh, special traits, dan jalur kedatangan (`NORTH → SOUTH`).
+
+### 6.6 Hero Daily Action Rule
+- Setiap Hero hanya dapat melakukan **maksimal 1 aksi harian** (`TRAIN` **ATAU** `REST`) per hari (`current_day`):
+  - Melakukan `TRAIN` mengunci **baik `TRAIN` maupun `REST`** untuk Hero tersebut hingga `NEXT DAY`.
+  - Melakukan `REST` mengunci **baik `REST` maupun `TRAIN`** untuk Hero tersebut hingga `NEXT DAY`.
+- Status harian bersifat terisolasi per Hero (Hero A beraksi tidak mengunci Hero B), ditegakkan di domain (`can_train_hero`, `train_hero`, `can_rest_hero`, `rest_hero`), dan menampilkan umpan balik eksplisit `"Hero already performed a daily action today."` bila ditolak.
+- **Reset Rule**: Berpindah/membuka-tutup halaman `🦸 HERO` maupun menyelesaikan pertempuran **TIDAK** me-reset aksi harian Hero; aksi harian seluruh Hero hidup di-reset **HANYA** ketika `next_day()` dipanggil.
 
 ---
 
-## 7. Apa yang Sengaja TIDAK Diimplementasikan
+## 7. Perilaku Battle Log & Responsive Mobile
+- **Battle Log**: Dihapus dari tampilan permanen layar utama; diakses sesuai permintaan lewat tombol `[📜 VIEW BATTLE LOG]` di halaman Battle yang membuka `BattleLogModal` (tertutup secara default, ditutup via `[X]`). Log lengkap tetap tersedia di `⚙ DEBUG`.
+- **Mobile Landscape Prototype**: Seluruh tombol sidebar, `[ NEXT DAY ]`, rekrutmen prajurit, Market `BUY`/`SELL`, kontrol Hero, aksi utama, kontrol battle, dan modal memiliki ukuran sentuh minimum `>= 44x44` px.
+
+---
+
+## 8. Apa yang Sengaja TIDAK Diimplementasikan
 - Tidak ada fitur konten baru Phase 8 (enemy baru, hero baru, resep crafting baru, story/mission/research/world map).
 - Tidak ada aset pixel art final, shader, animasi tempur final, VFX/SFX, atau tema UI final (tetap Phase 9).
 - Tidak ada sistem Save/Load baru (tetap Phase 10).
@@ -159,10 +199,11 @@ Setiap entitas otoritatif pada snapshot dirender sebagai chip berwarna ringan me
 
 ---
 
-## 8. Verifikasi Pengujian & Checklist Playtest
+## 9. Verifikasi Pengujian & Checklist Playtest
 
-- **Battle Flow Correction Suite** (`tests/test_battle_flow_correction.gd`): **26 / 26 PASS** (Wall normalization, one-way population, North approach & persistent lanes, randomized conservation distribution, enemy priority `Player Unit → Wall`, pre-battle 6-zone deployment, in-battle Party & Soldier `MOVE`, deterministic victory/Game Over completion without infinite loop, single settlement, 3-layer Battle UI, dan verifikasi end-to-end 31 langkah).
+- **Prototype Refinement V2 Suite** (`tests/test_prototype_refinement_v2.gd`): **23 / 23 PASS** (Role-free recruitment, Clean Debug UI tanpa Gate/Fortress HP/Facilities/Construction, Market Buy/Sell & Sell All, Monster Core 1:1, Day vs Wave + `[NEXT DAY]` + Countdown/Preview, Hero Daily Action `TRAIN XOR REST` + reset eksklusif pada `NEXT DAY`, serta verifikasi end-to-end 46 langkah).
+- **Battle Flow Correction Suite** (`tests/test_battle_flow_correction.gd`): **26 / 26 PASS**.
 - **Wireframe UI Suite** (`tests/test_prototype_wireframe_ui.gd`): **40 / 40 PASS** (Group A–L).
-- **Full Regression Suite**: **33 / 33 suites PASS**, **1.413 unit & integration tests PASS, 0 FAILED, 0 SKIPPED**.
+- **Full Regression Suite**: **34 / 34 suites PASS**, **1.436 unit & integration tests PASS, 0 FAILED, 0 SKIPPED**.
 - **Prototype Scene Smoke Playtest** (`tests/test_playtest_smoke.gd`): **ALL PASS, 0 ERRORS**.
 - **Manual Developer Visual Playtest**: Menunggu inspeksi visual langsung di Godot Editor oleh developer sebagai gerbang penerimaan visual akhir.

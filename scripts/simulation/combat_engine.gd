@@ -1037,21 +1037,16 @@ func calculate_battle_rewards(
 	# 1. Gold Reward (Formula Kanonikal: floor(threat_budget * 1.30))
 	var loot_gold: int = int(floor(float(maxi(0, threat_budget)) * GOLD_LOOT_MULTIPLIER))
 
-	# 2. Monster Core Reward (PROVISIONAL BALANCE VALUE: Boss = 2, Siege = 1, Tank = 1)
-	var boss_count: int = int(enemies_defeated.get("BOSS", 0))
-	if bool(enemies_defeated.get("is_boss", false)) and boss_count <= 0:
-		boss_count = 1
-	var siege_count: int = int(enemies_defeated.get("SIEGE", 0)) + int(enemies_defeated.get("SIEGE_MONSTER", 0))
-	var tank_count: int = int(enemies_defeated.get("BRUTE", 0)) + int(enemies_defeated.get("TROLL_TANK", 0))
-
-	var loot_core: int = (boss_count * PROVISIONAL_CORE_PER_BOSS) + (siege_count * PROVISIONAL_CORE_PER_SIEGE) + (tank_count * PROVISIONAL_CORE_PER_TANK)
-
-	# 3. Monster Material Reward (PROVISIONAL BALANCE VALUE: rate = 0.50 per defeated enemy)
+	# 2. Total Defeated Monsters (Authoritative count)
 	var total_defeated: int = 0
 	for k in enemies_defeated:
 		if str(k) != "is_boss":
 			total_defeated += maxi(0, int(enemies_defeated[k]))
 
+	# 3. Monster Core Reward (Rule: 1 Defeated Monster = 1 Monster Core)
+	var loot_core: int = maxi(0, total_defeated)
+
+	# 4. Monster Material Reward (PROVISIONAL BALANCE VALUE: rate = 0.50 per defeated enemy)
 	var loot_material: int = maxi(0, int(floor(float(total_defeated) * PROVISIONAL_MATERIAL_DROP_RATE)))
 
 	return {

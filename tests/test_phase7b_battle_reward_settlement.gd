@@ -175,46 +175,47 @@ func _test_a6_gold_loot_zero_threat_budget() -> bool:
 
 
 # ==============================================================================
-# GROUP B: MONSTER CORE LOOT CALCULATION (PROVISIONAL PHASE 7B)
+# GROUP B: MONSTER CORE LOOT CALCULATION (1 DEFEATED MONSTER = 1 MONSTER CORE)
 # ==============================================================================
 
 func _test_b1_core_loot_boss_enemy() -> bool:
 	var engine := CombatEngine.new()
 	var enemies: Dictionary = {"BOSS": 1, "MINION": 10}
 	var res: Dictionary = engine.calculate_battle_rewards(100, enemies, true, false)
-	# 1 BOSS = 2 Cores
-	return int(res.get("loot_monster_core", 0)) == 2
+	# 1 BOSS + 10 MINION = 11 defeated monsters = 11 Cores
+	return int(res.get("loot_monster_core", 0)) == 11
 
 
 func _test_b2_core_loot_siege_monster() -> bool:
 	var engine := CombatEngine.new()
 	var enemies: Dictionary = {"SIEGE": 2, "MINION": 5}
 	var res: Dictionary = engine.calculate_battle_rewards(100, enemies, true, false)
-	# 2 SIEGE = 2 Cores (1 each)
-	return int(res.get("loot_monster_core", 0)) == 2
+	# 2 SIEGE + 5 MINION = 7 defeated monsters = 7 Cores
+	return int(res.get("loot_monster_core", 0)) == 7
 
 
 func _test_b3_core_loot_troll_tank_brute() -> bool:
 	var engine := CombatEngine.new()
 	var enemies: Dictionary = {"BRUTE": 3, "RAIDER": 4}
 	var res: Dictionary = engine.calculate_battle_rewards(100, enemies, true, false)
-	# 3 BRUTE = 3 Cores (1 each)
-	return int(res.get("loot_monster_core", 0)) == 3
+	# 3 BRUTE + 4 RAIDER = 7 defeated monsters = 7 Cores
+	return int(res.get("loot_monster_core", 0)) == 7
 
 
 func _test_b4_core_loot_mixed_high_tier_enemies() -> bool:
 	var engine := CombatEngine.new()
 	var enemies: Dictionary = {"BOSS": 1, "SIEGE": 1, "BRUTE": 2, "MINION": 10}
 	var res: Dictionary = engine.calculate_battle_rewards(100, enemies, true, false)
-	# 1 BOSS (2) + 1 SIEGE (1) + 2 BRUTE (2) = 5 Cores
-	return int(res.get("loot_monster_core", 0)) == 5
+	# 1 BOSS + 1 SIEGE + 2 BRUTE + 10 MINION = 14 defeated monsters = 14 Cores
+	return int(res.get("loot_monster_core", 0)) == 14
 
 
 func _test_b5_core_loot_minions_and_raiders_only() -> bool:
 	var engine := CombatEngine.new()
 	var enemies: Dictionary = {"MINION": 20, "RAIDER": 10, "FLYER": 5}
 	var res: Dictionary = engine.calculate_battle_rewards(100, enemies, true, false)
-	return int(res.get("loot_monster_core", 0)) == 0
+	# 20 + 10 + 5 = 35 defeated monsters = 35 Cores
+	return int(res.get("loot_monster_core", 0)) == 35
 
 
 func _test_b6_core_loot_defeat_zero() -> bool:
@@ -235,8 +236,8 @@ func _test_b8_core_loot_is_boss_flag_fallback() -> bool:
 	var engine := CombatEngine.new()
 	var enemies: Dictionary = {"is_boss": true, "MINION": 12}
 	var res: Dictionary = engine.calculate_battle_rewards(100, enemies, true, false)
-	# is_boss: true without BOSS key triggers boss fallback (2 Cores)
-	return int(res.get("loot_monster_core", 0)) == 2
+	# Exact 12 defeated monsters = 12 Cores (bool metadata flag does not inflate count)
+	return int(res.get("loot_monster_core", 0)) == 12
 
 
 # ==============================================================================

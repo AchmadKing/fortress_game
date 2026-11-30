@@ -523,14 +523,18 @@ func _test_d10_merchant_debug_refresh_button_labeled_and_works() -> bool:
 
 
 # ==============================================================================
-# GROUP E: BUILDING PROGRESSION UX
+# GROUP E: BUILDING PROGRESSION SNAPSHOT & FEEDBACK (DEBUG BUILDING UI REMOVED)
 # ==============================================================================
 
 func _test_e1_building_ux_displays_level_and_cost() -> bool:
 	var s := _create_scene_session()
+	var coord: GameCoordinator = s["coordinator"]
 	var view: PrototypeDebugView = s["view"]
-	var lbl := _find_label_by_name(view.get_buildings_container(), "LblBld_fortress_main")
-	var ok: bool = lbl != null and ("Level 1 / 5" in lbl.text) and ("75 Gold" in lbl.text) and ("5 Basic Material" in lbl.text)
+	var prev: Dictionary = coord.get_building_upgrade_preview("fortress_main")
+	var costs: Dictionary = prev.get("costs", {})
+	var ok: bool = view.get_buildings_container() == null \
+		and int(prev.get("current_level", 0)) == 1 and int(prev.get("max_level", 0)) == 5 \
+		and int(costs.get("GOLD", 0)) == 75 and int(costs.get("BASIC_MATERIAL", 0)) == 5
 	_cleanup_scene(s)
 	return ok
 
@@ -538,13 +542,12 @@ func _test_e1_building_ux_displays_level_and_cost() -> bool:
 func _test_e2_building_ux_displays_max_level() -> bool:
 	var s := _create_scene_session()
 	var coord: GameCoordinator = s["coordinator"]
-	var view: PrototypeDebugView = s["view"]
 	_grant_abundant(coord)
 	for i in range(4):
 		coord.upgrade_fortress()
-	var lbl := _find_label_by_name(view.get_buildings_container(), "LblBld_fortress_main")
-	var btn := _find_button_by_name(view.get_buildings_container(), "BtnUp_fortress_main")
-	var ok: bool = lbl != null and ("Level 5 / 5 [MAX]" in lbl.text) and btn != null and btn.disabled and ("MAX" in btn.text)
+	var prev: Dictionary = coord.get_building_upgrade_preview("fortress_main")
+	var ok: bool = int(prev.get("current_level", 0)) == 5 and int(prev.get("max_level", 0)) == 5 \
+		and (not bool(prev.get("can_upgrade", true))) and str(prev.get("reason", "")) == "MAX_LEVEL_REACHED"
 	_cleanup_scene(s)
 	return ok
 
@@ -552,11 +555,10 @@ func _test_e2_building_ux_displays_max_level() -> bool:
 func _test_e3_building_ux_displays_fortress_requirement_and_locked() -> bool:
 	var s := _create_scene_session()
 	var coord: GameCoordinator = s["coordinator"]
-	var view: PrototypeDebugView = s["view"]
 	_grant_abundant(coord)
-	var lbl := _find_label_by_name(view.get_buildings_container(), "LblBld_barracks")
-	var btn := _find_button_by_name(view.get_buildings_container(), "BtnUp_barracks")
-	var ok: bool = lbl != null and ("Fortress Lv 2" in lbl.text) and btn != null and btn.disabled and ("LOCKED" in btn.text) and ("Fortress Level 2" in btn.tooltip_text)
+	var prev: Dictionary = coord.get_building_upgrade_preview("barracks")
+	var ok: bool = int(prev.get("required_fortress_level", 0)) == 2 \
+		and (not bool(prev.get("can_upgrade", true))) and str(prev.get("reason", "")) == "FORTRESS_LEVEL_REQUIRED"
 	_cleanup_scene(s)
 	return ok
 
@@ -567,9 +569,9 @@ func _test_e4_building_ux_upgrade_success_updates_ui_and_feedback() -> bool:
 	var view: PrototypeDebugView = s["view"]
 	_grant_abundant(coord)
 	view._action_upgrade_building("fortress_main")
-	var lbl := _find_label_by_name(view.get_buildings_container(), "LblBld_fortress_main")
 	var fb: String = view.get_feedback_text()
-	var ok: bool = ("UPGRADE SUCCESS" in fb) and ("Lv 1 -> Lv 2" in fb) and lbl != null and ("Level 2 / 5" in lbl.text)
+	var econ_txt: String = view.get_economy_summary_text()
+	var ok: bool = ("UPGRADE SUCCESS" in fb) and ("Lv 1 -> Lv 2" in fb) and coord.get_fortress_level() == 2 and ("/ 40" in econ_txt)
 	_cleanup_scene(s)
 	return ok
 
@@ -790,12 +792,12 @@ func _test_i1_economy_and_repair_buttons_meet_44x44_touch_target() -> bool:
 	coord.state_changed.emit(coord.get_current_state())
 
 	var btn_rep_eq := _find_button_by_name(view.get_blacksmith_container(), "BtnRepairEq_SWORD")
-	var btn_rep_fort := _find_button_by_name(view, "BtnRepFort")
 	var btn_rep_wall := _find_button_by_name(view, "BtnRepWall")
-	var btn_rep_gate := _find_button_by_name(view, "BtnRepGate")
+	var btn_rep_def := _find_button_by_name(view, "BtnRepairDefenseLine")
 	var btn_rec := _find_button_by_name(view, "BtnRecruitHero")
+	var btn_next := view.get_next_day_button()
 
-	var check_btns: Array = [btn_rep_eq, btn_rep_fort, btn_rep_wall, btn_rep_gate, btn_rec]
+	var check_btns: Array = [btn_rep_eq, btn_rep_wall, btn_rep_def, btn_rec, btn_next]
 	for b in check_btns:
 		if b == null or b.custom_minimum_size.x < 44.0 or b.custom_minimum_size.y < 44.0:
 			_cleanup_scene(s)
@@ -827,21 +829,11 @@ func _test_i3_progression_hero_buttons_meet_44x44_touch_target() -> bool:
 	view._selected_hero_id = "hero_alder"
 	view._on_state_changed(s["coordinator"].get_current_state())
 
-	var bld_btns: Array = []
-	_collect_buttons(view.get_buildings_container(), bld_btns)
-	if bld_btns.size() < 9:
-		_cleanup_scene(s)
-		return false
-	for b in bld_btns:
-		var btn: Button = b as Button
-		if btn.custom_minimum_size.x < 44.0 or btn.custom_minimum_size.y < 44.0:
-			_cleanup_scene(s)
-			return false
-
 	var hero_btns: Array = [
 		_find_button_by_name(view.get_hero_detail_container(), "BtnAscendHero"),
 		_find_button_by_name(view.get_hero_detail_container(), "BtnTrainHero"),
-		_find_button_by_name(view.get_hero_detail_container(), "BtnRestHero")
+		_find_button_by_name(view.get_hero_detail_container(), "BtnRestHero"),
+		view.get_recruit_soldier_button()
 	]
 	for hb in hero_btns:
 		if hb == null or hb.custom_minimum_size.x < 44.0 or hb.custom_minimum_size.y < 44.0:
@@ -861,21 +853,25 @@ func _test_j1_preparation_wave_preview_recovery_allow_controls() -> bool:
 	var coord: GameCoordinator = s["coordinator"]
 	var view: PrototypeDebugView = s["view"]
 	_grant_abundant(coord)
+	coord.get_hero("hero_alder").level = 10
+	view._selected_hero_id = "hero_alder"
+	coord._update_snapshot()
+	coord.state_changed.emit(coord.get_current_state())
 
 	# PREPARATION
-	var btn_prep := _find_button_by_name(view.get_buildings_container(), "BtnUp_fortress_main")
+	var btn_prep := _find_button_by_name(view.get_hero_detail_container(), "BtnAscendHero")
 	var prep_ok: bool = btn_prep != null and (not btn_prep.disabled)
 
 	# WAVE_PREVIEW
 	coord.inspect_wave()
-	var btn_prev := _find_button_by_name(view.get_buildings_container(), "BtnUp_fortress_main")
+	var btn_prev := _find_button_by_name(view.get_hero_detail_container(), "BtnAscendHero")
 	var prev_ok: bool = btn_prev != null and (not btn_prev.disabled)
 
 	# RECOVERY
 	coord.get_state_machine().reset(GameplayStateMachine.STATE_RECOVERY)
 	coord._update_snapshot()
 	coord.state_changed.emit(coord.get_current_state())
-	var btn_rec := _find_button_by_name(view.get_buildings_container(), "BtnUp_fortress_main")
+	var btn_rec := _find_button_by_name(view.get_hero_detail_container(), "BtnAscendHero")
 	var rec_ok: bool = btn_rec != null and (not btn_rec.disabled)
 
 	_cleanup_scene(s)
@@ -887,21 +883,23 @@ func _test_j2_battle_and_result_disable_economy_mutation_controls() -> bool:
 	var coord: GameCoordinator = s["coordinator"]
 	var view: PrototypeDebugView = s["view"]
 	_grant_abundant(coord)
+	coord.get_hero("hero_alder").level = 10
+	view._selected_hero_id = "hero_alder"
 
 	# BATTLE
 	coord.inspect_wave()
 	coord.start_battle()
-	var b_up := _find_button_by_name(view.get_buildings_container(), "BtnUp_fortress_main")
+	var b_asc := _find_button_by_name(view.get_hero_detail_container(), "BtnAscendHero")
 	var b_m := _find_button_by_name(view.get_merchant_container(), "BtnMerchantRefreshDebug")
-	var battle_ok: bool = b_up != null and b_up.disabled and b_m != null and b_m.disabled
+	var battle_ok: bool = b_asc != null and b_asc.disabled and b_m != null and b_m.disabled
 
 	# RESULT
 	coord.get_state_machine().reset(GameplayStateMachine.STATE_RESULT)
 	coord._update_snapshot()
 	coord.state_changed.emit(coord.get_current_state())
-	var r_up := _find_button_by_name(view.get_buildings_container(), "BtnUp_fortress_main")
+	var r_asc := _find_button_by_name(view.get_hero_detail_container(), "BtnAscendHero")
 	var r_m := _find_button_by_name(view.get_merchant_container(), "BtnMerchantRefreshDebug")
-	var result_ok: bool = r_up != null and r_up.disabled and r_m != null and r_m.disabled
+	var result_ok: bool = r_asc != null and r_asc.disabled and r_m != null and r_m.disabled
 
 	_cleanup_scene(s)
 	return battle_ok and result_ok
@@ -919,15 +917,15 @@ func _test_j3_game_over_disables_all_economy_merchant_progression_controls() -> 
 	coord._update_snapshot()
 	coord.state_changed.emit(coord.get_current_state())
 
-	var btn_up := _find_button_by_name(view.get_buildings_container(), "BtnUp_fortress_main")
 	var btn_m := _find_button_by_name(view.get_merchant_container(), "BtnMerchantRefreshDebug")
 	var btn_asc := _find_button_by_name(view.get_hero_detail_container(), "BtnAscendHero")
 	var btn_rec := _find_button_by_name(view, "BtnRecruitHero")
+	var btn_next := view.get_next_day_button()
 
-	var ok: bool = btn_up != null and btn_up.disabled \
-		and btn_m != null and btn_m.disabled \
+	var ok: bool = btn_m != null and btn_m.disabled \
 		and btn_asc != null and btn_asc.disabled \
-		and btn_rec != null and btn_rec.disabled
+		and btn_rec != null and btn_rec.disabled \
+		and btn_next != null and btn_next.disabled
 	_cleanup_scene(s)
 	return ok
 

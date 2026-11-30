@@ -35,6 +35,10 @@ const MerchantModel = preload("res://scripts/domain/model/merchant_model.gd")
 const ProgressionRules = preload("res://scripts/domain/model/progression_rules.gd")
 
 const HERO_RECRUITMENT_COST_DEFAULT: int = 500
+const DEFAULT_DAYS_BETWEEN_WAVES: int = 3
+const HERO_DAILY_ACTION_NONE: String = "NONE"
+const HERO_DAILY_ACTION_TRAIN: String = "TRAIN"
+const HERO_DAILY_ACTION_REST: String = "REST"
 
 var _current_state: GameStateSnapshot
 var _simulation_runner: SimulationRunner
@@ -64,6 +68,8 @@ var _available_soldiers: int = 0
 var _last_processed_equipment: Array = []  # Array[EquipmentModel] snapshot returned from battle
 
 var _current_wave_num: int = 1
+var _current_day: int = 1
+var _days_until_wave: int = DEFAULT_DAYS_BETWEEN_WAVES
 var _current_wave_data: Dictionary = {}
 var _last_battle_result: Dictionary = {}
 var _last_command: CommanderCommand = null
@@ -82,6 +88,7 @@ var _battle_is_finished: bool = false
 var _battle_victory: bool = false
 var _battle_initial_wall_hp: int = 1000
 var _battle_initial_deployment_counts: Dictionary = {}
+var _battle_initial_enemy_counts: Dictionary = {}
 var _battle_speed: float = 1.0
 var _battle_paused: bool = false
 var _battle_tick: int = 0
@@ -89,7 +96,8 @@ var _time_accumulator: float = 0.0
 const BASE_TICK_DURATION: float = 1.0
 var _session_seed: int = 12345
 var _hero_id_counter: int = 1
-var _hero_training_wave_tracker: Dictionary = {} # hero_id (String) -> wave_num (int)
+var _hero_training_wave_tracker: Dictionary = {} # hero_id (String) -> wave_num (int) (legacy alias)
+var _hero_daily_action_tracker: Dictionary = {} # hero_id (String) -> {"day": int, "action": "TRAIN"|"REST"}
 var _settled_battle_ids: Dictionary = {} # settlement_id (String) -> bool (Phase 7B)
 var _has_economic_deficit: bool = false # Phase 7C
 var _unpaid_upkeep_amount: int = 0 # Phase 7C
@@ -154,6 +162,8 @@ func start_new_session(session_id: String = "session_proto", seed_val: int = 123
 	_session_seed = seed_val
 	_current_state.session_id = session_id
 	_current_wave_num = 1
+	_current_day = 1
+	_days_until_wave = DEFAULT_DAYS_BETWEEN_WAVES
 	_battle_speed = 1.0
 	_battle_paused = false
 	_battle_tick = 0
@@ -164,6 +174,8 @@ func start_new_session(session_id: String = "session_proto", seed_val: int = 123
 	_active_commander_intents.clear()
 	_last_battle_result = {}
 	_hero_training_wave_tracker.clear()
+	_hero_daily_action_tracker.clear()
+	_battle_initial_enemy_counts.clear()
 	_settled_battle_ids.clear()
 	_has_economic_deficit = false
 	_unpaid_upkeep_amount = 0
@@ -197,6 +209,12 @@ func allocate_workers(repair: int, blacksmith: int, construction: int) -> bool:
 		_update_snapshot()
 		state_changed.emit(_current_state.clone())
 	return ok
+
+
+## Rekrutmen prajurit umum dari warga sipil tanpa memilih role (Civilian -> Soldier pool)
+## Role tempur ditentukan kemudian oleh equipment pada saat deployment.
+func recruit_soldiers(count: int = 1) -> bool:
+	return recruit_soldier("SWORDSMAN", count)
 
 
 ## Rekrutmen serdadu dari warga sipil secara zero-sum (mematuhi kapasitas Barak Phase 7E)
@@ -1006,6 +1024,195 @@ func purchase_merchant_item(slot_id: String, quantity: int = 1) -> Dictionary:
 	return result
 
 
+# ==============================================================================
+# MARKET MATERIAL SELL API (USES EXISTING MerchantModel PRICING & ResourceLedger)
+# ==============================================================================
+
+func get_material_sell_price(resource_type: String) -> int:
+	return MerchantModel.get_sell_unit_price(resource_type)
+
+
+func can_sell_material(resource_type: String, quantity: int = 1) -> bool:
+	if is_game_over():
+		return false
+	if _state_machine != null and _state_machine.current_state == GameplayStateMachine.STATE_BATTLE:
+		return false
+	if not _is_merchant_interaction_state_valid():
+		return false
+	if _resource_ledger == null or quantity <= 0:
+		return false
+	var norm: String = ResourceLedger.normalize_resource_type(resource_type)
+	if not MerchantModel.is_sellable_resource_type(norm):
+		return false
+	var unit_price: int = MerchantModel.get_sell_unit_price(norm)
+	if unit_price <= 0:
+		return false
+	return _resource_ledger.get_resource(norm) >= quantity
+
+
+func sell_material(resource_type: String, quantity: int = 1) -> Dictionary:
+	var norm: String = ResourceLedger.normalize_resource_type(resource_type)
+	var gold_before: int = get_resource(ResourceLedger.RESOURCE_GOLD)
+	var mat_before: int = get_resource(norm) if ResourceLedger.is_canonical_resource(norm) else 0
+	var unit_price: int = MerchantModel.get_sell_unit_price(norm)
+	var result: Dictionary = {
+		"success": false,
+		"reason": "",
+		"resource_type": norm,
+		"quantity": quantity,
+		"unit_price": unit_price,
+		"total_gold": 0,
+		"gold_before": gold_before,
+		"gold_after": gold_before,
+		"material_before": mat_before,
+		"material_after": mat_before
+	}
+
+	if is_game_over():
+		push_warning("Market sell rejected: Game is in GAME_OVER state.")
+		result["reason"] = "GAME_OVER_LOCKED"
+		return result
+	if _state_machine != null and _state_machine.current_state == GameplayStateMachine.STATE_BATTLE:
+		push_warning("Market sell rejected: Battle Lock active.")
+		result["reason"] = "BATTLE_LOCKED"
+		return result
+	if not _is_merchant_interaction_state_valid():
+		result["reason"] = "INVALID_STATE"
+		return result
+	if _resource_ledger == null:
+		result["reason"] = "INVALID_LEDGER"
+		return result
+	if quantity <= 0:
+		result["reason"] = "INVALID_QUANTITY"
+		return result
+	if not MerchantModel.is_sellable_resource_type(norm):
+		result["reason"] = "INVALID_RESOURCE_TYPE"
+		return result
+	if unit_price <= 0:
+		result["reason"] = "INVALID_PRICE"
+		return result
+	if mat_before < quantity:
+		result["reason"] = "INSUFFICIENT_MATERIAL"
+		return result
+
+	var total_gold: int = unit_price * quantity
+	result["total_gold"] = total_gold
+
+	# Atomic execution: Spend Material -> Add Gold (rollback if credit fails)
+	if not _resource_ledger.spend_resource(norm, quantity):
+		result["reason"] = "MATERIAL_SPEND_FAILED"
+		return result
+	if not _resource_ledger.add_resource(ResourceLedger.RESOURCE_GOLD, total_gold):
+		_resource_ledger.add_resource(norm, quantity)
+		result["reason"] = "GOLD_CREDIT_FAILED"
+		return result
+
+	_update_snapshot()
+	state_changed.emit(_current_state.clone())
+
+	result["success"] = true
+	result["reason"] = "OK"
+	result["gold_after"] = _resource_ledger.get_gold()
+	result["material_after"] = _resource_ledger.get_resource(norm)
+	return result
+
+
+func sell_all_material(resource_type: String) -> Dictionary:
+	var norm: String = ResourceLedger.normalize_resource_type(resource_type)
+	var owned: int = get_resource(norm) if ResourceLedger.is_canonical_resource(norm) else 0
+	if owned <= 0:
+		return sell_material(norm, 1)
+	return sell_material(norm, owned)
+
+
+# ==============================================================================
+# DAY VS WAVE TIME PROGRESSION AUTHORITY (NO DUPLICATE TIME MANAGER)
+# ==============================================================================
+
+func get_current_day() -> int:
+	return _current_day
+
+
+func get_days_until_wave() -> int:
+	return _days_until_wave
+
+
+func is_wave_arriving() -> bool:
+	return _days_until_wave <= 0
+
+
+func get_wave_arrival_status() -> String:
+	if _state_machine == null:
+		return "COUNTDOWN"
+	match _state_machine.current_state:
+		GameplayStateMachine.STATE_BATTLE:
+			return "IN_BATTLE"
+		GameplayStateMachine.STATE_RESULT:
+			return "RESOLVED"
+		GameplayStateMachine.STATE_GAME_OVER:
+			return "GAME_OVER"
+		GameplayStateMachine.STATE_WAVE_PREVIEW:
+			return "PREVIEW"
+		_:
+			return "ARRIVING" if _days_until_wave <= 0 else "COUNTDOWN"
+
+
+func can_advance_day() -> bool:
+	if is_game_over() or _state_machine == null:
+		return false
+	return _state_machine.current_state == GameplayStateMachine.STATE_PREPARATION
+
+
+## Memajukan hari (+1 Day), mereset daily hero action, mengurangi wave countdown,
+## dan memicu kedatangan wave secara otomatis ketika countdown mencapai 0.
+func next_day() -> Dictionary:
+	var res: Dictionary = {
+		"success": false,
+		"reason": "",
+		"day_before": _current_day,
+		"day_after": _current_day,
+		"wave": _current_wave_num,
+		"days_until_wave_before": _days_until_wave,
+		"days_until_wave_after": _days_until_wave,
+		"wave_arrived": false,
+		"game_phase": _state_machine.current_state if _state_machine != null else ""
+	}
+	if is_game_over():
+		res["reason"] = "GAME_OVER_LOCKED"
+		return res
+	if _state_machine == null or _state_machine.current_state != GameplayStateMachine.STATE_PREPARATION:
+		res["reason"] = "INVALID_STATE"
+		return res
+
+	# 1. Advance day (Day != Wave: wave number does NOT auto-increment here)
+	_current_day += 1
+
+	# 2. Reset Hero daily action strictly on Day transition
+	_hero_daily_action_tracker.clear()
+
+	# 3. Decrease wave arrival countdown
+	if _days_until_wave > 0:
+		_days_until_wave -= 1
+
+	# 4. Check Wave Arrival (countdown == 0 -> enter WAVE_PREVIEW)
+	var wave_arrived: bool = (_days_until_wave <= 0)
+	if wave_arrived:
+		_current_wave_data = _simulation_runner.prepare_wave(_current_wave_num, _session_seed + _current_wave_num)
+		_state_machine.transition_to(GameplayStateMachine.STATE_WAVE_PREVIEW)
+
+	# 5. Update preview, snapshot & emit reactive state_changed
+	_update_snapshot()
+	state_changed.emit(_current_state.clone())
+
+	res["success"] = true
+	res["reason"] = "OK"
+	res["day_after"] = _current_day
+	res["days_until_wave_after"] = _days_until_wave
+	res["wave_arrived"] = wave_arrived
+	res["game_phase"] = _state_machine.current_state
+	return res
+
+
 func refresh_merchant_stock(custom_seed: int = -1, custom_wave: int = -1) -> bool:
 	if is_game_over():
 		push_warning("Merchant refresh rejected: Game is in GAME_OVER state.")
@@ -1449,6 +1656,7 @@ func dismiss_hero(hero_id: String) -> bool:
 			_return_equipment_to_warehouse(item as EquipmentModel)
 	_heroes.remove_at(target_idx)
 	_hero_training_wave_tracker.erase(hero_id)
+	_hero_daily_action_tracker.erase(hero_id)
 	_update_snapshot()
 	state_changed.emit(_current_state.clone())
 	return true
@@ -1530,15 +1738,28 @@ func recruit_hero(
 
 
 # ==============================================================================
-# PHASE 4D HERO TRAINING, FATIGUE, & MORALE
+# PHASE 4D HERO TRAINING, FATIGUE, & MORALE (1 DAILY ACTION PER HERO PER DAY)
 # ==============================================================================
 
-## Memeriksa apakah pahlawan telah melakukan sesi latihan pada gelombang saat ini
+## Mengembalikan aksi harian pahlawan pada hari saat ini: "NONE", "TRAIN", atau "REST"
+func get_hero_daily_action(hero_id: String) -> String:
+	var entry = _hero_daily_action_tracker.get(hero_id, null)
+	if entry is Dictionary and int((entry as Dictionary).get("day", -1)) == _current_day:
+		return str((entry as Dictionary).get("action", HERO_DAILY_ACTION_NONE))
+	return HERO_DAILY_ACTION_NONE
+
+
+## Memeriksa apakah pahlawan sudah melakukan aksi harian (TRAIN atau REST) pada hari ini
+func has_hero_acted_today(hero_id: String) -> bool:
+	return get_hero_daily_action(hero_id) != HERO_DAILY_ACTION_NONE
+
+
+## Memeriksa apakah pahlawan telah melakukan sesi latihan pada hari saat ini (backward-compatible helper)
 func has_hero_trained_this_wave(hero_id: String) -> bool:
-	return int(_hero_training_wave_tracker.get(hero_id, -1)) == _current_wave_num
+	return get_hero_daily_action(hero_id) == HERO_DAILY_ACTION_TRAIN
 
 
-## Memvalidasi kelayakan pahlawan untuk melakukan latihan pada gelombang saat ini
+## Memvalidasi kelayakan pahlawan untuk melakukan latihan (max 1 daily action TRAIN/REST per day)
 func can_train_hero(hero_id: String) -> bool:
 	if _state_machine.current_state == GameplayStateMachine.STATE_BATTLE or is_game_over():
 		return false
@@ -1547,14 +1768,14 @@ func can_train_hero(hero_id: String) -> bool:
 		return false
 	if hero.lifecycle_state == HeroLifecycleState.PERMADEATH or hero.lifecycle_state == HeroLifecycleState.BATTLE_ACTIVE:
 		return false
-	if has_hero_trained_this_wave(hero.hero_id):
+	if has_hero_acted_today(hero.hero_id):
 		return false
 	if not hero.can_train(15):
 		return false
 	return true
 
 
-## Menjalankan sesi latihan untuk pahlawan (40 EXP, +15 fatigue, max 1 session/hero/wave)
+## Menjalankan sesi latihan untuk pahlawan (mengunci TRAIN & REST hingga NEXT DAY)
 func train_hero(hero_id: String) -> bool:
 	if _state_machine.current_state == GameplayStateMachine.STATE_BATTLE:
 		push_warning("train_hero dilarang pada fase BATTLE (Battle Lock)")
@@ -1567,45 +1788,60 @@ func train_hero(hero_id: String) -> bool:
 		return false
 	if hero.lifecycle_state == HeroLifecycleState.PERMADEATH or hero.lifecycle_state == HeroLifecycleState.BATTLE_ACTIVE:
 		return false
-	if has_hero_trained_this_wave(hero.hero_id):
+	if has_hero_acted_today(hero.hero_id):
 		return false
 	if not hero.can_train(15):
 		return false
 
-	# Eksekusi latihan secara atomik
+	# Eksekusi latihan secara atomik dan catat daily action pada hari saat ini
 	hero.train(get_training_exp_yield(), 15)
 	_hero_training_wave_tracker[hero.hero_id] = _current_wave_num
+	_hero_daily_action_tracker[hero.hero_id] = {
+		"day": _current_day,
+		"action": HERO_DAILY_ACTION_TRAIN
+	}
 
 	_update_snapshot()
 	state_changed.emit(_current_state.clone())
 	return true
 
 
-## Memvalidasi kelayakan pahlawan untuk beristirahat
+## Memvalidasi kelayakan pahlawan untuk beristirahat (max 1 daily action TRAIN/REST per day)
 func can_rest_hero(hero_id: String) -> bool:
-	if _state_machine.current_state == GameplayStateMachine.STATE_BATTLE:
+	if _state_machine.current_state == GameplayStateMachine.STATE_BATTLE or is_game_over():
 		return false
 	var hero := get_hero(hero_id)
 	if hero == null or not hero.is_alive:
 		return false
 	if hero.lifecycle_state == HeroLifecycleState.PERMADEATH or hero.lifecycle_state == HeroLifecycleState.BATTLE_ACTIVE:
+		return false
+	if has_hero_acted_today(hero.hero_id):
 		return false
 	return true
 
 
-## Menjalankan aksi istirahat untuk pahlawan (-25 fatigue, +5 morale)
+## Menjalankan aksi istirahat untuk pahlawan (-25 fatigue, +5 morale; mengunci TRAIN & REST hingga NEXT DAY)
 func rest_hero(hero_id: String, recovery: int = 25) -> bool:
 	if _state_machine.current_state == GameplayStateMachine.STATE_BATTLE:
 		push_warning("rest_hero dilarang pada fase BATTLE (Battle Lock)")
+		return false
+	if is_game_over():
+		push_warning("rest_hero dilarang pada status GAME_OVER")
 		return false
 	var hero := get_hero(hero_id)
 	if hero == null or not hero.is_alive:
 		return false
 	if hero.lifecycle_state == HeroLifecycleState.PERMADEATH or hero.lifecycle_state == HeroLifecycleState.BATTLE_ACTIVE:
 		return false
+	if has_hero_acted_today(hero.hero_id):
+		return false
 
-	# Eksekusi istirahat secara atomik
+	# Eksekusi istirahat secara atomik dan catat daily action pada hari saat ini
 	hero.rest(recovery)
+	_hero_daily_action_tracker[hero.hero_id] = {
+		"day": _current_day,
+		"action": HERO_DAILY_ACTION_REST
+	}
 
 	_update_snapshot()
 	state_changed.emit(_current_state.clone())
@@ -2410,12 +2646,18 @@ func _finalize_tactical_battle(is_victory: bool, is_wall_destroyed: bool) -> voi
 	for k in role_casualties:
 		total_dead_soldiers += int(role_casualties[k])
 
-	var defeated_enemies_map: Dictionary = wave_enemies.duplicate(true) if is_victory else {}
+	var defeated_enemies_map: Dictionary = {}
 	var total_defeated_count: int = 0
-	if is_victory:
-		for k in defeated_enemies_map:
-			if str(k) != "is_boss":
-				total_defeated_count += maxi(0, int(defeated_enemies_map[k]))
+	for g in _battle_enemy_groups:
+		if g is EnemyGroup:
+			var eg: EnemyGroup = g as EnemyGroup
+			var init_qty: int = int(_battle_initial_enemy_counts.get(eg.group_id, -1))
+			if init_qty < 0:
+				init_qty = int(ceil(float(eg.max_hp_pool) / float(maxi(1, eg.base_hp_per_unit))))
+			var killed_qty: int = maxi(0, init_qty - eg.quantity)
+			if killed_qty > 0:
+				defeated_enemies_map[eg.enemy_type] = int(defeated_enemies_map.get(eg.enemy_type, 0)) + killed_qty
+				total_defeated_count += killed_qty
 
 	var rewards: Dictionary = _combat_engine.calculate_battle_rewards(
 		threat_budget,
@@ -2633,8 +2875,11 @@ func proceed_from_result() -> bool:
 		# Kembalikan seluruh prajurit hidup ke kolam prajurit benteng
 		_available_soldiers = _population.get_total_soldiers()
 		
-		# 6. Naikkan nomor gelombang dan kembali ke PREPARATION
+		# 6. Naikkan nomor gelombang, reset countdown gelombang baru, dan kembali ke PREPARATION
+		# Catatan: Hero daily action TIDAK di-reset oleh battle; hanya di-reset oleh next_day().
 		_current_wave_num += 1
+		_days_until_wave = DEFAULT_DAYS_BETWEEN_WAVES
+		_current_wave_data = {}
 		if not _state_machine.transition_to(GameplayStateMachine.STATE_PREPARATION):
 			return false
 
@@ -3094,8 +3339,20 @@ func get_next_wave_intel() -> Dictionary:
 		difficulty = "HIGH"
 	elif threat >= 60:
 		difficulty = "MODERATE"
+	var arrival_countdown_text: String = ""
+	if _days_until_wave <= 0:
+		arrival_countdown_text = "WAVE %d ARRIVING" % _current_wave_num
+	elif _days_until_wave == 1:
+		arrival_countdown_text = "Arrival in 1 Day"
+	else:
+		arrival_countdown_text = "Arrival in %d Days" % _days_until_wave
 	return {
 		"wave": _current_wave_num,
+		"current_day": _current_day,
+		"days_until_wave": _days_until_wave,
+		"is_wave_arriving": _days_until_wave <= 0,
+		"wave_status": get_wave_arrival_status(),
+		"arrival_countdown_text": arrival_countdown_text,
 		"threat_budget": threat,
 		"difficulty": difficulty,
 		"enemies": enemies,
@@ -3341,6 +3598,15 @@ func _update_snapshot() -> void:
 	_current_state.game_phase = _state_machine.current_state
 	_current_state.state_name = _state_machine.current_state
 	_current_state.current_wave = _current_wave_num
+	_current_state.current_day = _current_day
+	_current_state.days_until_wave = _days_until_wave
+	_current_state.wave_arrival_status = get_wave_arrival_status()
+	var daily_actions_map: Dictionary = {}
+	for h in _heroes:
+		if h is HeroModel:
+			var hid_k: String = (h as HeroModel).hero_id
+			daily_actions_map[hid_k] = get_hero_daily_action(hid_k)
+	_current_state.hero_daily_actions = daily_actions_map
 	_current_state.battle_speed = _battle_speed
 	_current_state.battle_paused = _battle_paused
 	_current_state.battle_tick = _battle_tick
@@ -3429,6 +3695,8 @@ func _update_snapshot() -> void:
 				"fatigue": hero.fatigue,
 				"morale": hero.morale,
 				"trained_this_wave": has_hero_trained_this_wave(hero.hero_id),
+				"daily_action": get_hero_daily_action(hero.hero_id),
+				"acted_today": has_hero_acted_today(hero.hero_id),
 				"is_alive": hero.is_alive,
 				"chemistry_map": hero.chemistry_map.duplicate(true),
 				"effective_atk": hero.get_effective_atk(),
@@ -3568,6 +3836,11 @@ func init_battlefield(wave_data: Dictionary = {}) -> void:
 			_battle_initial_deployment_counts[dc.composition_id] = dc.count
 
 	_battle_enemy_groups = EnemyArchetype.map_wave_to_enemy_groups(_current_wave_data, _session_seed + _current_wave_num * 131)
+	_battle_initial_enemy_counts.clear()
+	for g in _battle_enemy_groups:
+		if g is EnemyGroup:
+			var eg: EnemyGroup = g as EnemyGroup
+			_battle_initial_enemy_counts[eg.group_id] = eg.quantity
 	_battle_zone_pressure = {}
 	_accumulated_pressure = {}
 	_battle_casualties = {}

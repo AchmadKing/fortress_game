@@ -190,12 +190,12 @@ func _test_second_training_gives_no_fatigue() -> bool:
 func _test_training_works_again_on_next_wave() -> bool:
 	var coord := GameCoordinator.new()
 	coord.start_new_session("proto_train_10")
-	var wave1_ok: bool = coord.train_hero("hero_alder")
-	# Majukan gelombang (simulasi wave transition)
-	coord._current_wave_num += 1
-	var wave2_ok: bool = coord.train_hero("hero_alder")
+	var day1_ok: bool = coord.train_hero("hero_alder")
+	# Majukan hari (daily action reset ONLY on Next Day)
+	coord.next_day()
+	var day2_ok: bool = coord.train_hero("hero_alder")
 	var alder: HeroModel = coord.get_hero("hero_alder")
-	return wave1_ok and wave2_ok and alder.current_exp == 80 and alder.fatigue == 30
+	return day1_ok and day2_ok and alder.current_exp == 80 and alder.fatigue == 30
 
 
 func _test_dead_hero_cannot_train() -> bool:

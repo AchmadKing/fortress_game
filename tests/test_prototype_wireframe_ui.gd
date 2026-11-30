@@ -294,7 +294,7 @@ func _test_b3_benteng_shows_next_wave_intel_and_summaries() -> bool:
 	var v: PrototypeDebugView = s["view"]
 	var wave_txt: String = v.get_benteng_next_wave_text()
 	var sum_lbl: Label = _find_node(v.get_page_container("BENTENG"), "LblBentengSummary") as Label
-	var ok: bool = ("Wave: 1" in wave_txt) and ("Threat:" in wave_txt) and ("NORTH -> SOUTH" in wave_txt) \
+	var ok: bool = ("NEXT WAVE: Wave 1" in wave_txt) and ("Arrival in 3 Days" in wave_txt) and ("Threat:" in wave_txt) and ("NORTH -> SOUTH" in wave_txt) \
 		and sum_lbl != null and ("Populasi:" in sum_lbl.text) and ("Pasukan:" in sum_lbl.text) and ("Hero Aktif:" in sum_lbl.text)
 	_cleanup(s)
 	return ok
@@ -348,7 +348,7 @@ func _test_c3_rakyat_soldier_recruitment_updates_population_and_upkeep() -> bool
 	var c: GameCoordinator = s["coord"]
 	var v: PrototypeDebugView = s["view"]
 	var before_sol: int = c._population.get_total_soldiers()
-	var btn: Button = _find_node(v.get_page_container("RAKYAT"), "BtnRecruitSoldier_SWORDSMAN") as Button
+	var btn: Button = _find_node(v.get_page_container("RAKYAT"), "BtnRecruitSoldier") as Button
 	btn.pressed.emit()
 	var ok: bool = c._population.get_total_soldiers() == before_sol + 1 and ("UPKEEP" in v.get_upkeep_telemetry_text())
 	_cleanup(s)
@@ -772,11 +772,13 @@ func _test_k2_debug_page_retains_structural_and_building_debug_tools() -> bool:
 	var s := _create_session()
 	var v: PrototypeDebugView = s["view"]
 	var dbg: Node = v.get_page_container("DEBUG")
-	var ok: bool = _find_node(dbg, "DebugBuildingsContainer") != null \
-		and _find_node(dbg, "BtnRepFort") != null \
+	var ok: bool = _find_node(dbg, "DebugDayWavePanel") != null \
+		and _find_node(dbg, "DebugWallTelemetryPanel") != null \
 		and _find_node(dbg, "BtnRepWall") != null \
-		and _find_node(dbg, "BtnRepGate") != null \
-		and _find_node(dbg, "BtnDebugRestart") != null
+		and _find_node(dbg, "BtnDebugRestart") != null \
+		and _find_node(dbg, "DebugBuildingsContainer") == null \
+		and _find_node(dbg, "BtnRepFort") == null \
+		and _find_node(dbg, "BtnRepGate") == null
 	_cleanup(s)
 	return ok
 

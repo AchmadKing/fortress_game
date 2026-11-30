@@ -437,7 +437,7 @@ func _test_view_and_controller_integration() -> bool:
 	if view._lbl_state_badge == null or view._lbl_wave_indicator == null or view._lbl_phase_guidance == null:
 		_cleanup_session(s)
 		return false
-	if view._lbl_fortress_hp == null or view._lbl_treasury == null or view._lbl_warehouse == null:
+	if view._lbl_wall_hp == null or view._lbl_treasury == null or view._lbl_warehouse == null:
 		_cleanup_session(s)
 		return false
 

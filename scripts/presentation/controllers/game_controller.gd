@@ -66,6 +66,12 @@ func allocate_workers(repair: int, blacksmith: int, construction: int) -> bool:
 	return coordinator.allocate_workers(repair, blacksmith, construction)
 
 
+func recruit_soldiers(count: int = 1) -> bool:
+	if coordinator == null:
+		return false
+	return coordinator.recruit_soldiers(count)
+
+
 func recruit_soldier(role: String, count: int = 1) -> bool:
 	if coordinator == null:
 		return false
@@ -264,6 +270,18 @@ func rest_hero(hero_id: String, recovery: int = 25) -> bool:
 	if coordinator == null:
 		return false
 	return coordinator.rest_hero(hero_id, recovery)
+
+
+func get_hero_daily_action(hero_id: String) -> String:
+	if coordinator == null:
+		return "NONE"
+	return coordinator.get_hero_daily_action(hero_id)
+
+
+func has_hero_acted_today(hero_id: String) -> bool:
+	if coordinator == null:
+		return false
+	return coordinator.has_hero_acted_today(hero_id)
 
 
 func can_unlock_hero_skill(hero_id: String, skill_id: String) -> bool:
@@ -964,6 +982,66 @@ func refresh_merchant_stock(custom_seed: int = -1, custom_wave: int = -1) -> boo
 	if coordinator == null:
 		return false
 	return coordinator.refresh_merchant_stock(custom_seed, custom_wave)
+
+
+func get_material_sell_price(resource_type: String) -> int:
+	if coordinator == null:
+		return 0
+	return coordinator.get_material_sell_price(resource_type)
+
+
+func can_sell_material(resource_type: String, quantity: int = 1) -> bool:
+	if coordinator == null:
+		return false
+	return coordinator.can_sell_material(resource_type, quantity)
+
+
+func sell_material(resource_type: String, quantity: int = 1) -> Dictionary:
+	if coordinator == null:
+		return {"success": false, "reason": "NO_COORDINATOR"}
+	return coordinator.sell_material(resource_type, quantity)
+
+
+func sell_all_material(resource_type: String) -> Dictionary:
+	if coordinator == null:
+		return {"success": false, "reason": "NO_COORDINATOR"}
+	return coordinator.sell_all_material(resource_type)
+
+
+func get_current_day() -> int:
+	if coordinator == null:
+		return 1
+	return coordinator.get_current_day()
+
+
+func get_days_until_wave() -> int:
+	if coordinator == null:
+		return 3
+	return coordinator.get_days_until_wave()
+
+
+func is_wave_arriving() -> bool:
+	if coordinator == null:
+		return false
+	return coordinator.is_wave_arriving()
+
+
+func get_wave_arrival_status() -> String:
+	if coordinator == null:
+		return "COUNTDOWN"
+	return coordinator.get_wave_arrival_status()
+
+
+func can_advance_day() -> bool:
+	if coordinator == null:
+		return false
+	return coordinator.can_advance_day()
+
+
+func next_day() -> Dictionary:
+	if coordinator == null:
+		return {"success": false, "reason": "NO_COORDINATOR"}
+	return coordinator.next_day()
 
 
 # ==============================================================================

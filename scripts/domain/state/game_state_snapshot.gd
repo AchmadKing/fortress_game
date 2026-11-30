@@ -17,6 +17,10 @@ var metadata: Dictionary = {}
 
 # Phase 3 Gameplay Prototype Structured Fields
 var current_wave: int = 1
+var current_day: int = 1
+var days_until_wave: int = 3
+var wave_arrival_status: String = "COUNTDOWN"
+var hero_daily_actions: Dictionary = {}
 var game_phase: String = "BOOT"
 var fortress_data: Dictionary = {}
 var population_data: Dictionary = {}
@@ -87,6 +91,10 @@ func _init(p_tick: int = 0, p_session_id: String = "", p_state_name: String = "I
 	metadata = p_metadata.duplicate(true)
 	game_phase = p_state_name if p_state_name != "INITIAL" else "BOOT"
 	current_wave = 1
+	current_day = 1
+	days_until_wave = 3
+	wave_arrival_status = "COUNTDOWN"
+	hero_daily_actions = {}
 	fortress_data = {}
 	population_data = {}
 	heroes_data = []
@@ -124,6 +132,10 @@ func _init(p_tick: int = 0, p_session_id: String = "", p_state_name: String = "I
 func clone() -> GameStateSnapshot:
 	var copy := GameStateSnapshot.new(tick, session_id, state_name, metadata)
 	copy.current_wave = current_wave
+	copy.current_day = current_day
+	copy.days_until_wave = days_until_wave
+	copy.wave_arrival_status = wave_arrival_status
+	copy.hero_daily_actions = hero_daily_actions.duplicate(true)
 	copy.game_phase = game_phase
 	copy.fortress_data = fortress_data.duplicate(true)
 	copy.population_data = population_data.duplicate(true)
@@ -177,6 +189,10 @@ func to_dictionary() -> Dictionary:
 		"state_name": state_name,
 		"metadata": metadata.duplicate(true),
 		"current_wave": current_wave,
+		"current_day": current_day,
+		"days_until_wave": days_until_wave,
+		"wave_arrival_status": wave_arrival_status,
+		"hero_daily_actions": hero_daily_actions.duplicate(true),
 		"game_phase": game_phase,
 		"fortress_data": fortress_data.duplicate(true),
 		"population_data": population_data.duplicate(true),
@@ -233,6 +249,11 @@ static func from_dictionary(data: Dictionary) -> GameStateSnapshot:
 	
 	var snapshot := GameStateSnapshot.new(p_tick, p_session_id, p_state_name, p_metadata)
 	snapshot.current_wave = int(data.get("current_wave", 1))
+	snapshot.current_day = int(data.get("current_day", 1))
+	snapshot.days_until_wave = int(data.get("days_until_wave", 3))
+	snapshot.wave_arrival_status = str(data.get("wave_arrival_status", "COUNTDOWN"))
+	if data.has("hero_daily_actions") and data["hero_daily_actions"] is Dictionary:
+		snapshot.hero_daily_actions = (data["hero_daily_actions"] as Dictionary).duplicate(true)
 	snapshot.game_phase = str(data.get("game_phase", snapshot.state_name))
 	
 	if data.has("fortress_data") and data["fortress_data"] is Dictionary:

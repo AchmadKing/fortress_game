@@ -517,7 +517,7 @@ func _test_f1_fortress_hp_and_max_hp_displayed() -> bool:
 	var view: PrototypeDebugView = s["view"]
 	_transition_to_battle(s)
 	var f_status: String = view.get_fortress_status_text()
-	var ok: bool = ("Benteng: HP 1000/1000" in f_status)
+	var ok: bool = ("WALL | HP: 1000 / 1000" in f_status)
 	_cleanup_session(s)
 	return ok
 
@@ -554,7 +554,8 @@ func _test_g1_wall_and_gate_hp_displayed_in_structural_status() -> bool:
 	var view: PrototypeDebugView = s["view"]
 	_transition_to_battle(s)
 	var f_status: String = view.get_fortress_status_text()
-	var ok: bool = ("Dinding: HP 500/500" in f_status and "Gerbang: HP 300/300" in f_status)
+	# Unified Wall status (no separate Gate/Fortress HP split in prototype UI)
+	var ok: bool = ("WALL | HP: 1000 / 1000" in f_status) and ("Status: INTACT" in f_status) and (not ("Gerbang:" in f_status))
 	_cleanup_session(s)
 	return ok
 

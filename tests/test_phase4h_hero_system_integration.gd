@@ -860,9 +860,11 @@ func _test_e5_training_wave_tracker_resets_upon_wave_progression() -> bool:
 	coord.inspect_wave()
 	coord.start_battle()
 	coord.execute_battle(42)
-	coord.proceed_from_result() # advances to Wave 2
-	var can_train_w2: bool = coord.can_train_hero("hero_alder")
-	var ok: bool = can_train_w2
+	coord.proceed_from_result() # battle alone does NOT reset daily action
+	var still_locked_same_day: bool = not coord.can_train_hero("hero_alder")
+	coord.next_day() # Next Day resets daily action
+	var can_train_next_day: bool = coord.can_train_hero("hero_alder")
+	var ok: bool = still_locked_same_day and can_train_next_day
 	_cleanup_session(s)
 	return ok
 

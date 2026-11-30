@@ -1938,9 +1938,9 @@ func _test_o03_ux_building_upgrade_and_hero_ascension_previews() -> bool:
 	c.add_hero(h)
 	v._selected_hero_id = "h_ux"
 	v._on_state_changed(c.get_current_state())
-	var b_lbl := _find_label_by_name(v.get_buildings_container(), "LblBld_fortress_main")
+	var b_prev: Dictionary = c.get_building_upgrade_preview("fortress_main")
 	var h_lbl := _find_label_by_name(v.get_hero_detail_container(), "LblHeroAscensionPreview")
-	var ok: bool = b_lbl != null and ("Level 1 / 5" in b_lbl.text) and ("75 Gold" in b_lbl.text) \
+	var ok: bool = int(b_prev.get("current_level", 0)) == 1 and int(b_prev.get("costs", {}).get("GOLD", 0)) == 75 \
 		and h_lbl != null and ("600 Gold" in h_lbl.text) and ("2 Rare Material" in h_lbl.text) and ("1 Monster Core" in h_lbl.text)
 	_cleanup_scene(s)
 	return ok
@@ -1993,18 +1993,19 @@ func _test_o06_ux_state_locks_and_44x44_touch_targets() -> bool:
 
 	var all_btns: Array = []
 	_collect_buttons(v.get_merchant_container(), all_btns)
-	_collect_buttons(v.get_buildings_container(), all_btns)
+	all_btns.append(v.get_next_day_button())
+	all_btns.append(v.get_recruit_soldier_button())
 	var touch_ok: bool = not all_btns.is_empty()
 	for b in all_btns:
 		var btn: Button = b as Button
-		if btn.custom_minimum_size.x < 44.0 or btn.custom_minimum_size.y < 44.0:
+		if btn == null or btn.custom_minimum_size.x < 44.0 or btn.custom_minimum_size.y < 44.0:
 			touch_ok = false
 
 	c.get_state_machine().reset(GameplayStateMachine.STATE_GAME_OVER)
 	c._update_snapshot()
 	c.state_changed.emit(c.get_current_state())
-	var btn_up := _find_button_by_name(v.get_buildings_container(), "BtnUp_fortress_main")
+	var btn_asc := _find_button_by_name(v.get_hero_detail_container(), "BtnAscendHero")
 	var btn_m := _find_button_by_name(v.get_merchant_container(), "BtnMerchantRefreshDebug")
-	var lock_ok: bool = btn_up != null and btn_up.disabled and btn_m != null and btn_m.disabled
+	var lock_ok: bool = btn_asc != null and btn_asc.disabled and btn_m != null and btn_m.disabled and v.get_next_day_button().disabled
 	_cleanup_scene(s)
 	return touch_ok and lock_ok

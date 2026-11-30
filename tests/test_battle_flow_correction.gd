@@ -248,7 +248,7 @@ func _test_b2_civilian_to_soldier_one_way_transition() -> bool:
 	var v: PrototypeDebugView = s["view"]
 	var civ_before: int = c._population.civilians
 	var sol_before: int = c._population.get_total_soldiers()
-	var btn: Button = _find_node(v.get_page_container("RAKYAT"), "BtnRecruitSoldier_SWORDSMAN") as Button
+	var btn: Button = _find_node(v.get_page_container("RAKYAT"), "BtnRecruitSoldier") as Button
 	btn.pressed.emit()
 	btn.pressed.emit()
 	btn.pressed.emit()
@@ -715,9 +715,9 @@ func _test_g2_full_31_step_playtest_checklist_passes_end_to_end() -> bool:
 	if c._population.civilians != civ0 - 2 or _find_node(v.get_page_container("RAKYAT"), "BtnWorkerToCiv") != null:
 		_cleanup(s); return false
 
-	# Steps 7-9: Recruit Soldiers from Civilian (one-way)
+	# Steps 7-9: Recruit Soldiers from Civilian (one-way, role-free)
 	var civ1: int = c._population.civilians
-	(_find_node(v.get_page_container("RAKYAT"), "BtnRecruitSoldier_SWORDSMAN") as Button).pressed.emit()
+	(_find_node(v.get_page_container("RAKYAT"), "BtnRecruitSoldier") as Button).pressed.emit()
 	if c._population.civilians != civ1 - 1:
 		_cleanup(s); return false
 

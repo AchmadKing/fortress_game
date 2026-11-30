@@ -1102,7 +1102,8 @@ func _test_o3_controller_delegation_and_debug_ui_progression_rendering() -> bool
 	var prev_f: Dictionary = ctrl.get_building_upgrade_preview("fortress_main")
 	var ok_up: bool = ctrl.upgrade_fortress()
 	var summary: Dictionary = ctrl.get_progression_summary()
-	var has_cap_ui: bool = view._buildings_container != null and view._buildings_container.get_child_count() >= 10
+	var econ_txt: String = view.get_economy_summary_text()
+	var has_cap_ui: bool = ("POPULATION:" in econ_txt) and ("SOLDIERS:" in econ_txt) and ("WORKERS:" in econ_txt)
 
 	instance.queue_free()
 	return bool(prev_f["can_upgrade"]) and ok_up and int(summary["fortress_level"]) == 2 and has_cap_ui

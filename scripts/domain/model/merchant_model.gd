@@ -14,11 +14,26 @@ extends RefCounted
 
 const ResourceLedger = preload("res://scripts/domain/model/resource_ledger.gd")
 
-# Sumber daya yang diizinkan untuk dijual oleh Merchant (strict whitelist)
+# Sumber daya yang diizinkan untuk dibeli dari Merchant (strict whitelist)
 const ALLOWED_RESOURCE_TYPES: Array[String] = [
 	ResourceLedger.RESOURCE_BASIC_MATERIAL,
 	ResourceLedger.RESOURCE_RARE_MATERIAL
 ]
+
+# Sumber daya yang diizinkan untuk dijual pemain ke Market (centralized pricing authority)
+const SELLABLE_RESOURCE_TYPES: Array[String] = [
+	ResourceLedger.RESOURCE_BASIC_MATERIAL,
+	ResourceLedger.RESOURCE_RARE_MATERIAL,
+	ResourceLedger.RESOURCE_MONSTER_MATERIAL,
+	ResourceLedger.RESOURCE_MONSTER_CORE
+]
+
+const PROVISIONAL_SELL_PRICE_CONFIG: Dictionary = {
+	ResourceLedger.RESOURCE_BASIC_MATERIAL: 8,
+	ResourceLedger.RESOURCE_RARE_MATERIAL: 60,
+	ResourceLedger.RESOURCE_MONSTER_MATERIAL: 10,
+	ResourceLedger.RESOURCE_MONSTER_CORE: 25
+}
 
 # ==============================================================================
 # CENTRALIZED MERCHANT CONFIGURATION (PROVISIONAL / CONFIG CANDIDATE)
@@ -82,6 +97,20 @@ func _init(p_wave: int = 1, p_seed: int = 12345, p_auto_generate: bool = true) -
 static func is_allowed_resource_type(res_type: String) -> bool:
 	var norm: String = ResourceLedger.normalize_resource_type(res_type)
 	return norm in ALLOWED_RESOURCE_TYPES
+
+
+static func is_sellable_resource_type(res_type: String) -> bool:
+	var norm: String = ResourceLedger.normalize_resource_type(res_type)
+	return norm in SELLABLE_RESOURCE_TYPES
+
+
+static func get_sell_price_config() -> Dictionary:
+	return PROVISIONAL_SELL_PRICE_CONFIG.duplicate(true)
+
+
+static func get_sell_unit_price(res_type: String) -> int:
+	var norm: String = ResourceLedger.normalize_resource_type(res_type)
+	return int(PROVISIONAL_SELL_PRICE_CONFIG.get(norm, 0))
 
 
 static func get_price_config() -> Dictionary:

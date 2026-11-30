@@ -939,11 +939,15 @@ func _test_j2_feedback_banner_updates_on_ascension_success_and_failure() -> bool
 
 func _test_j3_feedback_banner_updates_on_training_and_rest() -> bool:
 	var s := _create_test_session()
+	var coord: GameCoordinator = s["coordinator"]
 	var view: PrototypeDebugView = s["view"]
 	view._action_train_hero("hero_alder")
 	var ok: bool = ("[LATIHAN]" in view._lbl_feedback_banner.text)
-	view._action_train_hero("hero_alder") # 2x in same wave -> Ditolak
+	view._action_train_hero("hero_alder") # 2x on same day -> Ditolak
 	ok = ok and ("[DITOLAK]" in view._lbl_feedback_banner.text)
+	view._action_rest_hero("hero_alder") # REST after TRAIN on same day -> Ditolak
+	ok = ok and ("[DITOLAK]" in view._lbl_feedback_banner.text)
+	coord.next_day() # Reset daily actions on Next Day
 	view._action_rest_hero("hero_alder")
 	ok = ok and ("[ISTIRAHAT]" in view._lbl_feedback_banner.text)
 	_cleanup_session(s)

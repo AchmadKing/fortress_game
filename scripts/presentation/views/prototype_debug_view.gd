@@ -34,8 +34,6 @@ var _lbl_wave_indicator: Label
 var _lbl_speed_pause: Label
 var _lbl_phase_guidance: Label
 
-var _lbl_fortress_hp: Label
-var _lbl_fortress_armor: Label
 var _lbl_treasury: Label
 var _lbl_civilians: Label
 var _lbl_workers: Label
@@ -54,14 +52,13 @@ var _lbl_heroes: Label
 var _hero_container: VBoxContainer
 var _lbl_hero_detail: Label
 var _hero_detail_container: VBoxContainer
+var _lbl_hero_daily_action: Label
 
 # Phase 5 Fortress & Management UI References
 var _lbl_wall_hp: Label
-var _lbl_gate_hp: Label
+var _lbl_debug_day_wave: Label
 var _lbl_population_summary: Label
 var _lbl_worker_morale_prod: Label
-var _buildings_container: VBoxContainer
-var _lbl_construction_status: Label
 var _btn_start_battle: Button
 var _btn_action: Button
 
@@ -122,6 +119,7 @@ var _page_host: Control
 var _lbl_header_resources: Label
 var _lbl_header_pop_wave: Label
 var _lbl_header_deficit_tag: Label
+var _btn_next_day: Button
 
 # Page 1: Benteng Overview References
 var _bar_benteng_defense_line: ProgressBar
@@ -130,8 +128,12 @@ var _lbl_benteng_next_wave: Label
 var _lbl_benteng_pop_soldier_hero: Label
 var _btn_benteng_primary_action: Button
 
-# Page 2: Rakyat Recruitment Buttons & One-Way Population Controls
-var _rakyat_recruit_buttons: Array[Button] = []
+# Page 2: Rakyat Role-Free Soldier Recruitment & One-Way Population Controls
+var _selected_recruit_qty: int = 1
+var _btn_recruit_qty_minus: Button
+var _lbl_recruit_qty: Label
+var _btn_recruit_qty_plus: Button
+var _btn_recruit_soldier: Button
 var _btn_civ_to_worker: Button
 var _lbl_rakyat_mercenary_info: Label
 
@@ -290,7 +292,7 @@ func _build_ui() -> void:
 
 	_lbl_header_pop_wave = Label.new()
 	_lbl_header_pop_wave.name = "LblHeaderPopWave"
-	_lbl_header_pop_wave.text = "Pop: 18/30 | Day 1 · Wave 1"
+	_lbl_header_pop_wave.text = "Pop: 18/30 | Day 1 | Wave 1 (in 3d)"
 	header_hbox.add_child(_lbl_header_pop_wave)
 
 	header_hbox.add_child(VSeparator.new())
@@ -299,6 +301,13 @@ func _build_ui() -> void:
 	_lbl_state_badge.name = "LblStateBadge"
 	_lbl_state_badge.text = "[STATE: BOOT]"
 	header_hbox.add_child(_lbl_state_badge)
+
+	_btn_next_day = Button.new()
+	_btn_next_day.name = "BtnNextDay"
+	_btn_next_day.text = "NEXT DAY"
+	_btn_next_day.custom_minimum_size = Vector2(110, 44)
+	_btn_next_day.pressed.connect(func(): _action_next_day())
+	header_hbox.add_child(_btn_next_day)
 
 	_lbl_feedback_banner = Label.new()
 	_lbl_feedback_banner.name = "LblFeedbackBanner"
@@ -590,36 +599,58 @@ func _build_page_rakyat() -> void:
 		wb.pressed.connect(func(): _adjust_workers(d.x, d.y, d.z))
 		worker_grid.add_child(wb)
 
-	# 3. Soldier Recruitment
+	# 3. Role-Free Soldier Recruitment (Civilian -> Prajurit, tanpa role)
 	var rec_panel := PanelContainer.new()
+	rec_panel.name = "RakyatSoldierRecruitPanel"
 	var rec_vbox := VBoxContainer.new()
 	rec_panel.add_child(rec_vbox)
 	vbox.add_child(rec_panel)
 
 	var rec_hdr := Label.new()
-	rec_hdr.text = "-- REKRUTMEN SERDADU (ZERO-SUM DARI SIPIL) --"
+	rec_hdr.text = "-- REKRUTMEN PRAJURIT (SIPIL → PRAJURIT, TANPA ROLE) --"
 	rec_vbox.add_child(rec_hdr)
 
-	var recruit_hbox := HFlowContainer.new()
+	var rec_note := Label.new()
+	rec_note.name = "LblRecruitRoleNote"
+	rec_note.text = "Rekrutmen mengubah Sipil menjadi Prajurit tanpa role. Role tempur ditentukan oleh equipment saat deployment di halaman ⚔ PASUKAN."
+	rec_vbox.add_child(rec_note)
+
+	var recruit_hbox := HBoxContainer.new()
+	recruit_hbox.name = "RecruitSoldierHBox"
 	rec_vbox.add_child(recruit_hbox)
 
-	_rakyat_recruit_buttons.clear()
-	var rec_roles := [
-		["SWORDSMAN", "+ Swordsman"],
-		["SHIELD_INFANTRY", "+ Shield Inf"],
-		["SPEARMAN", "+ Spearman"],
-		["ARCHER", "+ Archer"],
-		["HEAVY_INFANTRY", "+ Heavy Inf"]
-	]
-	for rr in rec_roles:
-		var rb := Button.new()
-		rb.name = "BtnRecruitSoldier_" + str(rr[0])
-		rb.text = str(rr[1])
-		rb.custom_minimum_size = Vector2(115, 44)
-		var role_id: String = str(rr[0])
-		rb.pressed.connect(func(): _recruit(role_id))
-		recruit_hbox.add_child(rb)
-		_rakyat_recruit_buttons.append(rb)
+	var lbl_prajurit := Label.new()
+	lbl_prajurit.text = "Prajurit:"
+	recruit_hbox.add_child(lbl_prajurit)
+
+	_btn_recruit_qty_minus = Button.new()
+	_btn_recruit_qty_minus.name = "BtnRecruitQtyMinus"
+	_btn_recruit_qty_minus.text = "-"
+	_btn_recruit_qty_minus.custom_minimum_size = Vector2(44, 44)
+	_btn_recruit_qty_minus.pressed.connect(func(): _change_recruit_qty(-1))
+	recruit_hbox.add_child(_btn_recruit_qty_minus)
+
+	_lbl_recruit_qty = Label.new()
+	_lbl_recruit_qty.name = "LblRecruitQty"
+	_lbl_recruit_qty.text = "1"
+	_lbl_recruit_qty.custom_minimum_size = Vector2(48, 44)
+	_lbl_recruit_qty.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_lbl_recruit_qty.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	recruit_hbox.add_child(_lbl_recruit_qty)
+
+	_btn_recruit_qty_plus = Button.new()
+	_btn_recruit_qty_plus.name = "BtnRecruitQtyPlus"
+	_btn_recruit_qty_plus.text = "+"
+	_btn_recruit_qty_plus.custom_minimum_size = Vector2(44, 44)
+	_btn_recruit_qty_plus.pressed.connect(func(): _change_recruit_qty(1))
+	recruit_hbox.add_child(_btn_recruit_qty_plus)
+
+	_btn_recruit_soldier = Button.new()
+	_btn_recruit_soldier.name = "BtnRecruitSoldier"
+	_btn_recruit_soldier.text = "Rekrut Prajurit (+1)"
+	_btn_recruit_soldier.custom_minimum_size = Vector2(190, 44)
+	_btn_recruit_soldier.pressed.connect(func(): _action_recruit_soldiers(_selected_recruit_qty))
+	recruit_hbox.add_child(_btn_recruit_soldier)
 
 	# 4. Salary & Upkeep Telemetry (Read-Only from EconomyManager)
 	var upkeep_panel := PanelContainer.new()
@@ -951,108 +982,61 @@ func _build_page_debug() -> void:
 	_btn_action.pressed.connect(func(): _set_feedback("[BANTUAN] Gunakan sidebar kiri untuk berpindah antar halaman manajemen benteng."))
 	sim_hbox.add_child(_btn_action)
 
-	# 2. Underlying Structural Telemetry (Wall / Gate / Fortress raw values)
+	# 2. Day / Wave Progression Telemetry
+	var dw_panel := PanelContainer.new()
+	dw_panel.name = "DebugDayWavePanel"
+	var dw_vbox := VBoxContainer.new()
+	dw_panel.add_child(dw_vbox)
+	vbox.add_child(dw_panel)
+
+	var dw_hdr := Label.new()
+	dw_hdr.text = "-- DAY / WAVE TELEMETRY --"
+	dw_vbox.add_child(dw_hdr)
+
+	_lbl_debug_day_wave = Label.new()
+	_lbl_debug_day_wave.name = "LblDebugDayWaveTelemetry"
+	_lbl_debug_day_wave.text = "Current Day: 1 | Current Wave: 1 | Next Wave: 1 | Days Until Arrival: 3 | Wave Status: COUNTDOWN"
+	dw_vbox.add_child(_lbl_debug_day_wave)
+
+	# 3. Unified Wall Telemetry (Single Defense HP — No Gate / Fortress HP split)
 	var struct_panel := PanelContainer.new()
+	struct_panel.name = "DebugWallTelemetryPanel"
 	var struct_vbox := VBoxContainer.new()
 	struct_panel.add_child(struct_vbox)
 	vbox.add_child(struct_panel)
 
 	var struct_hdr := Label.new()
-	struct_hdr.text = "-- RAW STRUCTURAL TELEMETRY (PHASE 5/6 DOMAIN) --"
+	struct_hdr.text = "-- WALL TELEMETRY --"
 	struct_vbox.add_child(struct_hdr)
 
-	_lbl_fortress_hp = Label.new()
-	_lbl_fortress_hp.text = "HP: 1000 / 1000"
-	struct_vbox.add_child(_lbl_fortress_hp)
-
-	_lbl_fortress_armor = Label.new()
-	_lbl_fortress_armor.text = "Armor: 40 | Status: INTACT"
-	struct_vbox.add_child(_lbl_fortress_armor)
-
 	_lbl_wall_hp = Label.new()
-	_lbl_wall_hp.text = "Wall: 500 / 500 | Status: INTACT"
+	_lbl_wall_hp.name = "LblDebugWallStatus"
+	_lbl_wall_hp.text = "WALL | HP: 1000 / 1000 | Armor: 40 | Status: INTACT"
 	struct_vbox.add_child(_lbl_wall_hp)
-
-	_lbl_gate_hp = Label.new()
-	_lbl_gate_hp.text = "Gate: 300 / 300 | Status: INTACT"
-	struct_vbox.add_child(_lbl_gate_hp)
 
 	var rep_hbox := HBoxContainer.new()
 	struct_vbox.add_child(rep_hbox)
 
-	var btn_rep_fort := Button.new()
-	btn_rep_fort.name = "BtnRepFort"
-	btn_rep_fort.text = "+Rep Benteng (50)"
-	btn_rep_fort.custom_minimum_size = Vector2(130, 44)
-	btn_rep_fort.pressed.connect(func(): _action_repair_structure("FORTRESS", 50))
-	rep_hbox.add_child(btn_rep_fort)
-
 	var btn_rep_wall := Button.new()
 	btn_rep_wall.name = "BtnRepWall"
-	btn_rep_wall.text = "+Rep Tembok (50)"
-	btn_rep_wall.custom_minimum_size = Vector2(130, 44)
-	btn_rep_wall.pressed.connect(func(): _action_repair_structure("WALL", 50))
+	btn_rep_wall.text = "+Rep Wall (50)"
+	btn_rep_wall.custom_minimum_size = Vector2(150, 44)
+	btn_rep_wall.pressed.connect(func(): _action_repair_defense_line(50))
 	rep_hbox.add_child(btn_rep_wall)
 
-	var btn_rep_gate := Button.new()
-	btn_rep_gate.name = "BtnRepGate"
-	btn_rep_gate.text = "+Rep Gerbang (50)"
-	btn_rep_gate.custom_minimum_size = Vector2(130, 44)
-	btn_rep_gate.pressed.connect(func(): _action_repair_structure("GATE", 50))
-	rep_hbox.add_child(btn_rep_gate)
-
-	# 3. Raw 7-Zone Battle Domain Telemetry (populated during BATTLE)
+	# 4. Raw Battle Domain Telemetry (populated during BATTLE)
 	var raw_z_panel := PanelContainer.new()
 	var raw_z_vbox := VBoxContainer.new()
 	raw_z_panel.add_child(raw_z_vbox)
 	vbox.add_child(raw_z_panel)
 
 	var raw_z_hdr := Label.new()
-	raw_z_hdr.text = "-- RAW BATTLE DOMAIN TELEMETRY (7 ZONES & PARTY 1) --"
+	raw_z_hdr.text = "-- RAW BATTLE DOMAIN TELEMETRY (ZONES & PARTY 1) --"
 	raw_z_vbox.add_child(raw_z_hdr)
 
 	_debug_raw_zones_container = VBoxContainer.new()
 	_debug_raw_zones_container.name = "DebugRawBattleZonesContainer"
 	raw_z_vbox.add_child(_debug_raw_zones_container)
-
-	# 4. Building & Construction Debug Panel (kept in DEBUG, excluded from Benteng & Sidebar)
-	var bld_panel := PanelContainer.new()
-	var bld_vbox := VBoxContainer.new()
-	bld_panel.add_child(bld_vbox)
-	vbox.add_child(bld_panel)
-
-	var lbl_bld_title := Label.new()
-	lbl_bld_title.text = "-- DEBUG: FASILITAS & KONSTRUKSI (PHASE 5/7E) --"
-	bld_vbox.add_child(lbl_bld_title)
-
-	_lbl_construction_status = Label.new()
-	_lbl_construction_status.text = "Proyek: Tidak ada proyek aktif"
-	bld_vbox.add_child(_lbl_construction_status)
-
-	var constr_btn_hbox := HBoxContainer.new()
-	bld_vbox.add_child(constr_btn_hbox)
-
-	var btn_start_c := Button.new()
-	btn_start_c.text = "Mulai Proyek (50 Gold)"
-	btn_start_c.custom_minimum_size = Vector2(150, 44)
-	btn_start_c.pressed.connect(func(): _action_start_construction("barracks", 50, 100))
-	constr_btn_hbox.add_child(btn_start_c)
-
-	var btn_adv_c := Button.new()
-	btn_adv_c.text = "+Progres (+25)"
-	btn_adv_c.custom_minimum_size = Vector2(120, 44)
-	btn_adv_c.pressed.connect(func(): _action_advance_construction(25))
-	constr_btn_hbox.add_child(btn_adv_c)
-
-	var btn_canc_c := Button.new()
-	btn_canc_c.text = "Batal Proyek"
-	btn_canc_c.custom_minimum_size = Vector2(110, 44)
-	btn_canc_c.pressed.connect(func(): _action_cancel_construction())
-	constr_btn_hbox.add_child(btn_canc_c)
-
-	_buildings_container = VBoxContainer.new()
-	_buildings_container.name = "DebugBuildingsContainer"
-	bld_vbox.add_child(_buildings_container)
 
 	# 5. Full Battle & Event Telemetry Log
 	var log_panel := PanelContainer.new()
@@ -1215,18 +1199,40 @@ func _on_state_changed(snapshot: GameStateSnapshot) -> void:
 			gold_val, core_val, mon_mat_val, basic_val, rare_val
 		]
 	if _lbl_header_pop_wave != null:
-		_lbl_header_pop_wave.text = "Pop: %d/%d | Day %d · Wave %d" % [
-			tot_pop, house_cap, snapshot.current_wave, snapshot.current_wave
+		var arrival_short: String = "ARRIVING" if snapshot.days_until_wave <= 0 else ("in %dd" % snapshot.days_until_wave)
+		_lbl_header_pop_wave.text = "Pop: %d/%d | Day %d | Wave %d (%s)" % [
+			tot_pop, house_cap, snapshot.current_day, snapshot.current_wave, arrival_short
 		]
+	if _btn_next_day != null:
+		var can_next: bool = controller.can_advance_day() if controller != null else (snapshot.game_phase == "PREPARATION" and snapshot.days_until_wave > 0)
+		_btn_next_day.disabled = not can_next
+		if snapshot.game_phase == "BATTLE":
+			_btn_next_day.tooltip_text = "Terkunci selama pertempuran berlangsung."
+		elif snapshot.game_phase == "GAME_OVER":
+			_btn_next_day.tooltip_text = "Sesi berakhir (Game Over)."
+		elif snapshot.days_until_wave <= 0 or snapshot.game_phase == "WAVE_PREVIEW":
+			_btn_next_day.tooltip_text = "Wave %d telah tiba! Mulai pertempuran terlebih dahulu." % snapshot.current_wave
+		else:
+			_btn_next_day.tooltip_text = "Lanjut ke Hari %d (reset aksi harian Hero & kurangi countdown Wave)." % (snapshot.current_day + 1)
 	if _lbl_header_deficit_tag != null:
 		_lbl_header_deficit_tag.visible = snapshot.has_economic_deficit
 		_lbl_header_deficit_tag.text = "[DEFICIT -%d G]" % snapshot.unpaid_upkeep_amount if snapshot.has_economic_deficit else ""
 
 	# Debug meta telemetry updates
-	_lbl_wave_indicator.text = "Wave: %d / 100" % snapshot.current_wave
+	_lbl_wave_indicator.text = "Day: %d | Wave: %d / 100" % [snapshot.current_day, snapshot.current_wave]
 	var pause_str: String = "PAUSED" if snapshot.battle_paused else "Active"
 	_lbl_speed_pause.text = "Speed: %.1fx (%s) | Tick: %d" % [snapshot.battle_speed, pause_str, snapshot.battle_tick]
 	_lbl_phase_guidance.text = _get_phase_guidance_text(snapshot.game_phase)
+
+	if _lbl_debug_day_wave != null:
+		var next_w_num: int = snapshot.current_wave + 1 if snapshot.game_phase == "RESULT" else snapshot.current_wave
+		_lbl_debug_day_wave.text = "Current Day: %d | Current Wave: %d | Next Wave: %d | Days Until Arrival: %d | Wave Status: %s" % [
+			snapshot.current_day,
+			snapshot.current_wave,
+			next_w_num,
+			snapshot.days_until_wave,
+			snapshot.wave_arrival_status
+		]
 
 	# Start Battle Button state
 	if _btn_start_battle != null:
@@ -1240,23 +1246,15 @@ func _on_state_changed(snapshot: GameStateSnapshot) -> void:
 			_btn_start_battle.text = "Start Battle (Hanya pada Wave Preview)"
 			_btn_start_battle.disabled = true
 
-	# Raw structural telemetry (Debug page)
+	# Unified Wall telemetry (Debug page — single Wall HP, no Gate/Fortress split)
 	var cur_hp: int = int(f_data.get("current_hp", 0))
 	var max_hp: int = int(f_data.get("max_hp", 1000))
 	var armor: int = int(f_data.get("armor", 40))
-	var is_dest: bool = bool(f_data.get("is_destroyed", false))
-	_lbl_fortress_hp.text = "HP: %d / %d" % [cur_hp, max_hp]
-	_lbl_fortress_armor.text = "Armor: %d | Status: %s" % [armor, "DESTROYED" if is_dest else "INTACT"]
-
+	var is_dest: bool = bool(f_data.get("is_destroyed", cur_hp <= 0))
 	if _lbl_wall_hp != null:
-		var w_hp: int = int(f_data.get("wall_hp", 500))
-		var w_max: int = int(f_data.get("wall_max_hp", 500))
-		_lbl_wall_hp.text = "Wall: %d / %d | Status: %s" % [w_hp, w_max, "BREACHED" if w_hp <= 0 else "INTACT"]
-
-	if _lbl_gate_hp != null:
-		var g_hp: int = int(f_data.get("gate_hp", 300))
-		var g_max: int = int(f_data.get("gate_max_hp", 300))
-		_lbl_gate_hp.text = "Gate: %d / %d | Status: %s" % [g_hp, g_max, "BREACHED" if g_hp <= 0 else "INTACT"]
+		_lbl_wall_hp.text = "WALL | HP: %d / %d | Armor: %d | Status: %s" % [
+			cur_hp, max_hp, armor, "DESTROYED" if is_dest else "INTACT"
+		]
 
 	var deficit_notice: String = " [DEFICIT: -%d G]" % snapshot.unpaid_upkeep_amount if snapshot.has_economic_deficit else ""
 	_lbl_treasury.text = "Treasury: %d Gold%s | %d Cores | %d Materials | %d Basic | %d Rare" % [
@@ -1327,10 +1325,7 @@ func _on_state_changed(snapshot: GameStateSnapshot) -> void:
 		var merc_c: int = int(p_data.get("mercenaries", 0))
 		_lbl_rakyat_mercenary_info.text = "Mercenaries: %d (Upah: 18 Gold/unit) | Rekrutmen Hero tersedia di halaman 🦸 HERO" % merc_c
 
-	var can_rec_soldier_phase: bool = (snapshot.game_phase == "PREPARATION") and (int(p_data.get("civilians", 0)) >= 1) and (sol_cur < sol_cap)
-	for rb in _rakyat_recruit_buttons:
-		if rb != null:
-			rb.disabled = not can_rec_soldier_phase
+	_refresh_recruit_controls(snapshot)
 
 	if _btn_civ_to_worker != null:
 		var can_civ_to_w: bool = (snapshot.game_phase != "BATTLE" and snapshot.game_phase != "GAME_OVER") and (int(p_data.get("civilians", 0)) >= 1) and (wrk_cur < wrk_cap)
@@ -1365,16 +1360,10 @@ func _on_state_changed(snapshot: GameStateSnapshot) -> void:
 		_lbl_soldiers.text = "Deployed Soldiers: %d" % total_deployed
 
 	if _lbl_pasukan_role_summary != null:
-		var s_map: Dictionary = p_data.get("soldiers", {})
-		_lbl_pasukan_role_summary.text = "Serdadu Tersedia: %d | Ditempatkan: %d | Total: %d | Peran: Swd %d, Shd %d, Spr %d, Arc %d, Hvy %d" % [
+		_lbl_pasukan_role_summary.text = "Prajurit Tersedia: %d | Ditempatkan: %d | Total: %d (Role tempur ditentukan oleh equipment saat deployment)" % [
 			int(snapshot.available_soldiers_count),
 			total_deployed,
-			sol_cur,
-			int(s_map.get("SWORDSMAN", 0)),
-			int(s_map.get("SHIELD_INFANTRY", 0)),
-			int(s_map.get("SPEARMAN", 0)),
-			int(s_map.get("ARCHER", 0)),
-			int(s_map.get("HEAVY_INFANTRY", 0))
+			sol_cur
 		]
 
 	_render_pasukan_deployment_controls(snapshot)
@@ -1402,10 +1391,6 @@ func _on_state_changed(snapshot: GameStateSnapshot) -> void:
 	# Page 8: Dedicated Battle Stage rendering
 	_render_stage_actions(snapshot)
 
-	# Page 9: Debug Building & Construction rendering
-	_render_buildings_panel(snapshot)
-	_render_construction_panel(snapshot)
-
 
 func _render_benteng_overview(snapshot: GameStateSnapshot) -> void:
 	var def_sum: Dictionary = controller.get_wall_summary() if controller != null else {}
@@ -1422,6 +1407,16 @@ func _render_benteng_overview(snapshot: GameStateSnapshot) -> void:
 	if _lbl_benteng_next_wave != null:
 		var intel: Dictionary = controller.get_next_wave_intel() if controller != null else {}
 		var w_num: int = int(intel.get("wave", snapshot.current_wave))
+		var days_left: int = int(intel.get("days_until_wave", snapshot.days_until_wave))
+		var is_arriving: bool = bool(intel.get("is_wave_arriving", days_left <= 0))
+		var countdown_txt: String = str(intel.get("arrival_countdown_text", ""))
+		if countdown_txt.is_empty():
+			if is_arriving or days_left <= 0:
+				countdown_txt = "WAVE %d ARRIVING" % w_num
+			elif days_left == 1:
+				countdown_txt = "Arrival in 1 Day"
+			else:
+				countdown_txt = "Arrival in %d Days" % days_left
 		var threat: int = int(intel.get("threat_budget", 0))
 		var diff: String = str(intel.get("difficulty", "LOW"))
 		var total_e: int = int(intel.get("total_enemies", 0))
@@ -1439,8 +1434,8 @@ func _render_benteng_overview(snapshot: GameStateSnapshot) -> void:
 				e_parts.append("%s x%d" % [str(name_map.get(k, k)), q])
 		var enemy_str: String = ", ".join(e_parts) if not e_parts.is_empty() else "Scout Party"
 		var trait_str: String = ", ".join(traits) if not traits.is_empty() else "Standard"
-		_lbl_benteng_next_wave.text = "Current Wave: %d | Next Wave: %d | Threat: %d (%s)\nEstimasi Musuh (%d total): %s\nSpecial Traits: %s\nKedatangan: %s" % [
-			snapshot.current_wave, w_num, threat, diff, total_e, enemy_str, trait_str, arrival
+		_lbl_benteng_next_wave.text = "NEXT WAVE: Wave %d (%s) | Day %d\nThreat: %d (%s)\nEstimasi Musuh (%d total): %s\nSpecial Traits: %s\nKedatangan: %s" % [
+			w_num, countdown_txt, snapshot.current_day, threat, diff, total_e, enemy_str, trait_str, arrival
 		]
 
 	if _lbl_benteng_pop_soldier_hero != null:
@@ -1862,8 +1857,10 @@ func _render_hero_roster(snapshot: GameStateSnapshot) -> void:
 		]
 		card_vbox.add_child(lbl_stats)
 
+		var daily_act_card: String = str(h.get("daily_action", "NONE"))
+		var daily_tag_card: String = "Ready" if daily_act_card == "NONE" else ("TRAINED" if daily_act_card == "TRAIN" else "RESTED")
 		var lbl_party := Label.new()
-		lbl_party.text = "Status: [%s] | Regu: [%s]" % [lifecycle, party_label]
+		lbl_party.text = "Status: [%s] | Regu: [%s] | Day %d Action: [%s]" % [lifecycle, party_label, snapshot.current_day, daily_tag_card]
 		card_vbox.add_child(lbl_party)
 
 		var sel_hbox := HBoxContainer.new()
@@ -1990,10 +1987,23 @@ func _render_hero_detail_panel(snapshot: GameStateSnapshot) -> void:
 
 	card_vbox.add_child(HSeparator.new())
 
-	# --- 2. Progression Actions: Ascension, Training, Rest ---
+	# --- 2. Progression Actions: Ascension, Training, Rest (Max 1 Daily Action per Day) ---
 	var act_header := Label.new()
-	act_header.text = "-- Aksi Progresi & Pemulihan --"
+	act_header.text = "-- Aksi Progresi & Pemulihan (Maks 1 Aksi Harian: TRAIN atau REST) --"
 	card_vbox.add_child(act_header)
+
+	var daily_action: String = str(hero_data.get("daily_action", controller.get_hero_daily_action(hid) if controller != null else "NONE"))
+	var acted_today: bool = bool(hero_data.get("acted_today", daily_action != "NONE"))
+	var daily_status_text: String = "Ready (Belum beraksi hari ini)"
+	if daily_action == "TRAIN":
+		daily_status_text = "TRAINED (Terkunci hingga Next Day)"
+	elif daily_action == "REST":
+		daily_status_text = "RESTED (Terkunci hingga Next Day)"
+
+	_lbl_hero_daily_action = Label.new()
+	_lbl_hero_daily_action.name = "LblHeroDailyAction"
+	_lbl_hero_daily_action.text = "Day %d | Daily Action: %s" % [snapshot.current_day, daily_status_text]
+	card_vbox.add_child(_lbl_hero_daily_action)
 
 	var prog_hbox := HBoxContainer.new()
 	card_vbox.add_child(prog_hbox)
@@ -2042,23 +2052,33 @@ func _render_hero_detail_panel(snapshot: GameStateSnapshot) -> void:
 	btn_asc.pressed.connect(func(): _action_ascend_hero(hid))
 	prog_hbox.add_child(btn_asc)
 
-	# Training Button (Phase 7F: dynamic Training Facility EXP yield from snapshot)
+	# Training Button (Daily Action: TRAIN XOR REST, reset ONLY on Next Day)
 	var train_exp: int = int(snapshot.progression_data.get("training_exp_yield", 40))
 	var btn_train := Button.new()
 	btn_train.name = "BtnTrainHero"
-	btn_train.custom_minimum_size = Vector2(140, 44)
+	btn_train.custom_minimum_size = Vector2(150, 44)
 	var can_train: bool = controller.can_train_hero(hid) if controller else false
-	btn_train.text = "Latihan (+%d EXP, +15 Fat)" % train_exp
+	if acted_today:
+		btn_train.text = "[LOCKED] Latihan (+%d EXP)" % train_exp
+		btn_train.tooltip_text = "Hero already performed a daily action today."
+	else:
+		btn_train.text = "Latihan (+%d EXP, +15 Fat)" % train_exp
+		btn_train.tooltip_text = "Latihan harian (+%d EXP, +15 Fatigue). Mengunci aksi harian Hero hingga Next Day." % train_exp
 	btn_train.disabled = not can_train
 	btn_train.pressed.connect(func(): _action_train_hero(hid))
 	prog_hbox.add_child(btn_train)
 
-	# Rest Button
+	# Rest Button (Daily Action: TRAIN XOR REST, reset ONLY on Next Day)
 	var btn_rest := Button.new()
 	btn_rest.name = "BtnRestHero"
-	btn_rest.custom_minimum_size = Vector2(140, 44)
+	btn_rest.custom_minimum_size = Vector2(150, 44)
 	var can_rest: bool = controller.can_rest_hero(hid) if controller else false
-	btn_rest.text = "Istirahat (-25 Fat, +5 Mor)"
+	if acted_today:
+		btn_rest.text = "[LOCKED] Istirahat (-25 Fat)"
+		btn_rest.tooltip_text = "Hero already performed a daily action today."
+	else:
+		btn_rest.text = "Istirahat (-25 Fat, +5 Mor)"
+		btn_rest.tooltip_text = "Istirahat harian (-25 Fatigue, +5 Morale). Mengunci aksi harian Hero hingga Next Day."
 	btn_rest.disabled = not can_rest
 	btn_rest.pressed.connect(func(): _action_rest_hero(hid))
 	prog_hbox.add_child(btn_rest)
@@ -2265,22 +2285,28 @@ func _action_ascend_hero(hero_id: String) -> void:
 func _action_train_hero(hero_id: String) -> void:
 	if controller == null:
 		return
+	var already_acted: bool = controller.has_hero_acted_today(hero_id)
 	var exp_yield: int = controller.get_training_exp_yield()
 	var ok: bool = controller.train_hero(hero_id)
 	if ok:
-		_set_feedback("[LATIHAN] Sesi latihan %s berhasil (+%d EXP, +15 Fatigue)." % [hero_id, exp_yield])
+		_set_feedback("[LATIHAN] Sesi latihan %s berhasil (+%d EXP, +15 Fatigue). Aksi harian terkunci hingga Next Day." % [hero_id, exp_yield])
+	elif already_acted:
+		_set_feedback("[DITOLAK] Hero already performed a daily action today. (%s)" % hero_id)
 	else:
-		_set_feedback("[DITOLAK] Latihan %s ditolak: Sudah latihan pada gelombang ini, kelelahan melampaui batas, atau Battle Lock aktif." % hero_id)
+		_set_feedback("[DITOLAK] Latihan %s ditolak: Kelelahan melampaui batas atau Battle Lock aktif." % hero_id)
 
 
 func _action_rest_hero(hero_id: String) -> void:
 	if controller == null:
 		return
+	var already_acted: bool = controller.has_hero_acted_today(hero_id)
 	var ok: bool = controller.rest_hero(hero_id)
 	if ok:
-		_set_feedback("[ISTIRAHAT] Pahlawan %s beristirahat (-25 Fatigue, +5 Morale)." % hero_id)
+		_set_feedback("[ISTIRAHAT] Pahlawan %s beristirahat (-25 Fatigue, +5 Morale). Aksi harian terkunci hingga Next Day." % hero_id)
+	elif already_acted:
+		_set_feedback("[DITOLAK] Hero already performed a daily action today. (%s)" % hero_id)
 	else:
-		_set_feedback("[DITOLAK] Istirahat %s ditolak: Battle Lock aktif." % hero_id)
+		_set_feedback("[DITOLAK] Istirahat %s ditolak: Battle Lock aktif atau status tidak valid." % hero_id)
 
 
 func _action_unlock_skill(hero_id: String, skill_id: String) -> void:
@@ -2499,76 +2525,148 @@ func _render_merchant_panel(snapshot: GameStateSnapshot) -> void:
 		var empty_lbl := Label.new()
 		empty_lbl.text = "(Supply Depot belum memiliki stok.)"
 		_merchant_container.add_child(empty_lbl)
-		return
+	else:
+		var buy_hdr := Label.new()
+		buy_hdr.name = "LblMarketBuyHeader"
+		buy_hdr.text = "-- BUY MATERIALS (BELI MATERIAL DENGAN GOLD) --"
+		_merchant_container.add_child(buy_hdr)
 
-	for item in slots:
-		if not (item is Dictionary):
-			continue
-		var slot: Dictionary = item as Dictionary
-		var sid: String = str(slot.get("slot_id", ""))
-		var r_type: String = str(slot.get("resource_type", ""))
-		var r_label: String = "Basic Material" if r_type == "BASIC_MATERIAL" else ("Rare Material" if r_type == "RARE_MATERIAL" else r_type)
-		var stock_qty: int = int(slot.get("stock_quantity", 0))
-		var max_stock: int = int(slot.get("max_stock", stock_qty))
-		var price_val: int = int(slot.get("unit_price", 0))
-		var avail: bool = bool(slot.get("availability", false)) and stock_qty > 0
+		for item in slots:
+			if not (item is Dictionary):
+				continue
+			var slot: Dictionary = item as Dictionary
+			var sid: String = str(slot.get("slot_id", ""))
+			var r_type: String = str(slot.get("resource_type", ""))
+			var r_label: String = _format_resource_label(r_type)
+			var stock_qty: int = int(slot.get("stock_quantity", 0))
+			var max_stock: int = int(slot.get("max_stock", stock_qty))
+			var price_val: int = int(slot.get("unit_price", 0))
+			var avail: bool = bool(slot.get("availability", false)) and stock_qty > 0
 
-		var slot_state: String = "AVAILABLE"
-		var slot_reason: String = ""
-		if is_game_over:
-			slot_state = "GAME OVER"
-			slot_reason = "Merchant terkunci karena Game Over."
-		elif is_battle:
-			slot_state = "BATTLE LOCK"
-			slot_reason = "Merchant terkunci selama Battle."
-		elif not is_valid_phase:
-			slot_state = "INVALID STATE"
-			slot_reason = "Merchant tidak tersedia pada fase %s." % phase
-		elif not avail or stock_qty <= 0:
-			slot_state = "OUT OF STOCK"
-			slot_reason = "Stok tidak cukup."
-		elif treasury < price_val:
-			slot_state = "INSUFFICIENT GOLD"
-			slot_reason = "Gold tidak cukup."
+			var slot_state: String = "AVAILABLE"
+			var slot_reason: String = ""
+			if is_game_over:
+				slot_state = "GAME OVER"
+				slot_reason = "Merchant terkunci karena Game Over."
+			elif is_battle:
+				slot_state = "BATTLE LOCK"
+				slot_reason = "Merchant terkunci selama Battle."
+			elif not is_valid_phase:
+				slot_state = "INVALID STATE"
+				slot_reason = "Merchant tidak tersedia pada fase %s." % phase
+			elif not avail or stock_qty <= 0:
+				slot_state = "OUT OF STOCK"
+				slot_reason = "Stok tidak cukup."
+			elif treasury < price_val:
+				slot_state = "INSUFFICIENT GOLD"
+				slot_reason = "Gold tidak cukup."
 
-		var row := HBoxContainer.new()
-		_merchant_container.add_child(row)
+			var row := HBoxContainer.new()
+			_merchant_container.add_child(row)
 
-		var lbl_slot := Label.new()
-		lbl_slot.name = "LblMerchantSlot_" + sid
-		lbl_slot.text = "• %s | Stock: %d / %d | Price: %d Gold [%s]" % [r_label, stock_qty, max_stock, price_val, slot_state]
-		lbl_slot.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		row.add_child(lbl_slot)
+			var lbl_slot := Label.new()
+			lbl_slot.name = "LblMerchantSlot_" + sid
+			lbl_slot.text = "• %s | Stock: %d / %d | Price: %d Gold [%s]" % [r_label, stock_qty, max_stock, price_val, slot_state]
+			lbl_slot.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			row.add_child(lbl_slot)
 
-		var can_buy_1: bool = (controller.can_purchase_merchant_item(sid, 1) if controller != null else (not is_locked and avail and treasury >= price_val))
-		var btn_buy1 := Button.new()
-		btn_buy1.name = "BtnMerchantBuy1_" + sid
-		btn_buy1.text = "BUY 1 (%d G)" % price_val
-		btn_buy1.custom_minimum_size = Vector2(96, 44)
-		btn_buy1.disabled = not can_buy_1
-		btn_buy1.tooltip_text = slot_reason if not can_buy_1 else ("Beli 1x %s seharga %d Gold" % [r_label, price_val])
-		btn_buy1.pressed.connect(func(s_id=sid): _action_purchase_merchant(s_id, 1))
-		row.add_child(btn_buy1)
+			var can_buy_1: bool = (controller.can_purchase_merchant_item(sid, 1) if controller != null else (not is_locked and avail and treasury >= price_val))
+			var btn_buy1 := Button.new()
+			btn_buy1.name = "BtnMerchantBuy1_" + sid
+			btn_buy1.text = "BUY 1 (%d G)" % price_val
+			btn_buy1.custom_minimum_size = Vector2(96, 44)
+			btn_buy1.disabled = not can_buy_1
+			btn_buy1.tooltip_text = slot_reason if not can_buy_1 else ("Beli 1x %s seharga %d Gold" % [r_label, price_val])
+			btn_buy1.pressed.connect(func(s_id=sid): _action_purchase_merchant(s_id, 1))
+			row.add_child(btn_buy1)
 
-		var bulk_qty: int = 3
-		var bulk_cost: int = price_val * bulk_qty
-		var can_buy_3: bool = (controller.can_purchase_merchant_item(sid, bulk_qty) if controller != null else (not is_locked and stock_qty >= bulk_qty and treasury >= bulk_cost))
-		var btn_buy3 := Button.new()
-		btn_buy3.name = "BtnMerchantBuy3_" + sid
-		btn_buy3.text = "BUY 3 (%d G)" % bulk_cost
-		btn_buy3.custom_minimum_size = Vector2(96, 44)
-		btn_buy3.disabled = not can_buy_3
-		if not can_buy_3:
-			if is_locked:
-				btn_buy3.tooltip_text = slot_reason
-			elif stock_qty < bulk_qty:
-				btn_buy3.tooltip_text = "Stok tidak cukup."
+			var bulk_qty: int = 3
+			var bulk_cost: int = price_val * bulk_qty
+			var can_buy_3: bool = (controller.can_purchase_merchant_item(sid, bulk_qty) if controller != null else (not is_locked and stock_qty >= bulk_qty and treasury >= bulk_cost))
+			var btn_buy3 := Button.new()
+			btn_buy3.name = "BtnMerchantBuy3_" + sid
+			btn_buy3.text = "BUY 3 (%d G)" % bulk_cost
+			btn_buy3.custom_minimum_size = Vector2(96, 44)
+			btn_buy3.disabled = not can_buy_3
+			if not can_buy_3:
+				if is_locked:
+					btn_buy3.tooltip_text = slot_reason
+				elif stock_qty < bulk_qty:
+					btn_buy3.tooltip_text = "Stok tidak cukup."
+				else:
+					btn_buy3.tooltip_text = "Gold tidak cukup."
 			else:
-				btn_buy3.tooltip_text = "Gold tidak cukup."
-		else:
-			btn_buy3.tooltip_text = "Beli 3x %s seharga %d Gold" % [r_label, bulk_cost]
-		btn_buy3.pressed.connect(func(s_id=sid): _action_purchase_merchant(s_id, 3))
-		row.add_child(btn_buy3)
+				btn_buy3.tooltip_text = "Beli 3x %s seharga %d Gold" % [r_label, bulk_cost]
+			btn_buy3.pressed.connect(func(s_id=sid): _action_purchase_merchant(s_id, 3))
+			row.add_child(btn_buy3)
+
+	# --- SELL MATERIALS SECTION (Atomic ResourceLedger Material -> Gold) ---
+	_merchant_container.add_child(HSeparator.new())
+	var sell_hdr := Label.new()
+	sell_hdr.name = "LblMarketSellHeader"
+	sell_hdr.text = "-- SELL MATERIALS (JUAL MATERIAL KE GOLD) --"
+	_merchant_container.add_child(sell_hdr)
+
+	var sell_types: Array[String] = ["BASIC_MATERIAL", "RARE_MATERIAL", "MONSTER_MATERIAL", "MONSTER_CORE"]
+	for res_type in sell_types:
+		var r_label: String = _format_resource_label(res_type)
+		var owned_qty: int = int(snapshot.resources_data.get(res_type, 0))
+		var unit_sell_price: int = controller.get_material_sell_price(res_type) if controller != null else 0
+
+		var sell_state: String = "AVAILABLE"
+		var sell_reason: String = ""
+		if is_game_over:
+			sell_state = "GAME OVER"
+			sell_reason = "Market terkunci karena Game Over."
+		elif is_battle:
+			sell_state = "BATTLE LOCK"
+			sell_reason = "Market terkunci selama Battle."
+		elif not is_valid_phase:
+			sell_state = "INVALID STATE"
+			sell_reason = "Market tidak tersedia pada fase %s." % phase
+		elif owned_qty <= 0:
+			sell_state = "NO STOCK"
+			sell_reason = "Material tidak dimiliki."
+
+		var s_row := HBoxContainer.new()
+		s_row.name = "MarketSellRow_" + res_type
+		_merchant_container.add_child(s_row)
+
+		var lbl_sell := Label.new()
+		lbl_sell.name = "LblMarketSell_" + res_type
+		lbl_sell.text = "• %s | Owned: %d | Sell: %d Gold [%s]" % [r_label, owned_qty, unit_sell_price, sell_state]
+		lbl_sell.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		s_row.add_child(lbl_sell)
+
+		var can_sell_1: bool = (controller.can_sell_material(res_type, 1) if controller != null else (not is_locked and owned_qty >= 1))
+		var btn_sell1 := Button.new()
+		btn_sell1.name = "BtnMarketSell1_" + res_type
+		btn_sell1.text = "SELL 1 (+%d G)" % unit_sell_price
+		btn_sell1.custom_minimum_size = Vector2(115, 44)
+		btn_sell1.disabled = not can_sell_1
+		btn_sell1.tooltip_text = sell_reason if not can_sell_1 else ("Jual 1x %s untuk +%d Gold" % [r_label, unit_sell_price])
+		btn_sell1.pressed.connect(func(rt=res_type): _action_sell_material(rt, 1))
+		s_row.add_child(btn_sell1)
+
+		var total_all_gold: int = owned_qty * unit_sell_price
+		var can_sell_all: bool = (controller.can_sell_material(res_type, owned_qty) if (controller != null and owned_qty > 0) else false)
+		var btn_sell_all := Button.new()
+		btn_sell_all.name = "BtnMarketSellAll_" + res_type
+		btn_sell_all.text = "SELL ALL (+%d G)" % total_all_gold
+		btn_sell_all.custom_minimum_size = Vector2(135, 44)
+		btn_sell_all.disabled = not can_sell_all
+		btn_sell_all.tooltip_text = sell_reason if not can_sell_all else ("Jual semua (%dx) %s untuk +%d Gold" % [owned_qty, r_label, total_all_gold])
+		btn_sell_all.pressed.connect(func(rt=res_type): _action_sell_all_material(rt))
+		s_row.add_child(btn_sell_all)
+
+
+func _format_resource_label(resource_type: String) -> String:
+	match resource_type:
+		"BASIC_MATERIAL": return "Basic Material"
+		"RARE_MATERIAL": return "Rare Material"
+		"MONSTER_MATERIAL": return "Monster Material"
+		"MONSTER_CORE": return "Monster Core"
+		_: return resource_type
 
 
 func _action_purchase_merchant(slot_id: String, qty: int) -> void:
@@ -2577,7 +2675,7 @@ func _action_purchase_merchant(slot_id: String, qty: int) -> void:
 	var res: Dictionary = controller.purchase_merchant_item(slot_id, qty)
 	if bool(res.get("success", false)):
 		var r_type: String = str(res.get("resource_type", ""))
-		var r_label: String = "Basic Material" if r_type == "BASIC_MATERIAL" else ("Rare Material" if r_type == "RARE_MATERIAL" else r_type)
+		var r_label: String = _format_resource_label(r_type)
 		_set_feedback("[PURCHASE SUCCESS] +%d %s | -%d Gold (Sisa stok: %d)." % [
 			int(res.get("quantity", qty)),
 			r_label,
@@ -2587,6 +2685,40 @@ func _action_purchase_merchant(slot_id: String, qty: int) -> void:
 	else:
 		var reason_code: String = str(res.get("reason", "UNKNOWN"))
 		_set_feedback("[PURCHASE FAILED] %s" % _format_merchant_reason(reason_code))
+
+
+func _action_sell_material(resource_type: String, qty: int) -> void:
+	if controller == null:
+		return
+	var res: Dictionary = controller.sell_material(resource_type, qty)
+	if bool(res.get("success", false)):
+		var r_label: String = _format_resource_label(resource_type)
+		_set_feedback("[SELL SUCCESS] -%d %s | +%d Gold (Sisa: %d)." % [
+			int(res.get("quantity", qty)),
+			r_label,
+			int(res.get("total_gold", 0)),
+			int(res.get("material_after", 0))
+		])
+	else:
+		var reason_code: String = str(res.get("reason", "UNKNOWN"))
+		_set_feedback("[SELL FAILED] %s" % _format_merchant_reason(reason_code))
+
+
+func _action_sell_all_material(resource_type: String) -> void:
+	if controller == null:
+		return
+	var res: Dictionary = controller.sell_all_material(resource_type)
+	if bool(res.get("success", false)):
+		var r_label: String = _format_resource_label(resource_type)
+		_set_feedback("[SELL SUCCESS] -%d %s | +%d Gold (Sisa: %d)." % [
+			int(res.get("quantity", 0)),
+			r_label,
+			int(res.get("total_gold", 0)),
+			int(res.get("material_after", 0))
+		])
+	else:
+		var reason_code: String = str(res.get("reason", "UNKNOWN"))
+		_set_feedback("[SELL FAILED] %s" % _format_merchant_reason(reason_code))
 
 
 func _action_refresh_merchant() -> void:
@@ -2603,6 +2735,9 @@ func _format_merchant_reason(reason_code: String) -> String:
 	match reason_code:
 		"INSUFFICIENT_GOLD": return "Gold tidak cukup."
 		"INSUFFICIENT_STOCK": return "Stok tidak cukup."
+		"INSUFFICIENT_MATERIAL": return "Material tidak mencukupi untuk dijual."
+		"INVALID_RESOURCE_TYPE": return "Jenis material tidak dapat dijual."
+		"INVALID_QUANTITY": return "Jumlah transaksi tidak valid."
 		"BATTLE_LOCKED": return "Merchant terkunci selama Battle."
 		"GAME_OVER_LOCKED": return "Merchant terkunci karena Game Over."
 		"INVALID_STATE": return "Merchant tidak tersedia pada fase ini."
@@ -2647,7 +2782,7 @@ func get_merchant_container() -> VBoxContainer:
 
 
 func get_buildings_container() -> VBoxContainer:
-	return _buildings_container
+	return null
 
 
 func get_hero_detail_container() -> VBoxContainer:
@@ -3389,14 +3524,74 @@ func _adjust_workers(d_rep: int, d_smith: int, d_constr: int) -> void:
 		_set_feedback("[DITOLAK] Alokasi pekerja gagal. Total pekerja melebihi warga sipil yang tersedia.")
 
 
-func _recruit(role: String) -> void:
+func _refresh_recruit_controls(snapshot: GameStateSnapshot) -> void:
+	if snapshot == null:
+		return
+	var p_data: Dictionary = snapshot.population_data
+	var prog_d: Dictionary = snapshot.progression_data
+	var avail_civ: int = int(p_data.get("civilians", 0))
+	var sol_cur: int = int(p_data.get("total_soldiers", 0))
+	var sol_cap: int = int(prog_d.get("soldier_capacity", 18))
+	var max_rec: int = mini(avail_civ, maxi(0, sol_cap - sol_cur))
+	if max_rec >= 1 and _selected_recruit_qty > max_rec:
+		_selected_recruit_qty = max_rec
+	if _selected_recruit_qty < 1:
+		_selected_recruit_qty = 1
+
+	var in_prep: bool = (snapshot.game_phase == "PREPARATION")
+	if _lbl_recruit_qty != null:
+		_lbl_recruit_qty.text = "%d" % _selected_recruit_qty
+	if _btn_recruit_qty_minus != null:
+		_btn_recruit_qty_minus.disabled = (not in_prep) or (_selected_recruit_qty <= 1)
+	if _btn_recruit_qty_plus != null:
+		_btn_recruit_qty_plus.disabled = (not in_prep) or (_selected_recruit_qty >= maxi(1, max_rec))
+	if _btn_recruit_soldier != null:
+		_btn_recruit_soldier.text = "Rekrut Prajurit (+%d)" % _selected_recruit_qty
+		_btn_recruit_soldier.disabled = (not in_prep) or (max_rec < _selected_recruit_qty) or (_selected_recruit_qty <= 0)
+
+
+func _change_recruit_qty(delta: int) -> void:
+	var max_limit: int = 99
+	if _last_snapshot != null:
+		var p_data: Dictionary = _last_snapshot.population_data
+		var prog_d: Dictionary = _last_snapshot.progression_data
+		var avail_civ: int = int(p_data.get("civilians", 0))
+		var sol_cur: int = int(p_data.get("total_soldiers", 0))
+		var sol_cap: int = int(prog_d.get("soldier_capacity", 18))
+		max_limit = maxi(1, mini(avail_civ, maxi(0, sol_cap - sol_cur)))
+	_selected_recruit_qty = clampi(_selected_recruit_qty + delta, 1, max_limit)
+	if _last_snapshot != null:
+		_refresh_recruit_controls(_last_snapshot)
+
+
+func _action_recruit_soldiers(qty: int) -> void:
 	if controller == null:
 		return
-	var ok: bool = controller.recruit_soldier(role, 1)
+	var ok: bool = controller.recruit_soldiers(qty)
 	if ok:
-		_set_feedback("[SUKSES] Rekrut 1 serdadu %s berhasil (Sipil -1, Serdadu +1)." % role)
+		_set_feedback("[SUKSES] Rekrut %d Prajurit berhasil (Sipil -%d, Prajurit +%d). Role ditentukan oleh equipment di halaman PASUKAN." % [qty, qty, qty])
 	else:
-		_set_feedback("[DITOLAK] Gagal rekrut %s. Warga sipil tidak mencukupi (minimal 1 sipil dibutuhkan)." % role)
+		_set_feedback("[DITOLAK] Gagal merekrut %d Prajurit. Periksa warga sipil tersedia, kapasitas pasukan, atau fase saat ini." % qty)
+
+
+func _action_next_day() -> void:
+	if controller == null:
+		return
+	var res: Dictionary = controller.next_day()
+	if bool(res.get("success", false)):
+		var day_now: int = int(res.get("current_day", controller.get_current_day()))
+		var days_left: int = int(res.get("days_until_wave", controller.get_days_until_wave()))
+		var wave_num: int = _last_snapshot.current_wave if _last_snapshot != null else 1
+		if days_left <= 0:
+			_set_feedback("[NEXT DAY] Hari %d — Wave %d ARRIVING! Aksi harian Hero direset." % [day_now, wave_num])
+		else:
+			_set_feedback("[NEXT DAY] Hari %d dimulai. Wave %d tiba dalam %d hari. Aksi harian Hero direset." % [day_now, wave_num, days_left])
+	else:
+		_set_feedback("[DITOLAK] Tidak dapat lanjut ke hari berikutnya pada fase saat ini.")
+
+
+func _recruit(_role: String = "") -> void:
+	_action_recruit_soldiers(1)
 
 
 func _action_create_deployment(count: int, primary: String, secondary: String, armor: String) -> void:
@@ -3541,101 +3736,8 @@ func _get_total_owned_stock(eq_type: String) -> int:
 
 
 # ==============================================================================
-# PHASE 5: FORTRESS, WORKERS, BUILDINGS, REPAIR & CONSTRUCTION UI HELPERS
+# PHASE 5: WALL REPAIR & WORKER MANAGEMENT UI HELPERS
 # ==============================================================================
-
-func _render_buildings_panel(snapshot: GameStateSnapshot) -> void:
-	if _buildings_container == null:
-		return
-	for c in _buildings_container.get_children():
-		_buildings_container.remove_child(c)
-		c.queue_free()
-
-	var prog: Dictionary = snapshot.progression_data
-	if not prog.is_empty():
-		var cap_lbl := Label.new()
-		cap_lbl.text = "Cap: Sol %d | Wrk %d | WH %d/%d | Hero %d/%d | Train +%d EXP" % [
-			int(prog.get("soldier_capacity", 18)),
-			int(prog.get("worker_capacity", 18)),
-			int(prog.get("warehouse_used", 0)),
-			int(prog.get("warehouse_capacity", 100)),
-			int(prog.get("living_heroes", 0)),
-			int(prog.get("hero_roster_capacity", 6)),
-			int(prog.get("training_exp_yield", 40))
-		]
-		_buildings_container.add_child(cap_lbl)
-
-	for b_dict in snapshot.buildings_data:
-		var b_id: String = str(b_dict.get("building_id", ""))
-		var b_name: String = str(b_dict.get("building_name", ""))
-		var b_lvl: int = int(b_dict.get("level", 1))
-		var b_max: int = int(b_dict.get("max_level", 5))
-		var b_target: int = int(b_dict.get("target_level", mini(b_lvl + 1, b_max)))
-		var req_fort: int = int(b_dict.get("required_fortress_level", 1))
-		var can_up: bool = bool(b_dict.get("can_upgrade_now", b_dict.get("can_upgrade", false)))
-		var up_reason: String = str(b_dict.get("upgrade_reason", "OK"))
-		var next_cost: Dictionary = b_dict.get("next_upgrade_cost", {})
-		var cost_parts: Array[String] = []
-		if int(next_cost.get("GOLD", 0)) > 0:
-			cost_parts.append("%d Gold" % int(next_cost.get("GOLD", 0)))
-		if int(next_cost.get("BASIC_MATERIAL", 0)) > 0:
-			cost_parts.append("%d Basic Material" % int(next_cost.get("BASIC_MATERIAL", 0)))
-		if int(next_cost.get("RARE_MATERIAL", 0)) > 0:
-			cost_parts.append("%d Rare Material" % int(next_cost.get("RARE_MATERIAL", 0)))
-		var cost_str: String = "MAX" if b_lvl >= b_max else (" + ".join(cost_parts) if not cost_parts.is_empty() else "-")
-		var req_str: String = "" if (b_lvl >= b_max or b_id == "fortress_main") else (" | Req: Fortress Lv %d" % req_fort)
-		var detail_str: String = "Level %d / %d [MAX]" % [b_lvl, b_max] if b_lvl >= b_max else ("Level %d / %d -> Next Lv %d | Cost: %s%s" % [b_lvl, b_max, b_target, cost_str, req_str])
-
-		var row := HBoxContainer.new()
-		var lbl := Label.new()
-		lbl.name = "LblBld_" + b_id
-		lbl.text = "- %s: %s" % [b_name, detail_str]
-		lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		row.add_child(lbl)
-
-		var btn_up := Button.new()
-		btn_up.name = "BtnUp_" + b_id
-		btn_up.custom_minimum_size = Vector2(110, 44)
-		var state_locked: bool = (snapshot.game_phase == "BATTLE" or snapshot.game_phase == "GAME_OVER" or not (snapshot.game_phase in ["PREPARATION", "RECOVERY", "WAVE_PREVIEW"]))
-		var effective_can_up: bool = can_up and (not state_locked)
-		if b_lvl >= b_max:
-			btn_up.text = "[ MAX ]"
-		elif effective_can_up:
-			btn_up.text = "UPGRADE"
-		else:
-			btn_up.text = "[ LOCKED ]"
-		btn_up.tooltip_text = _format_progression_reason(up_reason, next_cost, req_fort) if not effective_can_up else ("Upgrade %s ke Lv %d (%s)" % [b_name, b_target, cost_str])
-		btn_up.disabled = not effective_can_up
-		btn_up.pressed.connect(func(): _action_upgrade_building(b_id))
-		row.add_child(btn_up)
-
-		_buildings_container.add_child(row)
-
-
-func _render_construction_panel(snapshot: GameStateSnapshot) -> void:
-	if _lbl_construction_status == null:
-		return
-	var c_data: Dictionary = snapshot.active_construction_data
-	if c_data.is_empty():
-		_lbl_construction_status.text = "Proyek: Tidak ada proyek aktif"
-	else:
-		var bid: String = str(c_data.get("target_building_id", ""))
-		var prog: int = int(c_data.get("current_progress", 0))
-		var target: int = int(c_data.get("target_progress", 100))
-		var is_comp: bool = bool(c_data.get("is_completed", false))
-		var status_str: String = "SELESAI" if is_comp else ("%d / %d" % [prog, target])
-		_lbl_construction_status.text = "Proyek: %s [%s]" % [bid, status_str]
-
-
-func _action_repair_structure(target: String, amount: int = 50) -> void:
-	if controller == null:
-		return
-	var ok: bool = controller.repair_structure(target, amount)
-	if ok:
-		_set_feedback("[REPARASI] Berhasil memperbaiki struktur %s (+%d HP)." % [target, amount])
-	else:
-		_set_feedback("[DITOLAK] Gagal memperbaiki %s. Pastikan pekerja perbaikan tersedia, emas kas cukup, dan tidak sedang bertempur." % target)
-
 
 func _action_convert_civilian_to_worker(count: int = 1) -> void:
 	if controller == null:
@@ -3936,7 +4038,7 @@ func _build_tactical_battle_ui() -> void:
 		_lbl_fortress_battle_status = Label.new()
 		_lbl_fortress_battle_status.name = "LblFortressBattleStatus"
 		_lbl_fortress_battle_status.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		_lbl_fortress_battle_status.text = "Benteng: HP 1000/1000 | Armor: 50 | Dinding: HP 500/500 | Gerbang: HP 300/300"
+		_lbl_fortress_battle_status.text = "WALL | HP: 1000 / 1000 | Armor: 40 | Status: INTACT"
 		struct_hbox.add_child(_lbl_fortress_battle_status)
 
 		_lbl_casualties_summary = Label.new()
@@ -4237,11 +4339,8 @@ func _get_zone_details_string(zone_id: String, snapshot: GameStateSnapshot) -> S
 		lines.append("Kawan: " + "; ".join(friendly_strs))
 
 	if zone_id == "WALL":
-		lines.append("Kondisi Dinding: %d / 500 HP" % snapshot.wall_hp)
-	elif zone_id == "GATE":
-		lines.append("Kondisi Gerbang: %d / 300 HP" % snapshot.gate_hp)
-	elif zone_id == "FORTRESS":
-		lines.append("Kondisi Benteng: %d / 1000 HP" % snapshot.fortress_hp)
+		var wall_max_hp: int = int(snapshot.fortress_data.get("max_hp", 1000))
+		lines.append("Wall HP: %d / %d" % [snapshot.fortress_hp, wall_max_hp])
 
 	var pressure: int = int(snapshot.battle_zone_pressure.get(zone_id, 0))
 	if pressure > 0:
@@ -4274,14 +4373,16 @@ func _update_tactical_battle_ui(snapshot: GameStateSnapshot) -> void:
 	if _btn_battle_speed_4x != null:
 		_btn_battle_speed_4x.text = "[4x]" if is_equal_approx(snapshot.battle_speed, 4.0) else "4x"
 
-	# 2. Structural Condition & Casualties
+	# 2. Unified Wall Status & Casualties (No separate Gate/Fortress HP split)
 	if _lbl_fortress_battle_status != null:
-		var armor_val: int = int(snapshot.fortress_data.get("armor", 50))
-		_lbl_fortress_battle_status.text = "Benteng: HP %d/1000 | Armor: %d | Dinding: HP %d/500 | Gerbang: HP %d/300" % [
+		var wall_max_hp: int = int(snapshot.fortress_data.get("max_hp", 1000))
+		var armor_val: int = int(snapshot.fortress_data.get("armor", 40))
+		var wall_stat: String = "DESTROYED" if snapshot.fortress_hp <= 0 else "INTACT"
+		_lbl_fortress_battle_status.text = "WALL | HP: %d / %d | Armor: %d | Status: %s" % [
 			snapshot.fortress_hp,
+			wall_max_hp,
 			armor_val,
-			snapshot.wall_hp,
-			snapshot.gate_hp
+			wall_stat
 		]
 
 	if _lbl_casualties_summary != null:
@@ -5021,5 +5122,30 @@ func get_northern_zone_panel(zone_index: int) -> PanelContainer:
 func get_northern_zone_units(zone_index: int) -> Array:
 	var raw = _northern_zone_unit_tags.get(zone_index, [])
 	return (raw as Array).duplicate() if raw is Array else []
+
+
+func get_next_day_button() -> Button:
+	return _btn_next_day
+
+
+func get_debug_day_wave_text() -> String:
+	return _lbl_debug_day_wave.text if _lbl_debug_day_wave != null else ""
+
+
+func get_debug_wall_text() -> String:
+	return _lbl_wall_hp.text if _lbl_wall_hp != null else ""
+
+
+func get_hero_daily_action_text() -> String:
+	return _lbl_hero_daily_action.text if _lbl_hero_daily_action != null else ""
+
+
+func get_recruit_soldier_button() -> Button:
+	return _btn_recruit_soldier
+
+
+func get_selected_recruit_qty() -> int:
+	return _selected_recruit_qty
+
 
 
