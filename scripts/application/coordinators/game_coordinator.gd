@@ -2960,6 +2960,20 @@ func convert_civilian_to_worker(count: int = 1) -> bool:
 	if ok:
 		if _worker_model != null:
 			_worker_model.sync_total_workers(_population.workers)
+			if _economy != null:
+				_economy.set_worker_allocation(
+					_worker_model.repair_workers,
+					_worker_model.blacksmith_workers,
+					_worker_model.construction_workers,
+					_worker_model.total_workers
+				)
+		elif _economy != null:
+			_economy.set_worker_allocation(
+				_economy.repair_workers,
+				_economy.blacksmith_workers,
+				_economy.construction_workers,
+				_population.workers
+			)
 		_update_snapshot()
 		state_changed.emit(_current_state.clone())
 	return ok
@@ -3649,6 +3663,13 @@ func _init_default_domain_models() -> void:
 						existing_h.current_exp = maxi(0, int(hd.get("current_exp", existing_h.current_exp)))
 
 	_worker_model = WorkerModel.new(_population.workers, 100)
+	if _economy != null:
+		_economy.set_worker_allocation(
+			_worker_model.repair_workers,
+			_worker_model.blacksmith_workers,
+			_worker_model.construction_workers,
+			_worker_model.total_workers
+		)
 	_active_repair = {}
 	_active_construction = {}
 

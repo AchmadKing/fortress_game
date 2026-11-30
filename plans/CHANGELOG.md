@@ -4,6 +4,16 @@ Semua perubahan pada proyek dicatat dalam dokumen ini. Format mengacu pada prins
 
 ---
 
+## [0.8.2-fix.1] - Bugfix: Civilian → Worker Idle Worker Sync
+
+### Fixed
+- **Civilian → Worker Idle Count Sync** (`scripts/application/coordinators/game_coordinator.gd`, `scripts/presentation/views/prototype_debug_view.gd`):
+  - Root cause: `GameCoordinator.convert_civilian_to_worker()` memperbarui `PopulationModel.workers` dan `WorkerModel.sync_total_workers()` (sehingga `WorkerModel.idle_workers` bertambah), tetapi tidak menyinkronkan `EconomyManager.set_worker_allocation(...)`, sementara halaman Rakyat (`PrototypeDebugView._lbl_workers` & `_adjust_workers`) membaca angka dari `economy_data` yang masih stale.
+  - Menyinkronkan `EconomyManager` secara atomik terhadap `WorkerModel` pada `convert_civilian_to_worker()` dan `_init_default_domain_models()`, serta mengarahkan tampilan Rakyat (`_lbl_workers` & `_adjust_workers`) untuk membaca source of truth `snapshot.worker_data` (menampilkan `Total` & `Idle` terbaru).
+- **Regression Tests** (`tests/test_worker_idle_conversion_bugfix.gd`): **5 / 5 PASS** mencakup Case A–E (basic conversion, multiple conversion, assignment Idle→Blacksmith, failed conversion atomicity, dan existing worker regression).
+
+---
+
 ## [0.8.2] - Phase 8D: Wave & Hidden Stage System (Implemented / Pending Audit & Manual Playtest)
 
 ### Added / Extended

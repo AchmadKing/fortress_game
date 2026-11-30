@@ -558,7 +558,7 @@ func _build_page_rakyat() -> void:
 	wrk_vbox.add_child(wrk_hdr)
 
 	_lbl_workers = Label.new()
-	_lbl_workers.text = "Workers:\n- Repair: 0\n- Blacksmith: 0\n- Construction: 0\n- Idle: 12"
+	_lbl_workers.text = "Workers (Total: 0):\n- Repair: 0\n- Blacksmith: 0\n- Construction: 0\n- Idle: 0"
 	wrk_vbox.add_child(_lbl_workers)
 
 	_lbl_worker_morale_prod = Label.new()
@@ -1355,15 +1355,21 @@ func _on_state_changed(snapshot: GameStateSnapshot) -> void:
 		var can_civ_to_w: bool = (snapshot.game_phase != "BATTLE" and snapshot.game_phase != "GAME_OVER") and (int(p_data.get("civilians", 0)) >= 1) and (wrk_cur < wrk_cap)
 		_btn_civ_to_worker.disabled = not can_civ_to_w
 
-	_lbl_workers.text = "Workers:\n- Repair: %d\n- Blacksmith: %d\n- Construction: %d\n- Idle: %d" % [
-		int(e_data.get("repair_workers", 0)),
-		int(e_data.get("blacksmith_workers", 0)),
-		int(e_data.get("construction_workers", 0)),
-		int(e_data.get("idle_workers", 0))
+	var w_dict: Dictionary = snapshot.worker_data
+	var w_total: int = int(w_dict.get("total_workers", wrk_cur)) if not w_dict.is_empty() else wrk_cur
+	var w_rep: int = int(w_dict.get("repair_workers", e_data.get("repair_workers", 0))) if not w_dict.is_empty() else int(e_data.get("repair_workers", 0))
+	var w_smith: int = int(w_dict.get("blacksmith_workers", e_data.get("blacksmith_workers", 0))) if not w_dict.is_empty() else int(e_data.get("blacksmith_workers", 0))
+	var w_constr: int = int(w_dict.get("construction_workers", e_data.get("construction_workers", 0))) if not w_dict.is_empty() else int(e_data.get("construction_workers", 0))
+	var w_idle: int = int(w_dict.get("idle_workers", e_data.get("idle_workers", 0))) if not w_dict.is_empty() else int(e_data.get("idle_workers", 0))
+	_lbl_workers.text = "Workers (Total: %d):\n- Repair: %d\n- Blacksmith: %d\n- Construction: %d\n- Idle: %d" % [
+		w_total,
+		w_rep,
+		w_smith,
+		w_constr,
+		w_idle
 	]
 
 	if _lbl_worker_morale_prod != null:
-		var w_dict: Dictionary = snapshot.worker_data
 		var w_mor: int = int(w_dict.get("morale", 100))
 		var w_prod: float = float(w_dict.get("productivity", 1.0))
 		_lbl_worker_morale_prod.text = "Moral Pekerja: %d/100 | Produktivitas: %.0f%%" % [w_mor, w_prod * 100.0]
@@ -3532,10 +3538,11 @@ func _render_inline_reconfigure_box(snapshot: GameStateSnapshot, comp_id: String
 func _adjust_workers(d_rep: int, d_smith: int, d_constr: int) -> void:
 	if _last_snapshot == null or controller == null:
 		return
+	var w_data: Dictionary = _last_snapshot.worker_data
 	var e_data: Dictionary = _last_snapshot.economy_data
-	var cur_rep: int = int(e_data.get("repair_workers", 0))
-	var cur_smith: int = int(e_data.get("blacksmith_workers", 0))
-	var cur_constr: int = int(e_data.get("construction_workers", 0))
+	var cur_rep: int = int(w_data.get("repair_workers", e_data.get("repair_workers", 0))) if not w_data.is_empty() else int(e_data.get("repair_workers", 0))
+	var cur_smith: int = int(w_data.get("blacksmith_workers", e_data.get("blacksmith_workers", 0))) if not w_data.is_empty() else int(e_data.get("blacksmith_workers", 0))
+	var cur_constr: int = int(w_data.get("construction_workers", e_data.get("construction_workers", 0))) if not w_data.is_empty() else int(e_data.get("construction_workers", 0))
 
 	var new_rep: int = maxi(0, cur_rep + d_rep)
 	var new_smith: int = maxi(0, cur_smith + d_smith)
