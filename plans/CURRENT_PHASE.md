@@ -1,24 +1,24 @@
 # Current Development Phase
 
-## Phase 7 — Economy & Progression: COMPLETED / CLOSED
+## Phase 8 — Content Implementation: IN PROGRESS (Sub-Phase 8A COMPLETED / VERIFIED — Next: 8B DESIGN GATE)
 
 ### Status Fase & Sub-Fase
 - **Phase 0–5**: **COMPLETED / CLOSED**
 - **Phase 6 — Tactical Battle & Battlefield Systems**: **COMPLETED / CLOSED**
-- **Phase 7 — Economy & Progression**: **COMPLETED / CLOSED**
-  - **Sub-Phase 7A — Resource Authority & Economy Domain Model**: **COMPLETED / VERIFIED** (27/27 tests PASS).
-  - **Sub-Phase 7B — Battle Reward Settlement & Loot Engine**: **COMPLETED / VERIFIED** (35/35 tests PASS).
-  - **Sub-Phase 7C — Expense Normalization & Dynamic Sinks**: **COMPLETED / VERIFIED** (38/38 tests PASS).
-  - **Sub-Phase 7D — Merchant & Supply Depot System**: **COMPLETED / VERIFIED** (50/50 tests PASS).
-  - **Sub-Phase 7E — Fortress & Hero Progression Economy**: **COMPLETED / VERIFIED** (55/55 tests PASS, termasuk koreksi kompatibilitas cap diskon Blacksmith kanonikal 60%).
-  - **Sub-Phase 7F — Economy & Merchant UX Integration**: **COMPLETED / VERIFIED** (50/50 tests PASS).
-  - **Sub-Phase 7G — Full Economy Verification & Phase 7 Exit Gate**: **COMPLETED / VERIFIED** (115/115 tests PASS, 31/31 Full Regression suites / 1.347 unit & integration tests PASS, Scene Smoke Playtest ALL PASS).
-- **Phase 8 — Content Implementation**: **LOCKED / PENDING EXPLICIT APPROVAL**
+- **Phase 7 — Economy & Progression**: **COMPLETED / CLOSED** (7A–7G VERIFIED)
+- **Pre-Phase 8 Prototype UI & Refinement**: **ACCEPTED / FROZEN** (Commit `ed34d2a`)
+- **Phase 8 — Content Implementation**: **IN PROGRESS**
+  - **Sub-Phase 8A — Content Data Foundation**: **COMPLETED / VERIFIED** (21/21 tests PASS; Full Regression 35/35 suites / 1.457 unit & integration tests PASS; Prototype Scene Smoke Playtest ALL PASS).
+  - **Sub-Phase 8B — Enemy & Boss Design Gate**: **DESIGN GATE (LOCKED — MENUNGGU DESIGN DISCUSSION & USER APPROVAL)**
+  - **Sub-Phase 8C — Hero Content**: **LOCKED**
+  - **Sub-Phase 8D — Wave & Hidden Stage Design Gate**: **DESIGN GATE (LOCKED)**
+  - **Sub-Phase 8E — Content Integration**: **LOCKED**
+  - **Sub-Phase 8F — Content Balance & Verification**: **LOCKED**
 - **Phase 9 — Visual / UI / Pixel Art Integration**: **LOCKED**
 - **Phase 10 — Save/Load, Mobile Optimization & Polish**: **LOCKED**
 
-Dokumen verifikasi akhir dan penutupan Phase 7 tersedia di [plans/PHASE_7G_FULL_VERIFICATION.md](file:///d:/fortress_game/plans/PHASE_7G_FULL_VERIFICATION.md).
-Dokumen arsitektur Phase 7 tersedia di [plans/PHASE_7_ECONOMY_PROGRESSION_PLAN.md](file:///d:/fortress_game/plans/PHASE_7_ECONOMY_PROGRESSION_PLAN.md).
+Dokumen arsitektur & rencana Phase 8 tersedia di [plans/PHASE_8.md](file:///d:/fortress_game/plans/PHASE_8.md).
+Dokumen verifikasi penutupan Phase 7 tersedia di [plans/PHASE_7G_FULL_VERIFICATION.md](file:///d:/fortress_game/plans/PHASE_7G_FULL_VERIFICATION.md).
 
 ---
 
@@ -28,28 +28,23 @@ Dokumen arsitektur Phase 7 tersedia di [plans/PHASE_7_ECONOMY_PROGRESSION_PLAN.m
 - **Phase 1 — Core Game Architecture**: **COMPLETED / APPROVED** (Commit `4b7436e`)
 - **Phase 2 — Mathematical / Systems Prototype**: **COMPLETED** (Commit `dd74512`)
 - **Phase 3 — Gameplay Prototype**: **COMPLETED** (Commits `2452397`, `4f01bfe`, `1d3d51d`, `463f91c`, `ba3c0c5`, `e6c0c97`)
-- **Phase 4 — Hero System**: **COMPLETED / CLOSED** (Sub-Phases 4A through 4H COMPLETED / VERIFIED)
+- **Phase 4 — Hero System**: **COMPLETED / CLOSED** (Sub-Phases 4A–4H COMPLETED / VERIFIED)
 - **Phase 5 — Fortress & Management Systems**: **COMPLETED / CLOSED** (Commit `e765c6e`)
-- **Phase 6 — Tactical Battle & Battlefield Systems**: **COMPLETED / CLOSED** (Commit `69f54d1`, 300 Phase 6 tests, 977/977 Full Regression across 24 suites, Scene Smoke Playtest PASS)
-- **Phase 7 — Economy & Progression**: **COMPLETED / CLOSED**
-  - **Phase 7A — Resource Authority & Economy Domain Model**: **COMPLETED / VERIFIED** (27/27 tests PASS).
-  - **Phase 7B — Battle Reward Settlement & Loot Engine**: **COMPLETED / VERIFIED** (35/35 tests PASS).
-  - **Phase 7C — Expense Normalization & Dynamic Sinks**: **COMPLETED / VERIFIED** (38/38 tests PASS).
-  - **Phase 7D — Merchant & Supply Depot System**: **COMPLETED / VERIFIED** (50/50 tests PASS).
-  - **Phase 7E — Fortress & Hero Progression Economy**: **COMPLETED / VERIFIED** (55/55 tests PASS, cap diskon Blacksmith 60%).
-  - **Phase 7F — Economy & Merchant UX Integration**: **COMPLETED / VERIFIED** (50/50 tests PASS).
-  - **Phase 7G — Full Economy Verification & Phase 7 Exit Gate**: **COMPLETED / VERIFIED** (115/115 tests PASS, 50-wave economic stress PASS, 31/31 Full Regression suites / 1.347 tests PASS, Scene Smoke Playtest ALL PASS).
-- **Phase 8 — Content Implementation**: **LOCKED / PENDING EXPLICIT APPROVAL**
-- **Phase 9 — Visual / UI / Pixel Art Integration**: **LOCKED**
-- **Phase 10 — Save/Load, Mobile Optimization & Polish**: **LOCKED**
+- **Phase 6 — Tactical Battle & Battlefield Systems**: **COMPLETED / CLOSED** (Commit `69f54d1`)
+- **Phase 7 — Economy & Progression**: **COMPLETED / CLOSED** (Sub-Phases 7A–7G COMPLETED / VERIFIED)
+- **Pre-Phase 8 Prototype UI & Refinement**: **ACCEPTED / FROZEN** (Commits `4438429`, `ed34d2a`)
+- **Phase 8A — Content Data Foundation**: **COMPLETED / VERIFIED** (21/21 tests PASS, 35/35 Full Regression suites / 1.457 tests PASS, Scene Smoke Playtest ALL PASS)
+- **Phase 8B — Enemy & Boss Design Gate**: **DESIGN GATE (LOCKED)**
+- **Phase 8C–8F**: **LOCKED**
+- **Phase 9 & Phase 10**: **LOCKED**
 
 ---
 
 ### Aturan & Batasan Saat Ini
 
 > [!IMPORTANT]
-> **PHASE 7 — ECONOMY & PROGRESSION RESMI COMPLETED / CLOSED.**
-> **PHASE 8 — CONTENT IMPLEMENTATION BERSTATUS LOCKED / PENDING EXPLICIT APPROVAL.**
-> **DILARANG KERAS memulai perencanaan atau implementasi kode Phase 8 sebelum ada persetujuan eksplisit dari developer (*explicit developer approval*).**
-> **PHASE 9 dan PHASE 10 TETAP BERSTATUS LOCKED.**
-> **Single Source of Truth `ResourceLedger` wajib dipatuhi pada seluruh fase berikutnya tanpa menduplikasi sistem ekonomi atau gudang.**
+> **PHASE 8A — CONTENT DATA FOUNDATION RESMI COMPLETED / VERIFIED (HARD STOP).**
+> **TAHAP BERIKUTNYA: `PHASE 8B — ENEMY & BOSS DESIGN GATE`.**
+> **DILARANG KERAS melewati Design Gate (`8B` / `8D`) atau mengimplementasikan roster enemy/boss final, 6 hero final, maupun wave/stage progression final sebelum desain dibahas bersama developer dan mendapat persetujuan eksplisit.**
+> **Phase 1–7 (`COMPLETED / CLOSED`) dan Prototype UI (`ACCEPTED / FROZEN`) tidak boleh di-reopen atau di-rewrite.**
+> **Tower, Building Upgrade UI, Construction UI, Mission, Story, Research, World Map, dan final pixel art (Phase 9) berada di luar scope Phase 8 saat ini.**

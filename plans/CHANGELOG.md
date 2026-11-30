@@ -4,6 +4,36 @@ Semua perubahan pada proyek dicatat dalam dokumen ini. Format mengacu pada prins
 
 ---
 
+## [0.8.0] - Phase 8A: Content Data Foundation & Phase 8 Roadmap Restructuring
+
+### Changed (Roadmap & Planning)
+- **Phase 8 Roadmap Restructured** (`plans/ROADMAP.md`, `plans/PHASE_8.md`, `plans/CURRENT_PHASE.md`):
+  - Menyusun ulang Phase 8 menjadi 6 sub-fase terstruktur: **8A — Content Data Foundation**, **8B — Enemy & Boss Design Gate**, **8C — Hero Content**, **8D — Wave & Hidden Stage Design Gate**, **8E — Content Integration**, dan **8F — Content Balance & Verification**.
+  - Menetapkan aturan wajib **Phase 8 Workflow Rule** (`DESIGN GATE → DESIGN DISCUSSION → USER APPROVAL → IMPLEMENTATION COMMAND → IMPLEMENTATION → GITHUB AUDIT → MANUAL PLAYTEST → PASS → NEXT SUB-PHASE`), dengan **8B** dan **8D** dikunci sebagai **DESIGN GATE**.
+  - Mengeluarkan **Tower** dari scope Phase 8 saat ini; mencatat constraint terkunci: `Day != Wave`, Boss setiap wave kelipatan 10 (`Wave 10, 20, ..., 100`), dan Stage/Level bersifat internal/tersembunyi dari player.
+
+### Added (Phase 8A — Pure Domain Content Data Foundation)
+- **Stable Content ID Foundation** (`scripts/domain/content/content_id.gd`):
+  - Validator & formatter `ContentId` untuk format kanonikal `<namespace>.<slug>` lintas 5 namespace sah (`enemy`, `boss`, `hero`, `wave`, `progression`), stabil dan independen dari `display_name`.
+- **Pure Domain Data Schemas** (`scripts/domain/content/`):
+  - `EnemyContentData` (`enemy_content_data.gd`): skema fleksibel untuk `id`, `display_name`, `category`, `base_stats`, `movement_profile`, `attack_profile`, `traits`, `threat_cost`, `reward_profile`, dan `legacy_archetype_ref` opsional tanpa mengunci roster/balancing final.
+  - `BossContentData` (`boss_content_data.gd`): skema boss dengan `special_mechanics_reference` tanpa menentukan roster/skill/behavior final.
+  - `HeroContentData` (`hero_content_data.gd`): skema hero selaras penuh dengan Phase 4 Hero Domain (`HeroModel`, `HeroRole`, `HeroSkill`, `HeroLifecycleState`) beserta helper `to_hero_model()` tanpa membuat Hero System kedua.
+  - `WaveContentData` (`wave_content_data.gd`): skema wave dengan `arrival_timing`, `enemy_composition`, `boss_ref`, `threat_budget`, `special_traits`, `reward_metadata`, `preview_metadata`, serta helper `is_boss_wave_number()` kelipatan 10.
+  - `ProgressionStageData` (`progression_stage_data.gd`): skema hidden stage metadata internal dengan invarian wajib `is_hidden_from_player == true`.
+- **Single Authoritative Content Registry** (`scripts/domain/content/content_registry.gd`):
+  - Registrasi atomik dengan clone-on-write & clone-on-read, pencegahan duplicate ID & duplicate `wave_number`, deteksi overlap hidden stage, validasi cross-reference (`validate_all()`), serialisasi deterministik `to_dictionary()` / `from_dictionary()` / `clone()`, dan helper fixture kompatibilitas baseline Phase 6A untuk uji.
+- **Dedicated Phase 8A Test Suite** (`tests/test_phase8a_content_data_foundation.gd`):
+  - **21 tests** lintas Group A–G (Content IDs, Enemy/Boss/Hero/Wave/Hidden Stage schemas, Registry duplicate & cross-reference checks, deterministic serialization & `GameStateSnapshot`/`SaveSnapshotDto` isolation, zero Node dependency).
+
+### Verified
+- **Phase 8A Dedicated Suite**: **21 / 21 PASS** (0 FAILED, 0 ERRORS).
+- **Full Automated Regression Suite**: **35 / 35 suites PASS**, **1.457 unit & integration tests PASS, 0 FAILED, 0 SKIPPED**.
+- **Prototype Scene Smoke Playtest** (`tests/test_playtest_smoke.gd`): **ALL PASS, 0 ERRORS**.
+- **HARD STOP**: Phase 8A selesai; menunggu Design Discussion & persetujuan untuk **Phase 8B — Enemy & Boss Design Gate**.
+
+---
+
 ## [0.7.7] - Phase 7G: Full Economy Verification & Phase 7 Exit Gate
 
 ### Added

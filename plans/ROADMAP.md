@@ -135,8 +135,27 @@ High-level roadmap pengembangan proyek `fortress_game`.
   - **Phase 7G — Full Economy Verification & Exit Gate**: COMPLETED / VERIFIED (115/115 tests PASS lintas Group A–O, simulasi stres ekonomi deterministik 50 gelombang PASS, audit hardening 4 celah lock `GAME_OVER`, Full Regression **31/31 suites / 1.347 unit & integration tests PASS**, Prototype Scene Smoke Playtest ALL PASS / 0 errors, rekonsiliasi dokumentasi lengkap, dan penutupan resmi Phase 7).
 
 ## Phase 8 — Content Implementation
-- **Status**: LOCKED
-- **Tujuan**: Penambahan variasi konten musuh, hero, tower, stage/level, dan data tables.
+- **Status**: IN PROGRESS (Sub-Phase **8A — Content Data Foundation** COMPLETED / VERIFIED; **8B** & **8D** LOCKED sebagai **DESIGN GATE**)
+- **Pendekatan**: **Data Foundation → Design Gate → Content Implementation → Integration → Balance & Verification**
+- **Spesifikasi & Desain**: [plans/PHASE_8.md](file:///d:/fortress_game/plans/PHASE_8.md)
+- **Batasan Terkunci (*Locked Constraints*)**:
+  - Phase 1–7 (`COMPLETED / CLOSED`) dan Prototype UI/Refinement (`ACCEPTED / FROZEN`) digunakan sebagai fondasi tanpa rewrite.
+  - `Day != Wave` tetap terkunci.
+  - Boss muncul setiap wave kelipatan 10 (`Wave 10, 20, 30, ..., 100`).
+  - Konsep **Stage / Level** bersifat internal/tersembunyi (*hidden progression metadata*) dan **tidak ditampilkan kepada player** (player melihat Wave).
+  - **Out of Scope Phase 8 saat ini**: Tower, Building Upgrade UI, Construction UI, Mission, Story, Research, World Map, final pixel art (Phase 9).
+- **Phase 8 Workflow Rule (Wajib)**:
+  ```text
+  DESIGN GATE -> DESIGN DISCUSSION -> USER APPROVAL -> IMPLEMENTATION COMMAND -> IMPLEMENTATION -> GITHUB AUDIT -> MANUAL PLAYTEST -> PASS -> NEXT SUB-PHASE
+  ```
+  *Khusus `8B` dan `8D` adalah **DESIGN GATE**: dilarang dilewati atau diimplementasikan sebelum desain dibahas dan disetujui eksplisit oleh developer.*
+- **Sub-Fase Phase 8**:
+  - **Phase 8A — Content Data Foundation**: **COMPLETED / VERIFIED** (21/21 tests PASS; Full Regression 35/35 suites / 1.457 tests PASS + Smoke Playtest ALL PASS; pure-domain `ContentId`, `EnemyContentData`, `BossContentData`, `HeroContentData`, `WaveContentData`, `ProgressionStageData`, `ContentRegistry`, duplicate/reference/numeric validation, dan kompatibilitas serialisasi/snapshot). Tidak menentukan roster final, balancing final, maupun wave progression final.
+  - **Phase 8B — Enemy & Boss Design Gate**: **DESIGN GATE (LOCKED)** — Pembahasan desain & persetujuan roster enemy final, role, stat, behavior, traits, threat, reward, lane behavior, counter/weakness, serta desain boss kelipatan 10 sebelum implementasi.
+  - **Phase 8C — Hero Content**: **LOCKED** — Pengisian target awal **6 Hero** berbasis existing Hero System Phase 4 (tanpa membuat Hero System baru).
+  - **Phase 8D — Wave & Hidden Stage Design Gate**: **DESIGN GATE (LOCKED)** — Pembahasan desain & persetujuan enemy pool progression, threat budget curve, komposisi wave, lane distribution, arrival timing, boss composition, randomization rules, reward progression, wave preview, dan interaksi Day system (dengan Stage tetap tersembunyi dari player) sebelum implementasi.
+  - **Phase 8E — Content Integration**: **LOCKED** — Integrasi konten 8B–8D ke existing systems (Wave Generator, Battle, Enemy spawning, Hero roster/recruitment, Wave Preview, Day progression, Economy rewards, Monster Core, Threat Budget, Battle Result).
+  - **Phase 8F — Content Balance & Verification**: **LOCKED** — Validasi konten, duplicate ID & invalid reference check, simulasi 100-wave, verifikasi boss-wave, verifikasi reward, difficulty sanity check, full regression, smoke test, manual playtest, dan Phase 8 Exit Gate.
 
 ## Phase 9 — Visual / UI / Pixel Art Integration
 - **Status**: LOCKED
