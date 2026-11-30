@@ -2965,7 +2965,7 @@ func convert_civilian_to_worker(count: int = 1) -> bool:
 					_worker_model.repair_workers,
 					_worker_model.blacksmith_workers,
 					_worker_model.construction_workers,
-					_worker_model.total_workers
+					_population.workers
 				)
 		elif _economy != null:
 			_economy.set_worker_allocation(

@@ -19,10 +19,11 @@ var _failed: int = 0
 
 func _init() -> void:
 	print("=== RUNNING WORKER IDLE CONVERSION BUGFIX TESTS ===")
-	_run_test("case_a_basic_conversion_updates_idle_worker_and_ui", _test_case_a_basic_conversion)
-	_run_test("case_b_multiple_conversion_batch_and_sequential", _test_case_b_multiple_conversion)
-	_run_test("case_c_worker_assignment_idle_to_blacksmith", _test_case_c_worker_assignment)
-	_run_test("case_d_failed_conversion_is_atomic_no_partial_state", _test_case_d_failed_conversion)
+	_run_test("case_a_basic_conversion_updates_all_three_layers_and_ui", _test_case_a_basic_conversion)
+	_run_test("case_b_multiple_conversion_updates_population_worker_and_economy", _test_case_b_multiple_conversion)
+	_run_test("case_c_existing_assignments_5_to_7_preserved_idle_2_to_4", _test_case_c_existing_assignments_preserved)
+	_run_test("case_c2_worker_assignment_idle_to_blacksmith", _test_case_c_worker_assignment)
+	_run_test("case_d_failed_conversion_is_atomic_across_all_layers", _test_case_d_failed_conversion)
 	_run_test("case_e_existing_worker_regression_and_sync_invariants", _test_case_e_existing_worker_regression)
 	print("=== WORKER BUGFIX SUMMARY: %d PASSED, %d FAILED ===" % [_passed, _failed])
 	quit(0 if _failed == 0 else 1)
@@ -94,20 +95,35 @@ func _test_case_a_basic_conversion() -> bool:
 		return false
 
 	var post := coord.get_current_state()
+	# Verifikasi eksplisit ketiga layer domain: PopulationModel, WorkerModel, EconomyManager
+	var layers_ok: bool = coord._population.civilians == 9 \
+		and coord._population.workers == 3 \
+		and coord.get_worker_model().total_workers == 3 \
+		and coord.get_worker_model().idle_workers == 2 \
+		and coord.get_worker_model().blacksmith_workers == 1 \
+		and coord.get_worker_model().repair_workers == 0 \
+		and coord.get_worker_model().construction_workers == 0 \
+		and coord._economy.idle_workers == 2 \
+		and coord._economy.blacksmith_workers == 1 \
+		and coord._economy.repair_workers == 0 \
+		and coord._economy.construction_workers == 0
 	var civ_ok: bool = int(post.population_data["civilians"]) == 9
 	var wrk_ok: bool = int(post.population_data["workers"]) == 3 and int(post.worker_data["total_workers"]) == 3
 	var idle_ok: bool = int(post.worker_data["idle_workers"]) == 2 and int(post.economy_data["idle_workers"]) == 2
 	var assign_unchanged: bool = int(post.worker_data["blacksmith_workers"]) == 1 \
 		and int(post.worker_data["repair_workers"]) == 0 \
 		and int(post.worker_data["construction_workers"]) == 0 \
-		and int(post.economy_data["blacksmith_workers"]) == 1
+		and int(post.economy_data["blacksmith_workers"]) == 1 \
+		and int(post.economy_data["repair_workers"]) == 0 \
+		and int(post.economy_data["construction_workers"]) == 0
 	var ui_ok: bool = ("Total: 3" in view._lbl_workers.text) \
 		and ("Blacksmith: 1" in view._lbl_workers.text) \
+		and ("Repair: 0" in view._lbl_workers.text) \
 		and ("Idle: 2" in view._lbl_workers.text)
 	var inv_ok: bool = coord.get_worker_model().validate_invariants()
 
 	_cleanup_ui_session(s)
-	return civ_ok and wrk_ok and idle_ok and assign_unchanged and ui_ok and inv_ok
+	return layers_ok and civ_ok and wrk_ok and idle_ok and assign_unchanged and ui_ok and inv_ok
 
 
 ## Case B: Multiple conversion (convert 3 civilians -> Civ-=3, Worker+=3, Idle+=3)
@@ -127,7 +143,10 @@ func _test_case_b_multiple_conversion() -> bool:
 		return false
 
 	var snap1 := coord.get_current_state()
-	var batch_ok: bool = int(snap1.population_data["civilians"]) == civ_before - 3 \
+	var batch_ok: bool = coord._population.workers == wrk_before + 3 \
+		and coord.get_worker_model().idle_workers == idle_before + 3 \
+		and coord._economy.idle_workers == idle_before + 3 \
+		and int(snap1.population_data["civilians"]) == civ_before - 3 \
 		and int(snap1.population_data["workers"]) == wrk_before + 3 \
 		and int(snap1.worker_data["total_workers"]) == wrk_before + 3 \
 		and int(snap1.worker_data["idle_workers"]) == idle_before + 3 \
@@ -141,6 +160,9 @@ func _test_case_b_multiple_conversion() -> bool:
 		and ctrl.convert_civilian_to_worker(1)
 	var snap2 := coord.get_current_state()
 	seq_ok = seq_ok \
+		and coord._population.workers == wrk_before + 6 \
+		and coord.get_worker_model().idle_workers == idle_before + 6 \
+		and coord._economy.idle_workers == idle_before + 6 \
 		and int(snap2.population_data["civilians"]) == civ_before - 6 \
 		and int(snap2.population_data["workers"]) == wrk_before + 6 \
 		and int(snap2.worker_data["idle_workers"]) == idle_before + 6 \
@@ -150,6 +172,53 @@ func _test_case_b_multiple_conversion() -> bool:
 
 	_cleanup_ui_session(s)
 	return batch_ok and seq_ok
+
+
+## Case C: Existing assignments (Total=5, Blacksmith=2, Repair=1, Construction=0, Idle=2 -> convert 2 -> Total=7, Idle=4)
+func _test_case_c_existing_assignments_preserved() -> bool:
+	var s := _create_ui_session()
+	var coord: GameCoordinator = s["coord"]
+	var ctrl: GameController = s["ctrl"]
+	var view: PrototypeDebugView = s["view"]
+
+	if not ctrl.convert_civilian_to_worker(5):
+		_cleanup_ui_session(s)
+		return false
+	if not ctrl.allocate_workers(1, 2, 0):
+		_cleanup_ui_session(s)
+		return false
+
+	# Pre-check: Total=5, Blacksmith=2, Repair=1, Construction=0, Idle=2
+	if coord._population.workers != 5 or coord.get_worker_model().idle_workers != 2 or coord._economy.idle_workers != 2:
+		_cleanup_ui_session(s)
+		return false
+
+	# Convert 2 civilians -> Total=7, Blacksmith=2, Repair=1, Construction=0, Idle=4
+	if not ctrl.convert_civilian_to_worker(2):
+		_cleanup_ui_session(s)
+		return false
+
+	var post := coord.get_current_state()
+	var ok: bool = coord._population.workers == 7 \
+		and coord.get_worker_model().total_workers == 7 \
+		and coord.get_worker_model().blacksmith_workers == 2 \
+		and coord.get_worker_model().repair_workers == 1 \
+		and coord.get_worker_model().construction_workers == 0 \
+		and coord.get_worker_model().idle_workers == 4 \
+		and coord._economy.blacksmith_workers == 2 \
+		and coord._economy.repair_workers == 1 \
+		and coord._economy.construction_workers == 0 \
+		and coord._economy.idle_workers == 4 \
+		and int(post.worker_data["total_workers"]) == 7 \
+		and int(post.worker_data["idle_workers"]) == 4 \
+		and int(post.economy_data["idle_workers"]) == 4 \
+		and ("Total: 7" in view._lbl_workers.text) \
+		and ("Blacksmith: 2" in view._lbl_workers.text) \
+		and ("Repair: 1" in view._lbl_workers.text) \
+		and ("Idle: 4" in view._lbl_workers.text)
+
+	_cleanup_ui_session(s)
+	return ok
 
 
 ## Case C: Worker assignment from Idle=2 -> assign 1 to Blacksmith -> Total unchanged, Idle=1, Blacksmith=+1
@@ -227,7 +296,14 @@ func _test_case_d_failed_conversion() -> bool:
 		return false
 
 	var after := coord.get_current_state()
-	var unchanged: bool = int(after.population_data["civilians"]) == int(before.population_data["civilians"]) \
+	var unchanged: bool = coord._population.civilians == 10 \
+		and coord._population.workers == 2 \
+		and coord.get_worker_model().total_workers == 2 \
+		and coord.get_worker_model().idle_workers == 1 \
+		and coord.get_worker_model().blacksmith_workers == 1 \
+		and coord._economy.idle_workers == 1 \
+		and coord._economy.blacksmith_workers == 1 \
+		and int(after.population_data["civilians"]) == int(before.population_data["civilians"]) \
 		and int(after.population_data["workers"]) == int(before.population_data["workers"]) \
 		and int(after.worker_data["total_workers"]) == int(before.worker_data["total_workers"]) \
 		and int(after.worker_data["idle_workers"]) == int(before.worker_data["idle_workers"]) \
