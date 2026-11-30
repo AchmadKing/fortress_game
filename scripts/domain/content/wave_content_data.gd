@@ -7,17 +7,19 @@ extends RefCounted
 ## Mencatat constraint terkunci: Day != Wave & Boss pada wave kelipatan 10 (Wave 10, 20, ..., 100).
 
 const ContentIdScript = preload("res://scripts/domain/content/content_id.gd")
+const MonsterTaxonomyScript = preload("res://scripts/domain/content/monster_taxonomy.gd")
 const EnemyGroupScript = preload("res://scripts/domain/model/enemy_group.gd")
 
 const BOSS_WAVE_INTERVAL: int = 10
 
 var wave_id: String = ""
 var wave_number: int = 1
+var family_id: String = "" # Single monster family per wave (Phase 8B; "" optional for legacy 8A fixtures)
 var arrival_timing: Dictionary = {}
 var enemy_composition: Array[Dictionary] = []
 var boss_ref: String = ""
 var boss_count: int = 0
-var threat_budget: int = 0
+var threat_budget: float = 0.0
 var special_traits: Array[String] = []
 var reward_metadata: Dictionary = {}
 var preview_metadata: Dictionary = {}
@@ -31,14 +33,16 @@ func _init(
 	p_enemy_composition: Array = [],
 	p_boss_ref: String = "",
 	p_boss_count: int = 0,
-	p_threat_budget: int = 0,
+	p_threat_budget: float = 0.0,
 	p_special_traits: Array = [],
 	p_reward_metadata: Dictionary = {},
 	p_preview_metadata: Dictionary = {},
-	p_metadata: Dictionary = {}
+	p_metadata: Dictionary = {},
+	p_family_id: String = ""
 ) -> void:
 	wave_id = p_wave_id
 	wave_number = p_wave_number
+	family_id = p_family_id.strip_edges().to_lower()
 
 	arrival_timing = {
 		"days_until_arrival": int(p_arrival_timing.get("days_until_arrival", 3)),
@@ -109,6 +113,9 @@ func validate() -> Dictionary:
 	if wave_number < 1:
 		errors.append("INVALID_WAVE_NUMBER:%d" % wave_number)
 
+	if not family_id.is_empty() and not MonsterTaxonomyScript.is_active_family(family_id):
+		errors.append("INVALID_WAVE_FAMILY:%s" % family_id)
+
 	var days_until: int = int(arrival_timing.get("days_until_arrival", -1))
 	var arr_day: int = int(arrival_timing.get("arrival_day", -1))
 	var app_dist: int = int(arrival_timing.get("approach_distance", -1))
@@ -119,7 +126,7 @@ func validate() -> Dictionary:
 	if app_dist < 0:
 		errors.append("NEGATIVE_APPROACH_DISTANCE")
 
-	if threat_budget < 0:
+	if is_nan(threat_budget) or is_inf(threat_budget) or threat_budget < 0.0:
 		errors.append("NEGATIVE_THREAT_BUDGET")
 
 	# Validasi komposisi enemy
@@ -200,7 +207,8 @@ func clone() -> WaveContentData:
 		traits_copy,
 		reward_metadata.duplicate(true),
 		preview_metadata.duplicate(true),
-		metadata.duplicate(true)
+		metadata.duplicate(true),
+		family_id
 	)
 
 
@@ -214,6 +222,7 @@ func to_dictionary() -> Dictionary:
 	return {
 		"wave_id": wave_id,
 		"wave_number": wave_number,
+		"family_id": family_id,
 		"arrival_timing": arrival_timing.duplicate(true),
 		"enemy_composition": comp_out,
 		"boss_ref": boss_ref,
@@ -242,9 +251,10 @@ static func from_dictionary(data: Dictionary) -> WaveContentData:
 		ec,
 		str(data.get("boss_ref", "")),
 		int(data.get("boss_count", 0)),
-		int(data.get("threat_budget", 0)),
+		float(data.get("threat_budget", 0.0)),
 		st,
 		rm,
 		pm,
-		md
+		md,
+		str(data.get("family_id", ""))
 	)

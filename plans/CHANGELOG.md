@@ -4,6 +4,32 @@ Semua perubahan pada proyek dicatat dalam dokumen ini. Format mengacu pada prins
 
 ---
 
+## [0.8.1] - Phase 8B: Enemy & Boss Content (Pending GitHub Audit & Manual Playtest)
+
+### Added
+- **Monster Taxonomy Authority** (`scripts/domain/content/monster_taxonomy.gd`):
+  - Memisahkan secara tegas 5 active `Monster Family` (`goblin`, `skeleton`, `orc`, `golem`, `bat`), 4 active `Monster Type` (`HUMANOID`, `UNDEAD`, `CONSTRUCT`, `BEAST`; extensible placeholder untuk `DRAGON`), 3 `Monster Class` (`BASIC`, `ELITE`, `BOSS`), 3 `Monster Core` (`BASIC_MONSTER_CORE`, `ELITE_MONSTER_CORE`, `BOSS_MONSTER_CORE`), serta targeting tunggal `NEAREST_UNIT_IN_LANE_THEN_WALL`.
+- **Phase 8B Data-Driven Monster Catalog** (`scripts/domain/content/phase8b_monster_catalog.gd`):
+  - **5 Basic Monsters** (`enemy.goblin`, `enemy.skeleton`, `enemy.orc`, `enemy.golem`, `enemy.bat`) dengan 7 combat stats terkunci (`HP`, `ATK`, `DEF`, `MDEF`, `ASPD`, `Range`, `Speed`), Threat Cost (`1`, `1.5`, `3`, `6`, `1.5`), `Trait = NONE`, `BASIC_MONSTER_CORE`, dan `monster_material_id` terpisah.
+  - **5 Elite Monsters** (`enemy.goblin_warlord`, `enemy.skeleton_knight`, `enemy.orc_berserker`, `enemy.crystal_golem`, `enemy.bloodwing_bat`) dengan 7 combat stats terkunci, Threat Cost (`4`, `6`, `7.5`, `12`, `5`), 5 Elite Traits terkunci (`Berserker Aura`, `Undead Revive 2x`, `Berserk <=50%`, `Crystal Armor >=75%`, `Blood Drain 100% post-mitigation`), `ELITE_MONSTER_CORE`, dan `monster_material_id` terpisah.
+  - **1 Boss**: `boss.dullahan` (`Dullahan — The Headless Knight`, Skeleton Family, `UNDEAD`, di luar Threat Budget, delayed spawn `<= 50%` remaining threat, Resurrection 1x ke 50% Max HP, Phase 2 non-stacking `< 50%` HP `ATK +25% / ASPD +15%`, Skeleton Aura `DEF +10%`, `BOSS_MONSTER_CORE`, `material.dullahan_reins`).
+  - Alokator komposisi `90% Basic : 10% Elite` per family + builder sementara Skeleton Boss Wave.
+- **Dedicated Phase 8B Test Suite** (`tests/test_phase8b_enemy_boss_content.gd`): **24 / 24 tests PASS** lintas Group A–G.
+
+### Extended
+- **Phase 8A Content Schemas & Registry** (`enemy_content_data.gd`, `boss_content_data.gd`, `wave_content_data.gd`, `content_registry.gd`):
+  - Penambahan field taksonomi, 7 combat stats, fractional Threat Cost, `trait_definitions`, `mechanics_config`, `monster_core_type`, `monster_material_id`, dan validasi **1 wave = 1 monster family** beserta kecocokan family Boss.
+- **Tactical Combat Mechanics** (`enemy_group.gd`, `combat_engine.gd`):
+  - Factory `EnemyGroup.from_enemy_content()` / `from_boss_content()`, kalkulasi remaining threat, eksekusi deterministik Resurrection / Phase 2 / Aura / HP-threshold traits / post-mitigation Blood Drain, unified lane targeting (`select_monster_target`), delayed Boss spawn pada `step_simulation_tick()`, serta kalkulasi reward terklasifikasi (`calculate_classified_battle_rewards`).
+
+### Verified
+- **Phase 8B Dedicated Suite**: **24 / 24 PASS** (0 FAILED, 0 ERRORS).
+- **Full Automated Regression Suite**: **36 / 36 suites PASS**, **1.481 unit & integration tests PASS, 0 FAILED, 0 SKIPPED**.
+- **Prototype Scene Smoke Playtest**: **ALL PASS, 0 ERRORS**.
+- **Status**: `IMPLEMENTED / PENDING GITHUB AUDIT & MANUAL PLAYTEST` (belum ditandai COMPLETED; Phase 8C & 8D belum dimulai).
+
+---
+
 ## [0.8.0] - Phase 8A: Content Data Foundation & Phase 8 Roadmap Restructuring
 
 ### Changed (Roadmap & Planning)

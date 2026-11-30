@@ -18,6 +18,8 @@ const EnemyGroupScript = preload("res://scripts/domain/model/enemy_group.gd")
 const EnemyArchetypeScript = preload("res://scripts/domain/model/enemy_archetype.gd")
 const DeploymentCompositionScript = preload("res://scripts/domain/model/deployment_composition.gd")
 const CommanderCommandScript = preload("res://scripts/domain/command/commander_command.gd")
+const MonsterTaxonomyScript = preload("res://scripts/domain/content/monster_taxonomy.gd")
+const BossContentDataScript = preload("res://scripts/domain/content/boss_content_data.gd")
 
 # Phase 6B: Canonical Simulation Speed Constants
 const SPEED_1X: float = 1.0
@@ -185,35 +187,17 @@ func step_simulation_tick(current_tick: int, battle_context: Dictionary = {}) ->
 
 			var dmg_pool: int = maxi(1, int(ceil(total_atk * 0.25)))
 			if primary_target != null:
-				primary_target.apply_damage(dmg_pool)
-				if primary_target.is_defeated():
-					events.append({
-						"type": "ENEMY_DEFEATED",
-						"group_id": primary_target.group_id,
-						"zone": canonical_z,
-						"tactical_zone": tz,
-						"lane": primary_target.lane,
-						"tick": next_tick
-					})
+				_apply_tick_damage_to_group(primary_target, dmg_pool, battle_seed, next_tick, canonical_z, tz, events)
 			else:
 				var share: int = maxi(1, dmg_pool / living_in_tz.size())
 				for eg in living_in_tz:
-					eg.apply_damage(share)
-					if eg.is_defeated():
-						events.append({
-							"type": "ENEMY_DEFEATED",
-							"group_id": eg.group_id,
-							"zone": canonical_z,
-							"tactical_zone": tz,
-							"lane": eg.lane,
-							"tick": next_tick
-						})
+					_apply_tick_damage_to_group(eg, share, battle_seed, next_tick, canonical_z, tz, events)
 
-		# Recalculate living enemy pressure after defender volley
+		# Recalculate living enemy pressure after defender volley (memperhitungkan aura & Phase 2/Berserk)
 		var surviving_press: int = 0
 		for eg in living_in_tz:
 			if not eg.is_defeated():
-				surviving_press += _calculate_single_group_pressure(eg)
+				surviving_press += _calculate_single_group_pressure_with_context(eg, enemy_groups)
 
 		# B. Tekanan musuh terhadap player unit (jika ada) atau langsung ke WALL (jika rear zone 4..6 kosong)
 		if surviving_press > 0:
@@ -221,6 +205,19 @@ func step_simulation_tick(current_tick: int, battle_context: Dictionary = {}) ->
 			var net_press: int = maxi(0, surviving_press - absorbed)
 
 			if has_living_defenders:
+				# Blood Drain (Bloodwing Bat): heal berdasarkan damage aktual setelah mitigasi
+				if net_press > 0:
+					for eg in living_in_tz:
+						if not eg.is_defeated() and eg.blood_drain_ratio > 0.0:
+							var healed: int = eg.apply_blood_drain(net_press)
+							if healed > 0:
+								events.append({
+									"type": "BLOOD_DRAIN_HEAL",
+									"group_id": eg.group_id,
+									"healed": healed,
+									"actual_damage": net_press,
+									"tick": next_tick
+								})
 				# Enemy engages player unit in this zone (tidak memotong Wall selama di-intercept defender)
 				if total_soldiers > 0 and net_press > 0:
 					var acc_key: String = "ZONE_%d" % tz
@@ -289,6 +286,40 @@ func step_simulation_tick(current_tick: int, battle_context: Dictionary = {}) ->
 						"tick": next_tick
 					})
 
+	# 2B. Phase 8B Delayed Boss Spawn (remaining_threat <= initial_threat_budget * threshold, tepat 1x per battle)
+	var boss_spawned_now: bool = false
+	var boss_already_spawned: bool = bool(battle_context.get("boss_spawned", false))
+	var pending_boss = battle_context.get("pending_boss", null)
+	var initial_tb: float = float(battle_context.get("initial_threat_budget", 0.0))
+	var spawn_threshold: float = float(battle_context.get("boss_spawn_threshold_ratio", 0.50))
+	var remaining_threat: float = calculate_remaining_threat(enemy_groups)
+
+	if pending_boss != null and should_trigger_boss_spawn(remaining_threat, initial_tb, spawn_threshold, boss_already_spawned):
+		var boss_group: EnemyGroup = null
+		if pending_boss is EnemyGroup:
+			boss_group = (pending_boss as EnemyGroup).clone()
+		elif pending_boss is BossContentDataScript:
+			boss_group = EnemyGroupScript.from_boss_content(
+				"boss_%s_tick_%d" % [(pending_boss as BossContentDataScript).id, next_tick],
+				pending_boss as BossContentDataScript,
+				BattlefieldZoneScript.ZONE_OUTER_FIELD,
+				EnemyGroupScript.LANE_CENTER,
+				2
+			)
+		if boss_group != null:
+			enemy_groups.append(boss_group)
+			boss_spawned_now = true
+			boss_already_spawned = true
+			battle_context["boss_spawned"] = true
+			events.append({
+				"type": "BOSS_SPAWNED",
+				"group_id": boss_group.group_id,
+				"content_id": boss_group.content_id,
+				"remaining_threat": remaining_threat,
+				"threshold": initial_tb * spawn_threshold,
+				"tick": next_tick
+			})
+
 	# Populasi canonical 7-zone pressure map untuk kompatibilitas telemetri Phase 6E/6F/Debug
 	for zone_id in BattlefieldZoneScript.VALID_ZONES:
 		zone_pressure[zone_id] = calculate_zone_enemy_pressure(enemy_groups, zone_id)
@@ -296,12 +327,14 @@ func step_simulation_tick(current_tick: int, battle_context: Dictionary = {}) ->
 	# 3. Status Penyelesaian Pertempuran (Victory / Defeat / Game Over)
 	# Priority / Tie-breaker deterministik:
 	# - Wall HP <= 0 -> GAME OVER (mengalahkan Victory jika terjadi pada tick yang sama, kompatibel Phase 6E _test_o2)
-	# - Semua musuh defeated & Wall HP > 0 -> VICTORY
+	# - Semua musuh defeated (dan tidak ada pending boss yang belum spawn) & Wall HP > 0 -> VICTORY
 	var all_enemies_defeated: bool = true
 	for g in enemy_groups:
 		if g is EnemyGroup and not (g as EnemyGroup).is_defeated():
 			all_enemies_defeated = false
 			break
+	if pending_boss != null and not boss_already_spawned:
+		all_enemies_defeated = false
 
 	var wall_destroyed: bool = fortress != null and fortress.is_destroyed()
 	var is_finished: bool = all_enemies_defeated or wall_destroyed
@@ -315,11 +348,74 @@ func step_simulation_tick(current_tick: int, battle_context: Dictionary = {}) ->
 		"accumulated_pressure": accumulated_pressure,
 		"casualties": casualties,
 		"wall_damage": wall_damage_this_tick,
+		"remaining_threat": remaining_threat,
+		"boss_spawned_now": boss_spawned_now,
+		"boss_spawned": boss_already_spawned,
 		"all_enemies_defeated": all_enemies_defeated,
 		"is_finished": is_finished,
 		"victory": is_victory,
 		"game_over": is_game_over
 	}
+
+
+func _apply_tick_damage_to_group(
+	eg: EnemyGroup,
+	dmg_amount: int,
+	battle_seed: int,
+	next_tick: int,
+	canonical_z: String,
+	tz: int,
+	events: Array[Dictionary]
+) -> void:
+	if eg.max_resurrections > 0 or eg.phase_2_atk_bonus > 0.0 or eg.phase_2_aspd_bonus > 0.0:
+		var m_res: Dictionary = eg.apply_damage_with_mechanics(dmg_amount, battle_seed, next_tick)
+		if bool(m_res.get("resurrected", false)):
+			events.append({
+				"type": "ENEMY_RESURRECTED",
+				"group_id": eg.group_id,
+				"content_id": eg.content_id,
+				"resurrection_count": int(m_res.get("resurrection_count", eg.resurrection_count)),
+				"restored_hp": eg.current_hp_pool,
+				"tick": next_tick
+			})
+		if bool(m_res.get("phase_2_triggered_now", false)):
+			events.append({
+				"type": "BOSS_PHASE_2",
+				"group_id": eg.group_id,
+				"content_id": eg.content_id,
+				"tick": next_tick
+			})
+		if bool(m_res.get("defeated", false)):
+			events.append({
+				"type": "ENEMY_DEFEATED",
+				"group_id": eg.group_id,
+				"zone": canonical_z,
+				"tactical_zone": tz,
+				"lane": eg.lane,
+				"tick": next_tick
+			})
+	else:
+		eg.apply_damage(dmg_amount)
+		if eg.is_defeated():
+			events.append({
+				"type": "ENEMY_DEFEATED",
+				"group_id": eg.group_id,
+				"zone": canonical_z,
+				"tactical_zone": tz,
+				"lane": eg.lane,
+				"tick": next_tick
+			})
+
+
+func _calculate_single_group_pressure_with_context(eg: EnemyGroup, all_groups: Array) -> int:
+	if eg == null or eg.is_defeated():
+		return 0
+	if eg.content_id.is_empty():
+		return _calculate_single_group_pressure(eg)
+	var eff: Dictionary = eg.get_effective_combat_stats(all_groups)
+	var eff_atk: int = int(eff.get("atk", eg.base_atk_per_unit))
+	var eff_aspd: float = float(eff.get("aspd", eg.base_aspd))
+	return maxi(1, int(ceil(float(eg.quantity) * float(eff_atk) * eff_aspd)))
 
 
 func _canonical_zone_to_tactical_zone(zone_id: String) -> int:
@@ -1251,3 +1347,147 @@ static func distribute_battle_exp(total_exp: int, surviving_heroes: Array) -> Di
 
 	assert(total_distributed <= total_exp, "Total distributed EXP melebihi total EXP yang diberikan")
 	return distribution
+
+
+# ==============================================================================
+# PHASE 8B: UNIFIED LANE TARGETING, REMAINING THREAT, DELAYED BOSS & CLASSIFIED REWARDS
+# ==============================================================================
+
+## Aturan targeting tunggal seluruh monster Phase 8B:
+## 1. Unit player terdekat yang masih hidup pada lane yang sama (front zone -> rear zone).
+## 2. Jika lane kosong -> Wall.
+## Tidak ada role targeting khusus untuk Bat, Orc, Golem, Elite, maupun Boss.
+func select_monster_target(
+	enemy_group: EnemyGroup,
+	deployments: Array,
+	party_heroes: Array,
+	party_tactical_zone: int
+) -> Dictionary:
+	if enemy_group == null:
+		return {"target_type": "NONE", "tactical_zone": 0}
+
+	var front_tz: int = enemy_group.get_front_tactical_zone_for_lane()
+	var rear_tz: int = enemy_group.get_rear_tactical_zone_for_lane()
+
+	# Urutan pencarian terdekat di lane yang sama berdasarkan posisi monster saat ini
+	var search_zones: Array[int] = []
+	if enemy_group.tactical_zone == rear_tz:
+		search_zones = [rear_tz, front_tz]
+	else:
+		search_zones = [front_tz, rear_tz]
+
+	for tz in search_zones:
+		var has_hero: bool = false
+		if party_tactical_zone == tz:
+			for h in party_heroes:
+				if h is HeroModel and (h as HeroModel).is_alive:
+					has_hero = true
+					break
+		var soldier_group_id: String = ""
+		for comp in deployments:
+			if comp is DeploymentComposition:
+				var dc: DeploymentComposition = comp as DeploymentComposition
+				if dc.count > 0 and dc.tactical_zone == tz:
+					soldier_group_id = dc.composition_id
+					break
+		if has_hero or not soldier_group_id.is_empty():
+			return {
+				"target_type": "PLAYER_UNIT",
+				"tactical_zone": tz,
+				"lane": enemy_group.lane,
+				"has_party_hero": has_hero,
+				"soldier_group_id": soldier_group_id
+			}
+
+	return {
+		"target_type": "WALL",
+		"tactical_zone": rear_tz,
+		"lane": enemy_group.lane
+	}
+
+
+## Menghitung Remaining Threat aktual berdasarkan monster hidup yang termasuk dalam Threat Budget.
+## Boss di luar Threat Budget tidak masuk hitungan.
+static func calculate_remaining_threat(enemy_groups: Array) -> float:
+	var total: float = 0.0
+	for g in enemy_groups:
+		if g is EnemyGroup:
+			total += (g as EnemyGroup).get_remaining_threat()
+	return total
+
+
+## Trigger Delayed Boss Spawn:
+## Boss spawn tepat SATU KALI per battle ketika remaining_threat <= initial_threat_budget * threshold_ratio (50%).
+static func should_trigger_boss_spawn(
+	remaining_threat: float,
+	initial_threat_budget: float,
+	threshold_ratio: float = 0.50,
+	boss_already_spawned: bool = false
+) -> bool:
+	if boss_already_spawned:
+		return false
+	if initial_threat_budget <= 0.0:
+		return false
+	return remaining_threat <= (initial_threat_budget * threshold_ratio) + 0.0001
+
+
+## Menghitung hadiah Monster Core terklasifikasi (BASIC / ELITE / BOSS) dan Monster Material
+## terpisah per monster/family berdasarkan monster yang BENAR-BENAR defeated.
+## - Boss Core hanya diberikan jika Boss benar-benar defeated (bukan pada kematian pertama sebelum resurrection).
+## - Monster Material selalu terpisah dari Monster Core.
+static func calculate_classified_battle_rewards(
+	group_records: Array,
+	is_victory: bool,
+	is_game_over: bool
+) -> Dictionary:
+	var cores: Dictionary = {
+		MonsterTaxonomyScript.CORE_BASIC: 0,
+		MonsterTaxonomyScript.CORE_ELITE: 0,
+		MonsterTaxonomyScript.CORE_BOSS: 0
+	}
+	var materials: Dictionary = {}
+
+	if not is_victory or is_game_over:
+		return {
+			"reward_eligibility": false,
+			"monster_cores": cores,
+			"total_monster_cores": 0,
+			"monster_materials": materials
+		}
+
+	var total_cores: int = 0
+	for rec in group_records:
+		if not (rec is Dictionary):
+			continue
+		var r: Dictionary = rec as Dictionary
+		var eg: EnemyGroup = r.get("group", null) as EnemyGroup
+		if eg == null:
+			continue
+		var initial_qty: int = maxi(0, int(r.get("initial_quantity", 0)))
+		var defeated_qty: int = 0
+		if eg.monster_class == MonsterTaxonomyScript.CLASS_BOSS or eg.is_boss:
+			# Boss Core HANYA diberikan setelah Boss benar-benar defeated (setelah resurrection habis)
+			defeated_qty = initial_qty if eg.is_defeated() else 0
+		else:
+			defeated_qty = maxi(0, initial_qty - eg.quantity)
+
+		if defeated_qty <= 0:
+			continue
+
+		var core_key: String = eg.monster_core_type
+		if not MonsterTaxonomyScript.is_valid_monster_core_type(core_key):
+			core_key = MonsterTaxonomyScript.get_core_type_for_class(eg.monster_class)
+		if MonsterTaxonomyScript.is_valid_monster_core_type(core_key):
+			cores[core_key] = int(cores.get(core_key, 0)) + defeated_qty
+			total_cores += defeated_qty
+
+		var mat_id: String = eg.monster_material_id.strip_edges().to_lower()
+		if not mat_id.is_empty() and not MonsterTaxonomyScript.is_reserved_core_identifier(mat_id):
+			materials[mat_id] = int(materials.get(mat_id, 0)) + defeated_qty
+
+	return {
+		"reward_eligibility": true,
+		"monster_cores": cores,
+		"total_monster_cores": total_cores,
+		"monster_materials": materials
+	}

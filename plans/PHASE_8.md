@@ -62,7 +62,7 @@ NEXT SUB-PHASE
 | Sub-Phase | Nama | Status | Ringkasan Scope |
 | :---: | :--- | :---: | :--- |
 | **8A** | **Content Data Foundation** | `COMPLETED / VERIFIED` | Fondasi data-driven murni (`ContentId`, Enemy/Boss/Hero/Wave/Hidden Stage schemas, `ContentRegistry`, validasi ketat, kompatibilitas serialisasi/snapshot, dan suite test 8A — 21/21 PASS; Full Regression 35/35 suites / 1.457 tests PASS; Smoke Playtest ALL PASS). |
-| **8B** | **Enemy & Boss Design Gate** | `DESIGN GATE (LOCKED)` | Diskusi desain & persetujuan roster enemy final (jumlah, nama, role, stat, behavior, movement, attack pattern, traits, threat, reward, lane behavior, counter/weakness, elite/variant) serta boss kelipatan 10 (jumlah, roster, behavior, special mechanics, stats, threat, reward, interaksi enemy biasa, wave preview). Baseline 6 enemy eksisting hanya sebagai referensi, bukan roster final. |
+| **8B** | **Enemy & Boss Content** | `IMPLEMENTED / PENDING AUDIT & PLAYTEST` | 5 Basic (`Goblin`, `Skeleton`, `Orc`, `Golem`, `Bat`), 5 Elite (`Goblin Warlord`, `Skeleton Knight`, `Orc Berserker`, `Crystal Golem`, `Bloodwing Bat`), 1 Boss (`Dullahan — The Headless Knight`), Monster Family/Type/Class taxonomy, Threat Cost & 90/10 composition, Boss outside Threat Budget + 50% remaining-threat trigger, Resurrection, Phase 2, Skeleton Aura, Monster Core vs separate Monster Material, dan 24/24 Phase 8B tests PASS (menunggu GitHub Audit & Manual Playtest). |
 | **8C** | **Hero Content** | `LOCKED` | Mengisi roster awal **6 Hero** menggunakan existing Hero System Phase 4 (Hero Domain, progression, skills/talent foundation, equipment compatibility, recruitment/roster) tanpa membuat Hero System kedua. |
 | **8D** | **Wave & Hidden Stage Design Gate** | `DESIGN GATE (LOCKED)` | Diskusi desain & persetujuan enemy pool progression, threat budget progression, difficulty curve, enemy composition, lane distribution, arrival timing, special traits, boss composition, randomization rules, reward progression, wave preview info, dan interaksi Day system. Stage tetap internal/tersembunyi dari player. |
 | **8E** | **Content Integration** | `LOCKED` | Integrasi konten 8B–8D ke existing systems: `WaveGenerator`, `CombatEngine`, enemy spawning, hero roster & recruitment, Wave Preview, Day progression, Economy rewards, Monster Core, Threat Budget, dan Battle Result tanpa rewrite engine. |
@@ -194,9 +194,66 @@ Selama 8A **TIDAK** diimplementasikan:
 
 ---
 
-## 7. Next Sub-Phase Gate
+## 7. Phase 8B — Enemy & Boss Content Implementation (`IMPLEMENTED / PENDING AUDIT & PLAYTEST`)
 
-Setelah **Phase 8A** dinyatakan selesai: **HARD STOP**.
-Tahap berikutnya adalah:
-> **PHASE 8B — ENEMY & BOSS DESIGN GATE**
-yang wajib dimulai dengan diskusi desain bersama developer sebelum perintah implementasi dibuat.
+> [!NOTE]
+> Phase 8B **belum ditandai COMPLETED** sampai GitHub Audit dan Manual Playtest dinyatakan PASS sesuai Phase 8 Workflow Rule.
+
+### 7.1 Arsitektur & File Phase 8B
+- `scripts/domain/content/monster_taxonomy.gd` (`MonsterTaxonomy`): otoritas taksonomi murni untuk `ACTIVE_FAMILIES`, `ACTIVE_TYPES` (extensible untuk `DRAGON`), `VALID_CLASSES`, `VALID_MONSTER_CORES`, `TARGET_NEAREST_UNIT_IN_LANE_THEN_WALL`, dan `speed_label_to_ticks()`.
+- `scripts/domain/content/phase8b_monster_catalog.gd` (`Phase8BMonsterCatalog`): katalog data-driven untuk 5 Basic + 5 Elite + 1 Boss (`boss.dullahan`), alokator komposisi `90% Basic : 10% Elite` per family, dan builder sementara Skeleton Boss Wave.
+- Perluasan skema & validasi: `EnemyContentData`, `BossContentData`, `WaveContentData`, dan `ContentRegistry` (penegakan **1 wave = 1 monster family** serta kecocokan family Boss).
+- Perluasan runtime combat: `EnemyGroup` (factory `from_enemy_content` / `from_boss_content`, `get_remaining_threat`, `apply_damage_with_mechanics`, `apply_blood_drain`, `get_effective_combat_stats`) & `CombatEngine` (`select_monster_target`, `calculate_remaining_threat`, `should_trigger_boss_spawn`, delayed boss spawn di `step_simulation_tick`, dan `calculate_classified_battle_rewards`).
+
+### 7.2 Monster Family, Monster Type & Classification
+- **Monster Family aktif** (`1 wave = 1 family`): `goblin`, `skeleton`, `orc`, `golem`, `bat`.
+- **Monster Type aktif** (`family != type`): `HUMANOID`, `UNDEAD`, `CONSTRUCT`, `BEAST`. Tipe `DRAGON` dicadangkan pada `MonsterTaxonomy.EXTENSIBLE_TYPES` (**belum diimplementasikan sebagai konten aktif**).
+- **Monster Class**: `BASIC` (`Trait = NONE`), `ELITE`, `BOSS`.
+- **Unified Targeting**: seluruh 11 monster menggunakan `NEAREST_UNIT_IN_LANE_THEN_WALL` (unit player terdekat yang hidup pada lane yang sama; jika lane kosong → **Wall**). Tidak ada role targeting khusus tersisa.
+
+### 7.3 Roster, Stat Terkunci, Threat Cost & Traits
+
+#### 5 Basic Monsters (`BASIC_MONSTER_CORE`, `Trait = NONE`)
+| Content ID | Family | Type | Movement | HP | ATK | DEF | MDEF | ASPD | Range | Speed | TC | Material ID |
+| :--- | :--- | :--- | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :--- | :---: | :--- |
+| `enemy.goblin` | `goblin` | `HUMANOID` | `GROUND` | 25 | 5 | 0 | 0 | 1.15 | 1 | Cepat (`1`) | `1.0` | `material.goblin_ear` |
+| `enemy.skeleton` | `skeleton` | `UNDEAD` | `GROUND` | 40 | 7 | 4 | 3 | 0.85 | 2 | Sedang (`2`) | `1.5` | `material.skeleton_bone` |
+| `enemy.orc` | `orc` | `HUMANOID` | `GROUND` | 90 | 15 | 7 | 2 | 0.75 | 2 | Sedang-Lambat (`3`) | `3.0` | `material.orc_fang` |
+| `enemy.golem` | `golem` | `CONSTRUCT` | `GROUND` | 200 | 18 | 15 | 3 | 0.40 | 1 | Sangat Lambat (`4`) | `6.0` | `material.golem_stone` |
+| `enemy.bat` | `bat` | `BEAST` | `AIR` | 20 | 5 | 0 | 0 | 1.25 | 1 | Sangat Cepat (`1`) | `1.5` | `material.bat_wing` |
+
+#### 5 Elite Monsters (`ELITE_MONSTER_CORE`)
+| Content ID | Family | Type | Movement | HP | ATK | DEF | MDEF | ASPD | Range | Speed | TC | Trait Terkunci | Material ID |
+| :--- | :--- | :--- | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :--- | :---: | :--- | :--- |
+| `enemy.goblin_warlord` | `goblin` | `HUMANOID` | `GROUND` | 75 | 12 | 3 | 3 | 1.05 | 1 | Cepat (`1`) | `4.0` | **Berserker Aura**: selama hidup, Goblin Basic sekitar mendapat `ATK +10%`, `ASPD +10%` (hilang saat mati, tidak lintas family). | `material.goblin_warlord_crest` |
+| `enemy.skeleton_knight` | `skeleton` | `UNDEAD` | `GROUND` | 110 | 14 | 9 | 7 | 0.75 | 2 | Sedang (`2`) | `6.0` | **Undead**: saat mati bangkit kembali hingga 2x (chance ke-1 `100%`, ke-2 `70%` deterministik; maksimal 3x bunuh). | `material.skeleton_knight_plate` |
+| `enemy.orc_berserker` | `orc` | `HUMANOID` | `GROUND` | 130 | 24 | 5 | 4 | 0.90 | 2 | Sedang (`2`) | `7.5` | **Berserk**: saat `HP <= 50%`, `ATK +50%`, `DEF +50%`, `ASPD +50%` (non-stacking dari base stat). | `material.orc_berserker_tusk` |
+| `enemy.crystal_golem` | `golem` | `CONSTRUCT` | `GROUND` | 350 | 28 | 28 | 5 | 0.30 | 1 | Sangat Lambat (`4`) | `12.0` | **Crystal Armor**: saat `HP >= 75%`, `DEF +50%`, `MDEF +50%` (non-stacking dari base stat). | `material.crystal_golem_shard` |
+| `enemy.bloodwing_bat` | `bat` | `BEAST` | `AIR` | 65 | 14 | 2 | 2 | 1.50 | 1 | Sangat Cepat (`1`) | `5.0` | **Blood Drain**: heal `100%` dari damage aktual setelah mitigasi (bukan raw ATK, capped Max HP). | `material.bloodwing_fang` |
+
+#### 1 Boss: `boss.dullahan` — Dullahan — The Headless Knight (`BOSS_MONSTER_CORE`)
+- **Identitas**: `family_id = "skeleton"`, `monster_type = "UNDEAD"`, `monster_class = "BOSS"`, `outside_threat_budget = true`, `monster_material_id = "material.dullahan_reins"`.
+- **Stat Dasar** *(PROVISIONAL / CONFIG CANDIDATE terpusat di `Phase8BMonsterCatalog`)*: `HP 800`, `ATK 32`, `DEF 18`, `MDEF 14`, `ASPD 0.85`, `Range 2`, `Speed Sedang (2)`.
+- **Mekanik Terkunci**:
+  1. **Outside Threat Budget**: Dullahan tidak mengurangi alokasi `90% Basic : 10% Elite`.
+  2. **Delayed Boss Spawn**: Tidak spawn pada awal battle; spawn tepat **1 kali per battle** saat `remaining_threat <= initial_threat_budget * 0.50` berdasarkan threat aktual monster hidup (termasuk overshoot kill).
+  3. **Boss Resurrection**: 1 kali saja — kematian pertama memulihkan tepat `50% Max HP`; tidak dihitung defeated dan tidak memberikan Boss Core sampai kematian permanen ke-2.
+  4. **Dullahan Phase 2**: aktif tepat 1 kali saat `HP < 50% Max HP` (`ATK +25%`, `ASPD +15%`, flag non-stacking).
+  5. **Skeleton Aura**: selama Dullahan hidup, `Skeleton` Basic & `Skeleton Knight` mendapat `DEF +10%` (tidak mempengaruhi family lain maupun Dullahan sendiri; hilang saat Dullahan mati).
+
+### 7.4 Threat Allocation, Monster Core vs Monster Material & Batasan Saat Ini
+- **Komposisi 90/10**: `90% Threat Budget → Basic`, `10% Threat Budget → Elite` dalam satu family; sisa budget ditangani deterministik dan tidak pernah menghasilkan threat negatif.
+- **Monster Core vs Monster Material**:
+  - Core terklasifikasi menjadi `BASIC_MONSTER_CORE`, `ELITE_MONSTER_CORE`, `BOSS_MONSTER_CORE` berdasarkan **jumlah monster yang benar-benar defeated** (Boss Core hanya pada final defeat).
+  - Monster Material (`monster_material_id`) terpisah sepenuhnya dari Monster Core dan berbeda berdasarkan monster/family.
+- **Batasan Phase 8B saat ini**:
+  - Hanya **Skeleton Boss (`Dullahan`)** yang diimplementasikan; Boss family lain belum diimplementasikan.
+  - Tipe **`DRAGON`** tetap belum diimplementasikan (extensible placeholder saja).
+  - **Wave 1–100 progression**, boss rotation, dan randomization final tetap menjadi scope **Phase 8D**.
+
+### 7.5 Verifikasi Phase 8B
+- **Phase 8B Dedicated Suite** (`tests/test_phase8b_enemy_boss_content.gd`): **24 / 24 PASS**.
+- **Full Regression Suite**: **36 / 36 suites PASS**, **1.481 unit & integration tests PASS, 0 FAILED**.
+- **Prototype Scene Smoke Playtest** (`tests/test_playtest_smoke.gd`): **ALL PASS, 0 ERRORS**.
+- **Gerbang Berikutnya**: GitHub Audit & Manual Playtest sebelum menutup 8B dan lanjut ke **Phase 8C — Hero Content**.
+

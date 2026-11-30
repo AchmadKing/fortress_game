@@ -211,6 +211,28 @@ func get_all_progression_stage_ids() -> Array[String]:
 	return _sorted_keys(_progression_stages)
 
 
+func get_enemies_by_family(p_family_id: String, p_monster_class: String = "") -> Array:
+	var fam: String = p_family_id.strip_edges().to_lower()
+	var cls: String = p_monster_class.strip_edges().to_upper()
+	var out: Array = []
+	for eid in get_all_enemy_ids():
+		var e: EnemyContentDataScript = _enemies[eid] as EnemyContentDataScript
+		if e != null and e.family_id == fam:
+			if cls.is_empty() or e.monster_class == cls:
+				out.append(e.clone())
+	return out
+
+
+func get_bosses_by_family(p_family_id: String) -> Array:
+	var fam: String = p_family_id.strip_edges().to_lower()
+	var out: Array = []
+	for bid in get_all_boss_ids():
+		var b: BossContentDataScript = _bosses[bid] as BossContentDataScript
+		if b != null and b.family_id == fam:
+			out.append(b.clone())
+	return out
+
+
 static func _sorted_keys(dict: Dictionary) -> Array[String]:
 	var keys_raw: Array = dict.keys()
 	keys_raw.sort()
@@ -226,12 +248,34 @@ static func _sorted_keys(dict: Dictionary) -> Array[String]:
 
 func _validate_wave_references(wave: WaveContentDataScript) -> Array[String]:
 	var errors: Array[String] = []
+	var expected_family: String = wave.family_id.strip_edges().to_lower()
+	var seen_families: Dictionary = {}
+
 	for i in range(wave.enemy_composition.size()):
 		var eid: String = str(wave.enemy_composition[i].get("enemy_id", ""))
 		if not _enemies.has(eid):
 			errors.append("MISSING_ENEMY_REF:%s->%s" % [wave.wave_id, eid])
-	if not wave.boss_ref.is_empty() and not _bosses.has(wave.boss_ref):
-		errors.append("MISSING_BOSS_REF:%s->%s" % [wave.wave_id, wave.boss_ref])
+		else:
+			var e_obj: EnemyContentDataScript = _enemies[eid] as EnemyContentDataScript
+			if e_obj != null and not e_obj.family_id.is_empty():
+				seen_families[e_obj.family_id] = true
+				if not expected_family.is_empty() and e_obj.family_id != expected_family:
+					errors.append("ENEMY_FAMILY_MISMATCH:%s->%s(%s!=%s)" % [wave.wave_id, eid, e_obj.family_id, expected_family])
+
+	if seen_families.size() > 1:
+		errors.append("MIXED_MONSTER_FAMILY:%s(%s)" % [wave.wave_id, ",".join(_sorted_keys(seen_families))])
+
+	if not wave.boss_ref.is_empty():
+		if not _bosses.has(wave.boss_ref):
+			errors.append("MISSING_BOSS_REF:%s->%s" % [wave.wave_id, wave.boss_ref])
+		else:
+			var b_obj: BossContentDataScript = _bosses[wave.boss_ref] as BossContentDataScript
+			if b_obj != null and not b_obj.family_id.is_empty():
+				var resolved_fam: String = expected_family
+				if resolved_fam.is_empty() and seen_families.size() == 1:
+					resolved_fam = _sorted_keys(seen_families)[0]
+				if not resolved_fam.is_empty() and b_obj.family_id != resolved_fam:
+					errors.append("BOSS_FAMILY_MISMATCH:%s->%s(%s!=%s)" % [wave.wave_id, wave.boss_ref, b_obj.family_id, resolved_fam])
 	return errors
 
 

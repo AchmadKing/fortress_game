@@ -135,7 +135,7 @@ High-level roadmap pengembangan proyek `fortress_game`.
   - **Phase 7G — Full Economy Verification & Exit Gate**: COMPLETED / VERIFIED (115/115 tests PASS lintas Group A–O, simulasi stres ekonomi deterministik 50 gelombang PASS, audit hardening 4 celah lock `GAME_OVER`, Full Regression **31/31 suites / 1.347 unit & integration tests PASS**, Prototype Scene Smoke Playtest ALL PASS / 0 errors, rekonsiliasi dokumentasi lengkap, dan penutupan resmi Phase 7).
 
 ## Phase 8 — Content Implementation
-- **Status**: IN PROGRESS (Sub-Phase **8A — Content Data Foundation** COMPLETED / VERIFIED; **8B** & **8D** LOCKED sebagai **DESIGN GATE**)
+- **Status**: IN PROGRESS (Sub-Phase **8A** COMPLETED / VERIFIED; **8B** IMPLEMENTED — PENDING GITHUB AUDIT & MANUAL PLAYTEST; **8C–8F** LOCKED)
 - **Pendekatan**: **Data Foundation → Design Gate → Content Implementation → Integration → Balance & Verification**
 - **Spesifikasi & Desain**: [plans/PHASE_8.md](file:///d:/fortress_game/plans/PHASE_8.md)
 - **Batasan Terkunci (*Locked Constraints*)**:
@@ -150,8 +150,8 @@ High-level roadmap pengembangan proyek `fortress_game`.
   ```
   *Khusus `8B` dan `8D` adalah **DESIGN GATE**: dilarang dilewati atau diimplementasikan sebelum desain dibahas dan disetujui eksplisit oleh developer.*
 - **Sub-Fase Phase 8**:
-  - **Phase 8A — Content Data Foundation**: **COMPLETED / VERIFIED** (21/21 tests PASS; Full Regression 35/35 suites / 1.457 tests PASS + Smoke Playtest ALL PASS; pure-domain `ContentId`, `EnemyContentData`, `BossContentData`, `HeroContentData`, `WaveContentData`, `ProgressionStageData`, `ContentRegistry`, duplicate/reference/numeric validation, dan kompatibilitas serialisasi/snapshot). Tidak menentukan roster final, balancing final, maupun wave progression final.
-  - **Phase 8B — Enemy & Boss Design Gate**: **DESIGN GATE (LOCKED)** — Pembahasan desain & persetujuan roster enemy final, role, stat, behavior, traits, threat, reward, lane behavior, counter/weakness, serta desain boss kelipatan 10 sebelum implementasi.
+  - **Phase 8A — Content Data Foundation**: **COMPLETED / VERIFIED** (21/21 tests PASS; pure-domain `ContentId`, Enemy/Boss/Hero/Wave/Hidden Stage schemas, `ContentRegistry`, duplicate/reference/numeric validation, dan kompatibilitas serialisasi/snapshot).
+  - **Phase 8B — Enemy & Boss Content**: **IMPLEMENTED / PENDING GITHUB AUDIT & MANUAL PLAYTEST** (24/24 Phase 8B tests PASS; Full Regression 36/36 suites / 1.481 tests PASS + Smoke Playtest ALL PASS; 5 Basic + 5 Elite + 1 Boss `Dullahan — The Headless Knight`, Monster Family/Type/Class taxonomy dengan `DRAGON` extensible/belum aktif, unified lane targeting, Threat Cost & 90/10 allocation, Boss di luar Threat Budget + 50% remaining-threat delayed spawn, Dullahan Resurrection 1x / Phase 2 / Skeleton Aura, 5 Elite Traits, dan Monster Core `BASIC/ELITE/BOSS` terpisah dari Monster Material per monster/family; hanya Skeleton Boss yang diimplementasikan; Wave 1–100 progression tetap Phase 8D).
   - **Phase 8C — Hero Content**: **LOCKED** — Pengisian target awal **6 Hero** berbasis existing Hero System Phase 4 (tanpa membuat Hero System baru).
   - **Phase 8D — Wave & Hidden Stage Design Gate**: **DESIGN GATE (LOCKED)** — Pembahasan desain & persetujuan enemy pool progression, threat budget curve, komposisi wave, lane distribution, arrival timing, boss composition, randomization rules, reward progression, wave preview, dan interaksi Day system (dengan Stage tetap tersembunyi dari player) sebelum implementasi.
   - **Phase 8E — Content Integration**: **LOCKED** — Integrasi konten 8B–8D ke existing systems (Wave Generator, Battle, Enemy spawning, Hero roster/recruitment, Wave Preview, Day progression, Economy rewards, Monster Core, Threat Budget, Battle Result).
