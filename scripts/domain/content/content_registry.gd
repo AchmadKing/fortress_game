@@ -166,6 +166,45 @@ func get_hero(hero_id: String) -> HeroContentDataScript:
 	return (item as HeroContentDataScript).clone() if item is HeroContentDataScript else null
 
 
+func has_hero(hero_id: String) -> bool:
+	return _heroes.has(hero_id)
+
+
+func get_heroes_by_role(p_role: String) -> Array:
+	var r: String = p_role.strip_edges().to_upper()
+	var out: Array = []
+	for hid in get_all_hero_ids():
+		var h: HeroContentDataScript = _heroes[hid] as HeroContentDataScript
+		if h != null and h.role == r:
+			out.append(h.clone())
+	return out
+
+
+func validate_required_heroes(expected_hero_ids: Array) -> Dictionary:
+	var errors: Array[String] = []
+	for raw_id in expected_hero_ids:
+		var hid: String = str(raw_id).strip_edges()
+		if hid.is_empty():
+			errors.append("EMPTY_EXPECTED_HERO_ID")
+			continue
+		if not _heroes.has(hid):
+			errors.append("UNREGISTERED_HERO:%s" % hid)
+			continue
+		var h: HeroContentDataScript = _heroes[hid] as HeroContentDataScript
+		if h == null:
+			errors.append("NULL_REGISTERED_HERO:%s" % hid)
+			continue
+		var check: Dictionary = h.validate()
+		if not bool(check.get("valid", false)):
+			for err in check.get("errors", []):
+				errors.append("HERO[%s]:%s" % [hid, str(err)])
+	return {
+		"valid": errors.is_empty(),
+		"errors": errors,
+		"registered_count": _heroes.size()
+	}
+
+
 func get_wave(wave_id: String) -> WaveContentDataScript:
 	var item = _waves.get(wave_id, null)
 	return (item as WaveContentDataScript).clone() if item is WaveContentDataScript else null

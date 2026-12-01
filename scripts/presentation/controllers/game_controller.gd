@@ -236,6 +236,24 @@ func recruit_hero(candidate_or_role: Variant = null, cur_star: int = 1, pot_star
 	return coordinator.recruit_hero(candidate_or_role, cur_star, pot_star, p_id, p_name)
 
 
+func recruit_hero_by_content_id(content_id: String, custom_hero_id: String = "") -> RefCounted:
+	if coordinator == null:
+		return null
+	return coordinator.recruit_hero_by_content_id(content_id, custom_hero_id)
+
+
+func get_hero_content(hero_id: String) -> RefCounted:
+	if coordinator == null:
+		return null
+	return coordinator.get_hero_content(hero_id)
+
+
+func get_available_hero_content_ids() -> Array[String]:
+	if coordinator == null:
+		return []
+	return coordinator.get_available_hero_content_ids()
+
+
 func can_ascend_hero(hero_id: String) -> bool:
 	if coordinator == null:
 		return false

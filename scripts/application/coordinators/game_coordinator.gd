@@ -33,8 +33,11 @@ const EnemyGroup = preload("res://scripts/domain/model/enemy_group.gd")
 const ResourceLedger = preload("res://scripts/domain/model/resource_ledger.gd")
 const MerchantModel = preload("res://scripts/domain/model/merchant_model.gd")
 const ProgressionRules = preload("res://scripts/domain/model/progression_rules.gd")
+const ContentId = preload("res://scripts/domain/content/content_id.gd")
 const ContentRegistry = preload("res://scripts/domain/content/content_registry.gd")
+const HeroContentData = preload("res://scripts/domain/content/hero_content_data.gd")
 const Phase8BMonsterCatalog = preload("res://scripts/domain/content/phase8b_monster_catalog.gd")
+const Phase8CHeroCatalog = preload("res://scripts/domain/content/phase8c_hero_catalog.gd")
 const WaveContentData = preload("res://scripts/domain/content/wave_content_data.gd")
 const ProgressionStageData = preload("res://scripts/domain/content/progression_stage_data.gd")
 const MonsterTaxonomy = preload("res://scripts/domain/content/monster_taxonomy.gd")
@@ -1684,6 +1687,29 @@ func remove_hero(hero_id: String) -> bool:
 	return dismiss_hero(hero_id)
 
 
+## Mengambil definisi HeroContentData berdasarkan stable content ID dari ContentRegistry (Phase 8C)
+func get_hero_content(hero_id: String) -> HeroContentData:
+	var reg := _ensure_content_registry()
+	return reg.get_hero(hero_id.strip_edges())
+
+
+## Mengembalikan daftar seluruh stable hero content ID yang terdaftar di ContentRegistry (Phase 8C)
+func get_available_hero_content_ids() -> Array[String]:
+	var reg := _ensure_content_registry()
+	return reg.get_all_hero_ids()
+
+
+## Merekrut pahlawan berdasarkan stable content ID dari ContentRegistry melalui alur recruit_hero existing (Phase 8C)
+func recruit_hero_by_content_id(content_id: String, custom_hero_id: String = "") -> HeroModel:
+	var cid: String = content_id.strip_edges()
+	if not ContentId.is_valid(cid, ContentId.NAMESPACE_HERO):
+		return null
+	var reg := _ensure_content_registry()
+	if not reg.has_hero(cid):
+		return null
+	return recruit_hero(cid, 1, 3, custom_hero_id)
+
+
 ## Merekrut pahlawan baru ke dalam roster benteng secara atomik
 func recruit_hero(
 	candidate_or_role: Variant = null,
@@ -1701,10 +1727,21 @@ func recruit_hero(
 	if get_living_hero_count() >= get_hero_roster_capacity():
 		return null
 
-	# 2. Tentukan kandidat HeroModel
+	# 2. Tentukan kandidat HeroModel (mendukung HeroModel, HeroContentData, stable content ID, atau legacy role string)
 	var hero: HeroModel = null
 	if candidate_or_role is HeroModel:
 		hero = candidate_or_role as HeroModel
+	elif candidate_or_role is HeroContentData:
+		var hc: HeroContentData = candidate_or_role as HeroContentData
+		if not hc.validate_invariants():
+			return null
+		hero = hc.to_hero_model(p_id, p_name)
+	elif candidate_or_role is String and ContentId.is_valid((candidate_or_role as String).strip_edges(), ContentId.NAMESPACE_HERO):
+		var content_id: String = (candidate_or_role as String).strip_edges()
+		var hc_reg: HeroContentData = _ensure_content_registry().get_hero(content_id)
+		if hc_reg == null:
+			return null
+		hero = hc_reg.to_hero_model(p_id, p_name)
 	elif candidate_or_role is String or candidate_or_role == null:
 		var target_role: String = (candidate_or_role as String) if candidate_or_role is String and not (candidate_or_role as String).is_empty() else HeroRole.KNIGHT
 		var target_id: String = p_id if not p_id.strip_edges().is_empty() else generate_unique_hero_id()
@@ -3622,6 +3659,7 @@ func _init_default_domain_models() -> void:
 	_wave_gen = WaveGenerator.new()
 	_combat_engine = CombatEngine.new()
 	_content_registry = Phase8BMonsterCatalog.create_populated_registry()
+	Phase8CHeroCatalog.register_all(_content_registry)
 	ProgressionStageData.register_default_hidden_stages(_content_registry, false)
 	_phase8d_wave_content = null
 	_battle_pending_boss = null
@@ -4029,11 +4067,16 @@ func get_battle_heroes_killed() -> Array:
 # PHASE 8D: WAVE & HIDDEN STAGE RUNTIME & DEBUG TELEMETRY API
 # ==============================================================================
 
-func get_content_registry() -> ContentRegistry:
+func _ensure_content_registry() -> ContentRegistry:
 	if _content_registry == null:
 		_content_registry = Phase8BMonsterCatalog.create_populated_registry()
+		Phase8CHeroCatalog.register_all(_content_registry)
 		ProgressionStageData.register_default_hidden_stages(_content_registry, false)
-	return _content_registry.clone()
+	return _content_registry
+
+
+func get_content_registry() -> ContentRegistry:
+	return _ensure_content_registry().clone()
 
 
 ## Single source of truth internal untuk menyiapkan/memastikan WaveContentData Phase 8D aktif.
@@ -4044,9 +4087,7 @@ func _ensure_active_phase8d_wave_content(wave_num: int = -1, seed_val: int = -1,
 	var target_seed: int = _battle_wave_seed if use_existing_seed else (seed_val if seed_val >= 0 else (_session_seed + target_w))
 	if _phase8d_wave_content == null or _phase8d_wave_content.wave_number != target_w or _battle_wave_seed != target_seed or not config.is_empty():
 		var eff_cfg: Dictionary = config if not config.is_empty() else _phase8d_wave_config
-		if _content_registry == null:
-			_content_registry = Phase8BMonsterCatalog.create_populated_registry()
-			ProgressionStageData.register_default_hidden_stages(_content_registry, false)
+		_ensure_content_registry()
 		var generated: WaveContentData = null
 		if _simulation_runner != null and _simulation_runner.has_method("prepare_phase8_wave"):
 			generated = _simulation_runner.prepare_phase8_wave(target_w, target_seed, _content_registry, eff_cfg)

@@ -63,7 +63,7 @@ NEXT SUB-PHASE
 | :---: | :--- | :---: | :--- |
 | **8A** | **Content Data Foundation** | `PASS` (`COMPLETED / VERIFIED`) | Fondasi data-driven murni (`ContentId`, Enemy/Boss/Hero/Wave/Hidden Stage schemas, `ContentRegistry`, validasi ketat, kompatibilitas serialisasi/snapshot, dan suite test 8A — 21/21 PASS; Full Regression 35/35 suites / 1.457 tests PASS; Smoke Playtest ALL PASS). |
 | **8B** | **Enemy & Boss Content** | `PASS` (`COMPLETED / VERIFIED`) | 5 Basic (`Goblin`, `Skeleton`, `Orc`, `Golem`, `Bat`), 5 Elite (`Goblin Warlord`, `Skeleton Knight`, `Orc Berserker`, `Crystal Golem`, `Bloodwing Bat`), 1 Boss (`Dullahan — The Headless Knight`), Monster Family/Type/Class taxonomy, Threat Cost & 90/10 composition, Boss outside Threat Budget + 50% remaining-threat trigger, Resurrection, Phase 2, Skeleton Aura, Monster Core vs separate Monster Material, 24/24 Phase 8B tests PASS + Manual Playtest PASS (Commit `aebc560`). |
-| **8C** | **Hero Content** | `LOCKED` | Mengisi roster awal **6 Hero** menggunakan existing Hero System Phase 4 (Hero Domain, progression, skills/talent foundation, equipment compatibility, recruitment/roster) tanpa membuat Hero System kedua. |
+| **8C** | **Hero Content** | `IMPLEMENTED` (`PENDING MANUAL PLAYTEST`) | 6 Hero final (`Aldric — Iron Warden`, `Kael — Crimson Vanguard`, `Lyra — Windrunner`, `Elyndra — Arcane Sage`, `Seraphine — Dawn Priest`, `Riven — Shadow Hunter`), base stats baseline, star/potential (`3/5` & `3/4`), level 1 / EXP 0, content-level skill mapping ke katalog kanonikal `HeroSkill` Phase 4E, equipment restrictions selaras `HeroRole` & shared warehouse, `Phase8CHeroCatalog` terdaftar pada `ContentRegistry` tunggal, integrasi rekrutmen by stable ID yang backward-compatible, 16/16 Phase 8C tests PASS (menunggu GitHub Audit & Manual Playtest). |
 | **8D** | **Wave & Hidden Stage System** | `IMPLEMENTED / PENDING MANUAL PLAYTEST` | Threat Budget formula final `ceil(wave / 5) * 200` (Wave 1–5 = 200 ... Wave 96–100 = 4000), TC-based 90% Basic : 10% Elite allocation, one-family-per-wave, Boss Wave setiap kelipatan 10 (`Dullahan` di luar Threat Budget, delayed spawn `<= 50%` remaining live regular threat, 1x per battle), Hidden Stage internal `Stage 1..10` (`ProgressionStageData`, tidak player-facing), Wave 1–100 MVP support, deterministic seed, lane distribution (`LEFT/CENTER/RIGHT`, no defense-zone spawn), arrival timing terpisah, full default gameplay wiring (`next_day`, `inspect_wave`, `get_next_wave_intel`, `start_battle(true)`, `init_battlefield`, `execute_battle`, Benteng Preview, Battle & Debug Telemetry 100% sinkron tanpa legacy wave path), 29/29 Phase 8D tests PASS (menunggu GitHub Audit & Manual Playtest). |
 | **8E** | **Content Integration** | `LOCKED` | Integrasi konten 8B–8D ke existing systems: `WaveGenerator`, `CombatEngine`, enemy spawning, hero roster & recruitment, Wave Preview, Day progression, Economy rewards, Monster Core, Threat Budget, dan Battle Result tanpa rewrite engine. |
 | **8F** | **Content Balance & Verification** | `LOCKED` | Validasi konten menyeluruh, duplicate ID check, invalid reference check, simulasi 100-wave, verifikasi boss-wave kelipatan 10, verifikasi reward, difficulty sanity check, full regression, prototype smoke test, manual playtest, dan Phase 8 Exit Gate. |
@@ -300,4 +300,67 @@ ThreatBudget = ceil(wave / 5) * 200
 - **Worker Bugfix Suite**: **6 / 6 PASS**.
 - **Full Regression Suite**: **38 / 38 suites PASS**, **1.516 unit & integration tests PASS, 0 FAILED**.
 - **Prototype Scene Smoke Playtest** (`tests/test_playtest_smoke.gd`): **ALL PASS, 0 ERRORS**.
+
+---
+
+## 9. Phase 8C — Hero Content Implementation (`8C — IMPLEMENTED`)
+
+> [!NOTE]
+> Status: **`8C — IMPLEMENTED`** (**belum dinyatakan PASS** sampai GitHub Audit dan Manual Playtest selesai).
+> Seluruh konten 6 Hero menggunakan existing Hero System Phase 4 (`HeroModel`, `HeroRole`, `HeroSkill`, `HeroLifecycleState`, `GameCoordinator`, `GameController`) serta `ContentRegistry` tunggal tanpa membuat Hero System baru dan tanpa mengubah behavior Phase 8D.
+
+### 9.1 Arsitektur & File Phase 8C
+- `scripts/domain/content/hero_content_data.gd` (`HeroContentData`): diperluas secara backward-compatible dengan `title`, `archetype`, `base_stats` lengkap (`hp`, `atk`, `def`, `mdef`, `aspd`, `range`), `starting_level`, `starting_exp`, `primary_skill` (content-level skill mapping), `content_tags`, serta validasi ketat terhadap `ContentId`, `HeroRole`, `HeroSkill`, dan `HeroModel` tanpa menyimpan UI/runtime state.
+- `scripts/domain/content/phase8c_hero_catalog.gd` (`Phase8CHeroCatalog`): katalog pure domain menyediakan `build_aldric()`, `build_kael()`, `build_lyra()`, `build_elyndra()`, `build_seraphine()`, `build_riven()`, `build_all_heroes()`, `register_all(registry)`, `create_populated_registry()`, dan `validate_hero_registry(registry)`.
+- `scripts/domain/content/content_registry.gd` (`ContentRegistry`): menambahkan helper `has_hero()`, `get_heroes_by_role()`, dan `validate_required_heroes()` pada satu registry tunggal.
+- `scripts/application/coordinators/game_coordinator.gd` & `scripts/presentation/controllers/game_controller.gd`: mendaftarkan 6 Hero 8C ke `_content_registry` bersama konten 8B/8D, mendukung rekrutmen berdasarkan stable content ID melalui `recruit_hero(content_id)` / `recruit_hero_by_content_id(content_id)` dengan tetap mempertahankan 100% kompatibilitas API & perilaku rekrutmen Phase 4.
+
+### 9.2 Roster 6 Hero Final, Stable IDs, Base Stats & Stars (Content Baseline)
+
+Semua hero memulai pada **Level = 1**, **EXP = 0**, `current_star <= potential_star`, dan tanpa mekanik ascension/resurrection baru.
+
+| Stable ID | Name | Display Title | Role (`HeroRole`) | Archetype | HP | ATK | DEF | MDEF | ASPD | Range | Initial ★ | Potential ★ |
+| :--- | :--- | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| `hero.aldric` | Aldric | Aldric — Iron Warden | `KNIGHT` | `TANK` | 220 | 18 | 24 | 12 | 0.80 | 1 | 3 | 5 |
+| `hero.kael` | Kael | Kael — Crimson Vanguard | `KNIGHT` | `BRUISER` | 180 | 28 | 17 | 9 | 0.95 | 1 | 3 | 5 |
+| `hero.lyra` | Lyra | Lyra — Windrunner | `ARCHER` | `DPS` | 110 | 30 | 7 | 8 | 1.10 | 4 | 3 | 4 |
+| `hero.elyndra` | Elyndra | Elyndra — Arcane Sage | `MAGE` | `AOE_DPS` | 85 | 38 | 4 | 20 | 0.75 | 4 | 3 | 5 |
+| `hero.seraphine` | Seraphine | Seraphine — Dawn Priest | `PRIEST` | `SUPPORT` | 100 | 12 | 6 | 22 | 0.85 | 4 | 3 | 5 |
+| `hero.riven` | Riven | Riven — Shadow Hunter | `ARCHER` | `BURST` | 100 | 40 | 6 | 7 | 0.90 | 4 | 3 | 4 |
+
+> **Stat Mapping ke `HeroModel` existing**: `base_stats.hp -> HeroModel.base_hp`, `base_stats.atk -> HeroModel.base_atk`, `base_stats.def -> HeroModel.base_def` (tanpa menambahkan field stat duplikat pada `HeroModel`). `mdef`, `aspd`, dan `range` tersimpan di `HeroContentData.base_stats`.
+
+### 9.3 Hero Skill Mapping (Content-Level -> Phase 4E Canonical `HeroSkill`)
+
+Katalog kanonikal `HeroSkill` Phase 4E (3 skill per role) **tidak diubah** dan **tidak membuat skill combat framework baru**. Setiap primary skill 8C dipetakan pada level konten ke canonical `HeroSkill` terdekat sesuai role:
+
+| Hero | Role | Primary Content Skill | Canonical `HeroSkill` Mapping | Kategori / Sinergi Desain |
+| :--- | :---: | :--- | :--- | :--- |
+| Aldric | `KNIGHT` | `IRON_WALL` | `knight_defense` (*Iron Guard*) | Defensive/protect; meningkatkan survivability diri/party; sinergi `PROTECT` & `HOLD_POSITION`. |
+| Kael | `KNIGHT` | `VANGUARD_STRIKE` | `knight_offense` (*Iron Edge*) | Melee offensive; meningkatkan burst/damage frontline. |
+| Lyra | `ARCHER` | `PRECISE_SHOT` | `archer_offense` (*Keen Shot*) | Single-target ranged damage; sustained DPS. |
+| Elyndra | `MAGE` | `ARCANE_BURST` | `mage_offense` (*Arcane Power*) | Area magic damage; efektif melawan banyak musuh. |
+| Seraphine | `PRIEST` | `DAWN_HEAL` | `priest_leadership` (*Divine Guidance*, Aura) | Healing/support; menjaga hero & party tetap hidup. |
+| Riven | `ARCHER` | `SHADOW_MARK` | `archer_leadership` (*Hunter's Focus*, Aura) | Target priority & bonus burst melawan Elite/Boss; sinergi `FOCUS_TARGET`. |
+
+### 9.4 Equipment Restrictions & Shared Warehouse Compatibility
+
+Seluruh restriction divalidasi langsung terhadap `HeroRole.is_equipment_compatible()` dan tetap menggunakan **shared warehouse** existing tanpa menambah item equipment baru:
+
+| Hero | Role | Primary | Secondary | Armor | Catatan Taksonomi Existing |
+| :--- | :---: | :--- | :--- | :--- | :--- |
+| Aldric | `KNIGHT` | `["SWORD"]` | `["SHIELD"]` | `["HEAVY_ARMOR"]` | Selaras `HeroRole.KNIGHT` |
+| Kael | `KNIGHT` | `["SWORD"]` | `["SHIELD", "NONE"]` | `["HEAVY_ARMOR"]` | Secondary opsional `SHIELD` / `NONE` |
+| Lyra | `ARCHER` | `["BOW"]` | `["NONE"]` | `["LIGHT_ARMOR"]` | Selaras `HeroRole.ARCHER` |
+| Elyndra | `MAGE` | `["STAFF", "WAND"]` | `["NONE"]` | `["ROBE"]` | Selaras `HeroRole.MAGE` |
+| Seraphine | `PRIEST` | `["STAFF"]` | `["HOLY_EQUIPMENT", "NONE"]` | `["ROBE"]` | `STAFF` pada Primary & `HOLY_EQUIPMENT` opsional pada Secondary sesuai `HeroRole.PRIEST` |
+| Riven | `ARCHER` | `["BOW"]` | `["NONE"]` | `["LIGHT_ARMOR"]` | Selaras `HeroRole.ARCHER` |
+
+### 9.5 Verifikasi Phase 8C
+- **Phase 8C Dedicated Suite** (`tests/test_phase8c_hero_content.gd`): **16 / 16 PASS** (`0 FAILED`, `0 LEAKS`, mencakup C1–C16 termasuk Daily Action TRAIN/REST 1x per day, Chemistry battle-only, Shared Warehouse conservation, dan Permadeath single gear return).
+- **Phase 8A, 8B & 8D Zero Regression**: Phase 8A **21 / 21 PASS**, Phase 8B **24 / 24 PASS**, Phase 8D **29 / 29 PASS** (behavior Phase 8D tidak berubah).
+- **Existing Hero System Regression (Phase 4A–4H)**: **8 / 8 suites PASS** (**461 / 461 tests PASS**).
+- **Full Regression Suite**: **38 / 38 unit & integration suites PASS** (**1.532 tests PASS, 0 FAILED**).
+- **Prototype Scene Smoke Playtest** (`tests/test_playtest_smoke.gd`): **ALL PASS, 0 ERRORS**.
+- **Status**: **`8C — IMPLEMENTED`** (menunggu GitHub Audit & Manual Playtest sebelum dinyatakan PASS).
 
