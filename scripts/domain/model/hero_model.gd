@@ -31,6 +31,7 @@ const TALENT_BRANCH_LEADERSHIP: String = "LEADERSHIP"
 const MAX_TALENT_BRANCH_LEVEL: int = 3
 
 var hero_id: String = ""
+var content_id: String = ""
 var hero_name: String = ""
 var role: String = "KNIGHT"
 var lifecycle_state: String = "ROSTER_ACTIVE"
@@ -189,6 +190,34 @@ func is_equipment_compatible(slot: String, eq_type: String) -> bool:
 	return HeroRoleScript.is_equipment_compatible(role, slot, eq_type)
 
 
+func can_equip_item(slot: String, eq_type: String, content_compatibility: Dictionary = {}) -> bool:
+	if not is_alive or lifecycle_state == STATE_PERMADEATH:
+		return false
+	var s: String = slot.to_upper().strip_edges()
+	var eq: String = eq_type.to_upper().strip_edges()
+	if eq.is_empty() or eq == "NONE":
+		return false
+	if not HeroRoleScript.is_equipment_compatible(role, s, eq):
+		return false
+	if not content_compatibility.is_empty():
+		var slot_key: String = s.to_lower()
+		var allowed_raw = content_compatibility.get(slot_key, null)
+		if not (allowed_raw is Array):
+			return false
+		var matched: bool = false
+		for entry in (allowed_raw as Array):
+			if str(entry).to_upper().strip_edges() == eq:
+				matched = true
+				break
+		if not matched:
+			return false
+	if s == "PRIMARY" and secondary_equipment != null and str(secondary_equipment.get("role_type")) == eq:
+		return false
+	if s == "SECONDARY" and primary_equipment != null and str(primary_equipment.get("role_type")) == eq:
+		return false
+	return true
+
+
 func validate_invariants() -> bool:
 	if not validate_identity(hero_id, hero_name):
 		return false
@@ -235,6 +264,10 @@ func validate_invariants() -> bool:
 
 func equip(slot: String, eq: RefCounted) -> RefCounted:
 	var s: String = slot.to_upper().strip_edges()
+	if eq != null:
+		var eq_role_type = eq.get("role_type")
+		if eq_role_type != null and not can_equip_item(s, str(eq_role_type)):
+			return null
 	var old_eq: RefCounted = null
 	match s:
 		"PRIMARY":
@@ -611,6 +644,7 @@ func mark_dead() -> void:
 
 func clone() -> HeroModel:
 	var h := HeroModel.new(hero_id, hero_name, current_star, potential_star, role, lifecycle_state)
+	h.content_id = content_id
 	h.level = level
 	h.current_exp = current_exp
 	h.base_hp = base_hp

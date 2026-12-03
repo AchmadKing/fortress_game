@@ -351,7 +351,7 @@ func _test_c2_recruitment_role_toggle_updates_selected_role() -> bool:
 		return false
 	btn_mage.pressed.emit()
 	var ok: bool = (view._selected_recruit_role == "MAGE")
-	var cand_lbl: Node = _find_child_by_text(view._recruitment_container, "Kandidat: Recruit Mage")
+	var cand_lbl: Node = _find_child_by_text(view._recruitment_container, "Kandidat: Elyndra")
 	ok = ok and (cand_lbl != null)
 	_cleanup_session(s)
 	return ok

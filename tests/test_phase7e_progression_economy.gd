@@ -708,9 +708,10 @@ func _test_j2_hero_recruitment_enforces_guild_cap_and_unlocks_on_upgrade() -> bo
 	var coord: GameCoordinator = s["coordinator"]
 	_grant_abundant_resources(coord)
 
-	# Starter 2 hero; rekrut 4 lagi -> mencapai cap Lv 1 = 6
-	for i in range(4):
-		if coord.recruit_hero(HeroRole.KNIGHT) == null:
+	# Starter 2 hero; rekrut 4 hero konten Phase 8C -> mencapai cap Lv 1 = 6
+	var roles_to_fill := [HeroRole.KNIGHT, HeroRole.KNIGHT, HeroRole.ARCHER, HeroRole.ARCHER]
+	for r in roles_to_fill:
+		if coord.recruit_hero(r) == null:
 			_cleanup_session(s)
 			return false
 

@@ -137,7 +137,8 @@ func _test_hero_equips_armor() -> bool:
 func _test_equipment_comes_from_shared_warehouse() -> bool:
 	var coord := GameCoordinator.new()
 	coord.start_new_session("test_3c_shared")
-	coord.equip_hero("hero_alder", "PRIMARY", "BOW")
+	# Archer hero_lyra equips BOW from shared warehouse (Knight cannot equip BOW)
+	if not coord.equip_hero("hero_lyra", "PRIMARY", "BOW"): return false
 	if coord.get_warehouse_stock("BOW") != 9: return false
 	if coord.get_total_owned_stock("BOW") != 10: return false
 	return true
@@ -199,15 +200,20 @@ func _test_hero_unequip_returns_equipment() -> bool:
 func _test_hero_swap() -> bool:
 	var coord := GameCoordinator.new()
 	coord.start_new_session("test_3c_swap")
-	coord.equip_hero("hero_alder", "PRIMARY", "SWORD") # Sword=9
-	var ok: bool = coord.swap_hero_equipment("hero_alder", "PRIMARY", "SPEAR")
+	coord.set_treasury_gold(1000)
+	# Mage Elyndra can equip STAFF or WAND in PRIMARY -> test valid atomic swap
+	var elyndra: HeroModel = coord.recruit_hero_by_content_id("hero.elyndra")
+	if elyndra == null: return false
+	coord._return_equipment_to_warehouse(EquipmentModel.new("STAFF", 1, 100, 2))
+	coord._return_equipment_to_warehouse(EquipmentModel.new("WAND", 1, 100, 2))
+	if not coord.equip_hero("hero.elyndra", "PRIMARY", "STAFF"): return false # STAFF=1
+	var ok: bool = coord.swap_hero_equipment("hero.elyndra", "PRIMARY", "WAND")
 	if not ok: return false
 	
-	# Sword returned (+1 -> 10), Spear taken (-1 -> 9)
-	if coord.get_warehouse_stock("SWORD") != 10: return false
-	if coord.get_warehouse_stock("SPEAR") != 9: return false
-	var hero: HeroModel = coord.get_hero("hero_alder")
-	if hero.get_equipment("PRIMARY").role_type != "SPEAR": return false
+	# STAFF returned (+1 -> 2), WAND taken (-1 -> 1)
+	if coord.get_warehouse_stock("STAFF") != 2: return false
+	if coord.get_warehouse_stock("WAND") != 1: return false
+	if elyndra.get_equipment("PRIMARY").role_type != "WAND": return false
 	return true
 
 

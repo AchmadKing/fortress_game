@@ -1628,12 +1628,27 @@ func _render_recruitment_panel(snapshot: GameStateSnapshot) -> void:
 		)
 		role_hbox.add_child(btn_r)
 
-	# Candidate Preview & Confirm Action
+	# Candidate Preview & Confirm Action (Phase 8C ContentRegistry driven)
 	var act_hbox := HBoxContainer.new()
 	card_vbox.add_child(act_hbox)
 
+	var next_candidate = null
+	if controller != null:
+		next_candidate = controller.get_next_recruitable_hero_content(_selected_recruit_role)
+	elif coordinator != null:
+		next_candidate = coordinator.get_next_recruitable_hero_content(_selected_recruit_role)
+
 	var lbl_cand := Label.new()
-	lbl_cand.text = "Kandidat: Recruit %s (1★ / Potensi 3★)" % _selected_recruit_role.capitalize()
+	if next_candidate != null:
+		lbl_cand.text = "Kandidat: %s (%s | %d★ / Potensi %d★) [%s]" % [
+			next_candidate.get_display_title(),
+			next_candidate.role,
+			next_candidate.starting_star,
+			next_candidate.potential_star,
+			next_candidate.id
+		]
+	else:
+		lbl_cand.text = "Kandidat: Tidak ada pahlawan %s tersisa di Mercenary Guild" % _selected_recruit_role
 	lbl_cand.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	act_hbox.add_child(lbl_cand)
 
@@ -1646,6 +1661,9 @@ func _render_recruitment_panel(snapshot: GameStateSnapshot) -> void:
 		btn_rec.disabled = true
 	elif is_battle:
 		btn_rec.text = "Terkunci (Battle Lock)"
+		btn_rec.disabled = true
+	elif next_candidate == null:
+		btn_rec.text = "Semua %s Direkrut" % _selected_recruit_role
 		btn_rec.disabled = true
 	elif not can_afford:
 		btn_rec.text = "Kas Tidak Cukup (%d/500 G)" % gold
@@ -2234,6 +2252,18 @@ func _render_hero_detail_panel(snapshot: GameStateSnapshot) -> void:
 	card_vbox.add_child(cur_gear_lbl)
 
 	if not is_battle:
+		var allowed_primary: Array[String] = []
+		var allowed_secondary: Array[String] = []
+		var allowed_armor: Array[String] = []
+		if controller != null:
+			allowed_primary = controller.get_hero_allowed_equipment_for_slot(hid, "PRIMARY")
+			allowed_secondary = controller.get_hero_allowed_equipment_for_slot(hid, "SECONDARY")
+			allowed_armor = controller.get_hero_allowed_equipment_for_slot(hid, "ARMOR")
+		elif coordinator != null:
+			allowed_primary = coordinator.get_hero_allowed_equipment_for_slot(hid, "PRIMARY")
+			allowed_secondary = coordinator.get_hero_allowed_equipment_for_slot(hid, "SECONDARY")
+			allowed_armor = coordinator.get_hero_allowed_equipment_for_slot(hid, "ARMOR")
+
 		# Primary Slot
 		var p_hbox := HBoxContainer.new()
 		card_vbox.add_child(p_hbox)
@@ -2246,8 +2276,12 @@ func _render_hero_detail_panel(snapshot: GameStateSnapshot) -> void:
 			btn_unequip_p.text = "Lepas (%s)" % prim
 			btn_unequip_p.pressed.connect(func(): _action_unequip_hero(hid, "PRIMARY"))
 			p_hbox.add_child(btn_unequip_p)
+		elif allowed_primary.is_empty():
+			var lbl_no_p := Label.new()
+			lbl_no_p.text = "(Tidak tersedia)"
+			p_hbox.add_child(lbl_no_p)
 		else:
-			for w_type in ["SWORD", "SPEAR", "BOW"]:
+			for w_type in allowed_primary:
 				var stock_val: int = _get_warehouse_stock(w_type)
 				var btn_equip := Button.new()
 				btn_equip.text = "+%s (%d)" % [w_type, stock_val]
@@ -2267,13 +2301,18 @@ func _render_hero_detail_panel(snapshot: GameStateSnapshot) -> void:
 			btn_unequip_s.text = "Lepas (%s)" % sec
 			btn_unequip_s.pressed.connect(func(): _action_unequip_hero(hid, "SECONDARY"))
 			s_hbox.add_child(btn_unequip_s)
+		elif allowed_secondary.is_empty():
+			var lbl_no_s := Label.new()
+			lbl_no_s.text = "(Tidak ada slot Secondary untuk %s)" % role_str
+			s_hbox.add_child(lbl_no_s)
 		else:
-			var shield_stock: int = _get_warehouse_stock("SHIELD")
-			var btn_shield := Button.new()
-			btn_shield.text = "+SHIELD (%d)" % shield_stock
-			btn_shield.disabled = (shield_stock < 1 or prim == "SHIELD")
-			btn_shield.pressed.connect(func(): _action_equip_hero(hid, "SECONDARY", "SHIELD"))
-			s_hbox.add_child(btn_shield)
+			for s_type in allowed_secondary:
+				var s_stock: int = _get_warehouse_stock(s_type)
+				var btn_sec := Button.new()
+				btn_sec.text = "+%s (%d)" % [s_type, s_stock]
+				btn_sec.disabled = (s_stock < 1 or prim == s_type)
+				btn_sec.pressed.connect(func(eq=s_type): _action_equip_hero(hid, "SECONDARY", eq))
+				s_hbox.add_child(btn_sec)
 
 		# Armor Slot
 		var a_hbox := HBoxContainer.new()
@@ -2287,13 +2326,18 @@ func _render_hero_detail_panel(snapshot: GameStateSnapshot) -> void:
 			btn_unequip_a.text = "Lepas (%s)" % arm
 			btn_unequip_a.pressed.connect(func(): _action_unequip_hero(hid, "ARMOR"))
 			a_hbox.add_child(btn_unequip_a)
+		elif allowed_armor.is_empty():
+			var lbl_no_a := Label.new()
+			lbl_no_a.text = "(Tidak tersedia)"
+			a_hbox.add_child(lbl_no_a)
 		else:
-			var armor_stock: int = _get_warehouse_stock("HEAVY_ARMOR")
-			var btn_armor := Button.new()
-			btn_armor.text = "+ARMOR (%d)" % armor_stock
-			btn_armor.disabled = (armor_stock < 1)
-			btn_armor.pressed.connect(func(): _action_equip_hero(hid, "ARMOR", "HEAVY_ARMOR"))
-			a_hbox.add_child(btn_armor)
+			for a_type in allowed_armor:
+				var armor_stock: int = _get_warehouse_stock(a_type)
+				var btn_armor := Button.new()
+				btn_armor.text = "+%s (%d)" % [a_type, armor_stock]
+				btn_armor.disabled = (armor_stock < 1)
+				btn_armor.pressed.connect(func(eq=a_type): _action_equip_hero(hid, "ARMOR", eq))
+				a_hbox.add_child(btn_armor)
 
 
 # ==============================================================================
@@ -2309,7 +2353,9 @@ func _action_recruit_hero() -> void:
 	var new_hero = controller.recruit_hero(_selected_recruit_role)
 	if new_hero != null:
 		_selected_hero_id = new_hero.hero_id
-		_set_feedback("[REKRUTMEN] Berhasil merekrut pahlawan baru: %s (%s, 1★/3★) seharga 500 Gold." % [new_hero.hero_name, new_hero.role])
+		_set_feedback("[REKRUTMEN] Berhasil merekrut pahlawan baru: %s (%s, %d★/%d★) seharga 500 Gold." % [
+			new_hero.hero_name, new_hero.role, new_hero.current_star, new_hero.potential_star
+		])
 	else:
 		_set_feedback("[DITOLAK] Gagal merekrut pahlawan baru.")
 

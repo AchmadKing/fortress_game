@@ -196,6 +196,18 @@ func is_equipment_option_available(eq_type: String, count: int) -> bool:
 	return coordinator.is_equipment_option_available(eq_type, count)
 
 
+func can_hero_equip(hero_id: String, slot: String, eq_type: String) -> bool:
+	if coordinator == null:
+		return false
+	return coordinator.can_hero_equip(hero_id, slot, eq_type)
+
+
+func get_hero_allowed_equipment_for_slot(hero_id: String, slot: String) -> Array[String]:
+	if coordinator == null:
+		return []
+	return coordinator.get_hero_allowed_equipment_for_slot(hero_id, slot)
+
+
 func equip_hero(hero_id: String, slot: String, eq_type: String) -> bool:
 	if coordinator == null:
 		return false
@@ -252,6 +264,18 @@ func get_available_hero_content_ids() -> Array[String]:
 	if coordinator == null:
 		return []
 	return coordinator.get_available_hero_content_ids()
+
+
+func get_recruitable_hero_content_ids(role_filter: String = "") -> Array[String]:
+	if coordinator == null:
+		return []
+	return coordinator.get_recruitable_hero_content_ids(role_filter)
+
+
+func get_next_recruitable_hero_content(role_filter: String = "") -> RefCounted:
+	if coordinator == null:
+		return null
+	return coordinator.get_next_recruitable_hero_content(role_filter)
 
 
 func can_ascend_hero(hero_id: String) -> bool:

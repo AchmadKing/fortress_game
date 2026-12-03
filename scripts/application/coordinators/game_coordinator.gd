@@ -1362,6 +1362,63 @@ func get_hero(hero_id: String) -> HeroModel:
 	return null
 
 
+func _get_hero_content_equipment_compatibility(hero: HeroModel) -> Dictionary:
+	if hero == null:
+		return {}
+	var lookup_id: String = hero.content_id.strip_edges() if not hero.content_id.strip_edges().is_empty() else hero.hero_id.strip_edges()
+	if not ContentId.is_valid(lookup_id, ContentId.NAMESPACE_HERO):
+		return {}
+	var hc: HeroContentData = _ensure_content_registry().get_hero(lookup_id)
+	if hc == null:
+		return {}
+	return hc.equipment_compatibility
+
+
+func get_hero_allowed_equipment_for_slot(hero_id: String, slot: String) -> Array[String]:
+	var out: Array[String] = []
+	var hero := get_hero(hero_id)
+	if hero == null:
+		return out
+	var s: String = slot.to_upper().strip_edges()
+	var content_compat: Dictionary = _get_hero_content_equipment_compatibility(hero)
+	var raw_list: Array = []
+	if not content_compat.is_empty():
+		var slot_key: String = s.to_lower()
+		if content_compat.get(slot_key, null) is Array:
+			raw_list = content_compat[slot_key]
+	else:
+		match s:
+			"PRIMARY":
+				raw_list = HeroRole.get_allowed_primary_equipment(hero.role)
+			"SECONDARY":
+				raw_list = HeroRole.get_allowed_secondary_equipment(hero.role)
+			"ARMOR":
+				raw_list = HeroRole.get_allowed_armor_equipment(hero.role)
+			_:
+				raw_list = []
+	for entry in raw_list:
+		var eq: String = str(entry).to_upper().strip_edges()
+		if eq.is_empty() or eq == "NONE":
+			continue
+		if HeroRole.is_equipment_compatible(hero.role, s, eq) and not (eq in out):
+			out.append(eq)
+	return out
+
+
+func can_hero_equip(hero_id: String, slot: String, eq_type: String) -> bool:
+	if _state_machine.current_state == GameplayStateMachine.STATE_BATTLE:
+		return false
+	var hero := get_hero(hero_id)
+	if hero == null or not hero.is_alive:
+		return false
+	var s: String = slot.to_upper().strip_edges()
+	var eq: String = eq_type.to_upper().strip_edges()
+	var content_compat: Dictionary = _get_hero_content_equipment_compatibility(hero)
+	if not hero.can_equip_item(s, eq, content_compat):
+		return false
+	return get_warehouse_stock(eq) >= 1
+
+
 func equip_hero(hero_id: String, slot: String, eq_type: String) -> bool:
 	if _state_machine.current_state == GameplayStateMachine.STATE_BATTLE:
 		push_warning("equip_hero dilarang pada fase BATTLE (Battle Lock)")
@@ -1374,23 +1431,10 @@ func equip_hero(hero_id: String, slot: String, eq_type: String) -> bool:
 	var s := slot.to_upper().strip_edges()
 	var eq := eq_type.to_upper().strip_edges()
 
-	# Validasi slot dan tipe perlengkapan
-	match s:
-		"PRIMARY":
-			if not (eq in ["SWORD", "SPEAR", "BOW"]):
-				return false
-			if hero.has_equipment("SECONDARY") and hero.get_equipment("SECONDARY").role_type == eq:
-				return false
-		"SECONDARY":
-			if not (eq in ["SHIELD", "SWORD", "SPEAR", "BOW"]):
-				return false
-			if hero.has_equipment("PRIMARY") and hero.get_equipment("PRIMARY").role_type == eq:
-				return false
-		"ARMOR":
-			if eq != "HEAVY_ARMOR":
-				return false
-		_:
-			return false
+	# Validasi otoritatif domain/content: slot, role restriction (HeroRole), dan HeroContentData.equipment_compatibility
+	var content_compat: Dictionary = _get_hero_content_equipment_compatibility(hero)
+	if not hero.can_equip_item(s, eq, content_compat):
+		return false
 
 	# Validasi ketersediaan di gudang bersama
 	if get_warehouse_stock(eq) < 1:
@@ -1448,11 +1492,15 @@ func swap_hero_equipment(hero_id: String, slot: String, new_eq_type: String) -> 
 	if hero == null or not hero.is_alive:
 		return false
 
+	var s := slot.to_upper().strip_edges()
 	var eq := new_eq_type.to_upper().strip_edges()
+	var content_compat: Dictionary = _get_hero_content_equipment_compatibility(hero)
+	if not hero.can_equip_item(s, eq, content_compat):
+		return false
 	if get_warehouse_stock(eq) < 1:
 		return false
 
-	return equip_hero(hero_id, slot, eq)
+	return equip_hero(hero_id, s, eq)
 
 
 ## Pratinjau persyaratan dan biaya ascension pahlawan (Phase 7E)
@@ -1699,6 +1747,52 @@ func get_available_hero_content_ids() -> Array[String]:
 	return reg.get_all_hero_ids()
 
 
+## Memeriksa apakah pahlawan dengan stable content ID tertentu sudah berada di roster
+func _has_hero_content_in_roster(content_id: String) -> bool:
+	var cid: String = content_id.strip_edges()
+	if cid.is_empty():
+		return false
+	for h in _heroes:
+		if h is HeroModel:
+			var hm: HeroModel = h as HeroModel
+			if hm.hero_id == cid or hm.content_id == cid:
+				return true
+	return false
+
+
+## Mengembalikan daftar stable hero content ID Phase 8C yang belum direkrut (deterministik)
+func get_recruitable_hero_content_ids(role_filter: String = "") -> Array[String]:
+	var reg := _ensure_content_registry()
+	var role_upper: String = role_filter.to_upper().strip_edges()
+	var ordered_ids: Array[String] = []
+	for cid in Phase8CHeroCatalog.ALL_HERO_IDS:
+		if reg.has_hero(cid):
+			ordered_ids.append(cid)
+	for extra_id in reg.get_all_hero_ids():
+		if not (extra_id in ordered_ids):
+			ordered_ids.append(extra_id)
+
+	var available: Array[String] = []
+	for cid in ordered_ids:
+		if _has_hero_content_in_roster(cid):
+			continue
+		var hc: HeroContentData = reg.get_hero(cid)
+		if hc == null:
+			continue
+		if not role_upper.is_empty() and hc.role != role_upper:
+			continue
+		available.append(cid)
+	return available
+
+
+## Mengembalikan definisi HeroContentData Phase 8C berikutnya yang tersedia untuk direkrut
+func get_next_recruitable_hero_content(role_filter: String = "") -> HeroContentData:
+	var ids: Array[String] = get_recruitable_hero_content_ids(role_filter)
+	if ids.is_empty():
+		return null
+	return _ensure_content_registry().get_hero(ids[0])
+
+
 ## Merekrut pahlawan berdasarkan stable content ID dari ContentRegistry melalui alur recruit_hero existing (Phase 8C)
 func recruit_hero_by_content_id(content_id: String, custom_hero_id: String = "") -> HeroModel:
 	var cid: String = content_id.strip_edges()
@@ -1727,7 +1821,9 @@ func recruit_hero(
 	if get_living_hero_count() >= get_hero_roster_capacity():
 		return null
 
-	# 2. Tentukan kandidat HeroModel (mendukung HeroModel, HeroContentData, stable content ID, atau legacy role string)
+	# 2. Tentukan kandidat HeroModel:
+	# Default runtime recruitment SELALU memilih HeroContentData Phase 8C dari ContentRegistry.
+	# Legacy HeroModel / custom parameter override dipertahankan khusus untuk explicit legacy/test compatibility.
 	var hero: HeroModel = null
 	if candidate_or_role is HeroModel:
 		hero = candidate_or_role as HeroModel
@@ -1743,10 +1839,29 @@ func recruit_hero(
 			return null
 		hero = hc_reg.to_hero_model(p_id, p_name)
 	elif candidate_or_role is String or candidate_or_role == null:
-		var target_role: String = (candidate_or_role as String) if candidate_or_role is String and not (candidate_or_role as String).is_empty() else HeroRole.KNIGHT
-		var target_id: String = p_id if not p_id.strip_edges().is_empty() else generate_unique_hero_id()
-		var target_name: String = p_name if not p_name.strip_edges().is_empty() else ("Recruit " + target_role.capitalize())
-		hero = HeroModel.new(target_id, target_name, cur_star, pot_star, target_role, HeroLifecycleState.RECRUITABLE)
+		var raw_role: String = (candidate_or_role as String).strip_edges() if candidate_or_role is String else ""
+		var has_role_filter: bool = not raw_role.is_empty()
+		var target_role: String = raw_role.to_upper() if has_role_filter else ""
+		if has_role_filter and not HeroRole.is_valid_role(target_role):
+			return null
+		if not HeroModel.validate_stars(cur_star, pot_star):
+			return null
+		var has_explicit_legacy_override: bool = (
+			cur_star != 1
+			or pot_star != 3
+			or not p_id.strip_edges().is_empty()
+			or not p_name.strip_edges().is_empty()
+		)
+		if not has_explicit_legacy_override:
+			var next_hc: HeroContentData = get_next_recruitable_hero_content(target_role)
+			if next_hc == null:
+				return null
+			hero = next_hc.to_hero_model()
+		else:
+			var legacy_role: String = target_role if has_role_filter else HeroRole.KNIGHT
+			var target_id: String = p_id if not p_id.strip_edges().is_empty() else generate_unique_hero_id()
+			var target_name: String = p_name if not p_name.strip_edges().is_empty() else ("Recruit " + legacy_role.capitalize())
+			hero = HeroModel.new(target_id, target_name, cur_star, pot_star, legacy_role, HeroLifecycleState.RECRUITABLE)
 	else:
 		return null
 
@@ -3840,6 +3955,7 @@ func _update_snapshot() -> void:
 			var hero: HeroModel = h as HeroModel
 			_current_state.heroes_data.append({
 				"hero_id": hero.hero_id,
+				"content_id": hero.content_id,
 				"hero_name": hero.hero_name,
 				"role": hero.role,
 				"lifecycle_state": hero.lifecycle_state,

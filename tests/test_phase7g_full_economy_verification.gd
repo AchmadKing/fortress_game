@@ -761,14 +761,23 @@ func _test_c04_warehouse_invariant_deployment_cancel() -> bool:
 
 func _test_c05_warehouse_invariant_hero_equip_unequip_swap() -> bool:
 	var c := _new_coordinator()
+	c.set_treasury_gold(1000)
 	var ok1: bool = c.equip_hero("hero_alder", "PRIMARY", "SWORD")
 	var ok2: bool = c.equip_hero("hero_alder", "SECONDARY", "SHIELD")
 	var ok3: bool = c.equip_hero("hero_alder", "ARMOR", "HEAVY_ARMOR")
 	var inv1: bool = _verify_warehouse_invariant(c) and c.get_warehouse_usable_stock("SWORD") == 9
-	var ok4: bool = c.swap_hero_equipment("hero_alder", "PRIMARY", "SPEAR")
-	var inv2: bool = _verify_warehouse_invariant(c) and c.get_warehouse_usable_stock("SWORD") == 10 and c.get_warehouse_usable_stock("SPEAR") == 9
+	# Knight tidak boleh memasang SPEAR (authoritative restriction); stok tidak boleh berubah
+	var invalid_swap_rejected: bool = not c.swap_hero_equipment("hero_alder", "PRIMARY", "SPEAR")
+	var inv_after_reject: bool = _verify_warehouse_invariant(c) and c.get_warehouse_usable_stock("SWORD") == 9 and c.get_warehouse_usable_stock("SPEAR") == 10
+	# Valid atomic swap pada Mage (Elyndra: STAFF -> WAND) menjaga invarian gudang
+	var elyndra = c.recruit_hero_by_content_id("hero.elyndra")
+	c._return_equipment_to_warehouse(EquipmentModel.new("STAFF", 1, 100, 2))
+	c._return_equipment_to_warehouse(EquipmentModel.new("WAND", 1, 100, 2))
+	var ok_staff: bool = elyndra != null and c.equip_hero("hero.elyndra", "PRIMARY", "STAFF")
+	var ok4: bool = c.swap_hero_equipment("hero.elyndra", "PRIMARY", "WAND")
+	var inv2: bool = _verify_warehouse_invariant(c) and c.get_warehouse_usable_stock("STAFF") == 2 and c.get_warehouse_usable_stock("WAND") == 1
 	var ok5: bool = c.unequip_hero("hero_alder", "PRIMARY")
-	return ok1 and ok2 and ok3 and inv1 and ok4 and inv2 and ok5 and _verify_warehouse_invariant(c)
+	return ok1 and ok2 and ok3 and inv1 and invalid_swap_rejected and inv_after_reject and ok_staff and ok4 and inv2 and ok5 and _verify_warehouse_invariant(c)
 
 
 func _test_c06_warehouse_invariant_soldier_casualty_gear_resolution() -> bool:

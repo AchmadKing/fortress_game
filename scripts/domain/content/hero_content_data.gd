@@ -302,6 +302,7 @@ func to_hero_model(p_override_id: String = "", p_override_name: String = "") -> 
 	var resolved_id: String = p_override_id.strip_edges() if not p_override_id.strip_edges().is_empty() else id
 	var resolved_name: String = p_override_name.strip_edges() if not p_override_name.strip_edges().is_empty() else display_name
 	var model := HeroModelScript.new(resolved_id, resolved_name, starting_star, potential_star, role, init_state)
+	model.content_id = id
 	model.level = starting_level
 	model.current_exp = starting_exp
 	model.base_hp = int(base_stats.get("hp", 250))

@@ -30,6 +30,8 @@ const HeroLifecycleState = preload("res://scripts/domain/model/hero_lifecycle_st
 const EquipmentModel = preload("res://scripts/domain/model/equipment_model.gd")
 const GameCoordinator = preload("res://scripts/application/coordinators/game_coordinator.gd")
 const GameController = preload("res://scripts/presentation/controllers/game_controller.gd")
+const PrototypeDebugView = preload("res://scripts/presentation/views/prototype_debug_view.gd")
+const EnemyGroup = preload("res://scripts/domain/model/enemy_group.gd")
 
 var _passed: int = 0
 var _failed: int = 0
@@ -37,7 +39,7 @@ var _failed: int = 0
 
 func _init() -> void:
 	print("================================================================")
-	print("RUNNING PHASE 8C — HERO CONTENT TESTS (C1–C16)")
+	print("RUNNING PHASE 8C — HERO CONTENT TESTS (C1–C28)")
 	print("================================================================")
 
 	_run_test("test_c1_roster_count_exactly_six", _test_c1_roster_count_exactly_six)
@@ -56,6 +58,18 @@ func _init() -> void:
 	_run_test("test_c14_daily_action_train_rest_once_per_day_regression", _test_c14_daily_action_train_rest_once_per_day_regression)
 	_run_test("test_c15_chemistry_increases_only_after_fighting_together", _test_c15_chemistry_increases_only_after_fighting_together)
 	_run_test("test_c16_permanent_death_no_resurrection_single_gear_return", _test_c16_permanent_death_no_resurrection_single_gear_return)
+	_run_test("test_c17_default_recruitment_replaces_recruit_knight_with_phase8c_heroes", _test_c17_default_recruitment_replaces_recruit_knight_with_phase8c_heroes)
+	_run_test("test_c18_all_six_phase8c_heroes_recruited_via_normal_role_and_ui_flow", _test_c18_all_six_phase8c_heroes_recruited_via_normal_role_and_ui_flow)
+	_run_test("test_c19_lyra_archer_equipment_allowed_and_forbidden_authoritative", _test_c19_lyra_archer_equipment_allowed_and_forbidden_authoritative)
+	_run_test("test_c20_riven_archer_equipment_allowed_and_forbidden_authoritative", _test_c20_riven_archer_equipment_allowed_and_forbidden_authoritative)
+	_run_test("test_c21_invalid_equip_preserves_warehouse_stock_and_hero_equipment", _test_c21_invalid_equip_preserves_warehouse_stock_and_hero_equipment)
+	_run_test("test_c22_knight_aldric_and_kael_equipment_restrictions_valid", _test_c22_knight_aldric_and_kael_equipment_restrictions_valid)
+	_run_test("test_c23_mage_elyndra_equipment_restrictions_valid", _test_c23_mage_elyndra_equipment_restrictions_valid)
+	_run_test("test_c24_priest_seraphine_equipment_restrictions_valid", _test_c24_priest_seraphine_equipment_restrictions_valid)
+	_run_test("test_c25_soldier_equipment_deployment_unchanged_shared_warehouse", _test_c25_soldier_equipment_deployment_unchanged_shared_warehouse)
+	_run_test("test_c26_ui_equipment_controls_respect_archer_restrictions", _test_c26_ui_equipment_controls_respect_archer_restrictions)
+	_run_test("test_c27_phase8d_wave1_unchanged_and_no_legacy_enemy_ids", _test_c27_phase8d_wave1_unchanged_and_no_legacy_enemy_ids)
+	_run_test("test_c28_phase8d_wave10_skeleton_and_delayed_dullahan_unchanged", _test_c28_phase8d_wave10_skeleton_and_delayed_dullahan_unchanged)
 
 	print("================================================================")
 	print("PHASE 8C TESTS SUMMARY: %d PASSED, %d FAILED (TOTAL %d)" % [_passed, _failed, _passed + _failed])
@@ -756,3 +770,423 @@ func _test_c16_permanent_death_no_resurrection_single_gear_return() -> bool:
 		and (aldric.lifecycle_state == HeroLifecycleState.PERMADEATH)
 
 	return returned_once_ok and no_double_return
+
+
+# ==============================================================================
+# C17–C28 — PHASE 8C FIX: RECRUITMENT INTEGRATION & AUTHORITATIVE EQUIPMENT
+# ==============================================================================
+
+func _find_ui_text(node: Node, substr: String) -> Node:
+	if node == null or node.is_queued_for_deletion():
+		return null
+	if node is Label and substr in (node as Label).text:
+		return node
+	if node is Button and substr in (node as Button).text:
+		return node
+	for child in node.get_children():
+		var found: Node = _find_ui_text(child, substr)
+		if found != null:
+			return found
+	return null
+
+
+func _test_c17_default_recruitment_replaces_recruit_knight_with_phase8c_heroes() -> bool:
+	var coord := GameCoordinator.new()
+	coord.start_new_session("test_8c_fix_default_rec")
+	coord.set_treasury_gold(3000)
+
+	# 1. Default recruit_hero() must produce hero.aldric (NEVER recruit_knight / Recruit Knight)
+	var h1: HeroModel = coord.recruit_hero()
+	if h1 == null: return false
+	if h1.hero_id == "recruit_knight" or "Recruit Knight" in h1.hero_name or h1.hero_id.begins_with("hero_recruited_"):
+		return false
+	if h1.hero_id != "hero.aldric" or h1.content_id != "hero.aldric" or h1.hero_name != "Aldric":
+		return false
+	if h1.role != HeroRole.KNIGHT or h1.base_hp != 220 or h1.base_atk != 18 or h1.base_def != 24:
+		return false
+	if h1.current_star != 3 or h1.potential_star != 5 or h1.lifecycle_state != HeroLifecycleState.ROSTER_ACTIVE:
+		return false
+
+	# 2. Normal role-based recruit_hero("KNIGHT") produces next unrecruited Knight: hero.kael
+	var h2: HeroModel = coord.recruit_hero(HeroRole.KNIGHT)
+	if h2 == null or h2.hero_id != "hero.kael" or h2.content_id != "hero.kael" or h2.hero_name != "Kael":
+		return false
+	if h2.base_hp != 180 or h2.base_atk != 28 or h2.base_def != 17:
+		return false
+
+	# 3. Once both Knights (Aldric & Kael) are recruited, another normal KNIGHT recruit must NOT fallback to recruit_knight
+	var h3: HeroModel = coord.recruit_hero(HeroRole.KNIGHT)
+	return h3 == null and coord.get_treasury_gold() == 2000
+
+
+func _test_c18_all_six_phase8c_heroes_recruited_via_normal_role_and_ui_flow() -> bool:
+	var coord := GameCoordinator.new()
+	var ctrl := GameController.new()
+	var view := PrototypeDebugView.new()
+	root.add_child(ctrl)
+	root.add_child(view)
+	coord.start_new_session("test_8c_fix_ui_rec")
+	ctrl.setup(coord)
+	view.setup(coord, ctrl)
+
+	# Dismiss 2 starter heroes to recruit all 6 Phase 8C heroes within Lv1 guild cap (6)
+	coord.dismiss_hero("hero_alder")
+	coord.dismiss_hero("hero_lyra")
+	coord.set_treasury_gold(5000)
+
+	# Candidate label must show Phase 8C Aldric, never "Recruit Knight"
+	if _find_ui_text(view._recruitment_container, "Recruit Knight") != null:
+		view.free()
+		ctrl.free()
+		return false
+	if _find_ui_text(view._recruitment_container, "Aldric") == null:
+		view.free()
+		ctrl.free()
+		return false
+
+	var recruit_plan: Array = [
+		{"role": HeroRole.KNIGHT, "id": "hero.aldric",    "name": "Aldric",    "hp": 220},
+		{"role": HeroRole.KNIGHT, "id": "hero.kael",      "name": "Kael",      "hp": 180},
+		{"role": HeroRole.ARCHER, "id": "hero.lyra",      "name": "Lyra",      "hp": 110},
+		{"role": HeroRole.ARCHER, "id": "hero.riven",     "name": "Riven",     "hp": 100},
+		{"role": HeroRole.MAGE,   "id": "hero.elyndra",   "name": "Elyndra",   "hp": 85},
+		{"role": HeroRole.PRIEST, "id": "hero.seraphine", "name": "Seraphine", "hp": 100}
+	]
+
+	for step in recruit_plan:
+		view._selected_recruit_role = str(step["role"])
+		view._action_recruit_hero()
+		var rec: HeroModel = coord.get_hero(str(step["id"]))
+		if rec == null:
+			view.free()
+			ctrl.free()
+			return false
+		if rec.content_id != str(step["id"]) or rec.hero_name != str(step["name"]) or rec.base_hp != int(step["hp"]):
+			view.free()
+			ctrl.free()
+			return false
+		if rec.lifecycle_state != HeroLifecycleState.ROSTER_ACTIVE or not rec.validate_invariants():
+			view.free()
+			ctrl.free()
+			return false
+
+	var ok: bool = coord.get_roster_count() == 6 and coord.get_recruitable_hero_content_ids().is_empty() and coord.get_treasury_gold() == 2000
+	view.free()
+	ctrl.free()
+	return ok
+
+
+func _test_c19_lyra_archer_equipment_allowed_and_forbidden_authoritative() -> bool:
+	var coord := GameCoordinator.new()
+	coord.start_new_session("test_8c_fix_lyra_eq")
+	coord.set_treasury_gold(1000)
+	coord._return_equipment_to_warehouse(EquipmentModel.new("LIGHT_ARMOR", 1, 100, 4))
+
+	var lyra: HeroModel = coord.recruit_hero_by_content_id("hero.lyra")
+	if lyra == null: return false
+
+	# Forbidden items for Lyra (Phase 8C hero.lyra & starter Archer hero_lyra) MUST REJECT
+	for target_id in ["hero.lyra", "hero_lyra"]:
+		if coord.equip_hero(target_id, "PRIMARY", "SWORD"): return false
+		if coord.equip_hero(target_id, "PRIMARY", "SPEAR"): return false
+		if coord.equip_hero(target_id, "SECONDARY", "SHIELD"): return false
+		if coord.equip_hero(target_id, "SECONDARY", "SWORD"): return false
+		if coord.equip_hero(target_id, "SECONDARY", "SPEAR"): return false
+		if coord.equip_hero(target_id, "ARMOR", "HEAVY_ARMOR"): return false
+		if coord.equip_hero(target_id, "PRIMARY", "HEAVY_ARMOR"): return false
+
+	# Direct domain HeroModel.equip() MUST also reject Sword & Spear on Lyra
+	lyra.equip("PRIMARY", EquipmentModel.new("SWORD", 1, 100, 1))
+	lyra.equip("PRIMARY", EquipmentModel.new("SPEAR", 1, 100, 1))
+	if lyra.has_equipment("PRIMARY"): return false
+
+	# Allowed items for Lyra: BOW (Primary) and LIGHT_ARMOR (Armor) MUST PASS
+	if not coord.equip_hero("hero.lyra", "PRIMARY", "BOW"): return false
+	if not coord.equip_hero("hero.lyra", "ARMOR", "LIGHT_ARMOR"): return false
+	if not coord.equip_hero("hero_lyra", "PRIMARY", "BOW"): return false
+	if not coord.equip_hero("hero_lyra", "ARMOR", "LIGHT_ARMOR"): return false
+
+	return lyra.get_equipment("PRIMARY").role_type == "BOW" \
+		and lyra.get_equipment("ARMOR").role_type == "LIGHT_ARMOR" \
+		and not lyra.has_equipment("SECONDARY")
+
+
+func _test_c20_riven_archer_equipment_allowed_and_forbidden_authoritative() -> bool:
+	var coord := GameCoordinator.new()
+	coord.start_new_session("test_8c_fix_riven_eq")
+	coord.set_treasury_gold(1000)
+	coord._return_equipment_to_warehouse(EquipmentModel.new("LIGHT_ARMOR", 1, 100, 2))
+
+	var riven: HeroModel = coord.recruit_hero_by_content_id("hero.riven")
+	if riven == null: return false
+
+	# Riven forbidden: Sword, Spear, Shield, Heavy Armor
+	if coord.equip_hero("hero.riven", "PRIMARY", "SWORD"): return false
+	if coord.equip_hero("hero.riven", "PRIMARY", "SPEAR"): return false
+	if coord.equip_hero("hero.riven", "SECONDARY", "SHIELD"): return false
+	if coord.equip_hero("hero.riven", "ARMOR", "HEAVY_ARMOR"): return false
+
+	# Riven allowed: Bow & Light Armor
+	if not coord.equip_hero("hero.riven", "PRIMARY", "BOW"): return false
+	if not coord.equip_hero("hero.riven", "ARMOR", "LIGHT_ARMOR"): return false
+
+	return riven.get_equipment("PRIMARY").role_type == "BOW" \
+		and riven.get_equipment("ARMOR").role_type == "LIGHT_ARMOR" \
+		and not riven.has_equipment("SECONDARY")
+
+
+func _test_c21_invalid_equip_preserves_warehouse_stock_and_hero_equipment() -> bool:
+	var coord := GameCoordinator.new()
+	coord.start_new_session("test_8c_fix_nomut")
+	coord.set_treasury_gold(1000)
+	coord._return_equipment_to_warehouse(EquipmentModel.new("LIGHT_ARMOR", 1, 100, 2))
+
+	var lyra: HeroModel = coord.recruit_hero_by_content_id("hero.lyra")
+	if lyra == null: return false
+	if not coord.equip_hero("hero.lyra", "PRIMARY", "BOW"): return false
+	if not coord.equip_hero("hero.lyra", "ARMOR", "LIGHT_ARMOR"): return false
+
+	var stocks_before := {
+		"SWORD": coord.get_warehouse_stock("SWORD"),
+		"SPEAR": coord.get_warehouse_stock("SPEAR"),
+		"SHIELD": coord.get_warehouse_stock("SHIELD"),
+		"BOW": coord.get_warehouse_stock("BOW"),
+		"HEAVY_ARMOR": coord.get_warehouse_stock("HEAVY_ARMOR"),
+		"LIGHT_ARMOR": coord.get_warehouse_stock("LIGHT_ARMOR")
+	}
+
+	# Attempt invalid equips & invalid swaps against already-equipped Lyra
+	if coord.equip_hero("hero.lyra", "PRIMARY", "SWORD"): return false
+	if coord.equip_hero("hero.lyra", "PRIMARY", "SPEAR"): return false
+	if coord.swap_hero_equipment("hero.lyra", "PRIMARY", "SWORD"): return false
+	if coord.swap_hero_equipment("hero.lyra", "PRIMARY", "SPEAR"): return false
+	if coord.equip_hero("hero.lyra", "SECONDARY", "SHIELD"): return false
+	if coord.equip_hero("hero.lyra", "ARMOR", "HEAVY_ARMOR"): return false
+	if coord.swap_hero_equipment("hero.lyra", "ARMOR", "HEAVY_ARMOR"): return false
+
+	# Verify EVERY warehouse stock count is 100% unchanged
+	for eq_type in stocks_before:
+		if coord.get_warehouse_stock(eq_type) != int(stocks_before[eq_type]):
+			return false
+
+	# Verify Lyra's equipped gear is 100% unchanged
+	return lyra.get_equipment("PRIMARY").role_type == "BOW" \
+		and lyra.get_equipment("ARMOR").role_type == "LIGHT_ARMOR" \
+		and not lyra.has_equipment("SECONDARY")
+
+
+func _test_c22_knight_aldric_and_kael_equipment_restrictions_valid() -> bool:
+	var coord := GameCoordinator.new()
+	coord.start_new_session("test_8c_fix_knight_eq")
+	coord.set_treasury_gold(2000)
+	coord._return_equipment_to_warehouse(EquipmentModel.new("LIGHT_ARMOR", 1, 100, 2))
+	coord._return_equipment_to_warehouse(EquipmentModel.new("STAFF", 1, 100, 2))
+	coord._return_equipment_to_warehouse(EquipmentModel.new("ROBE", 1, 100, 2))
+
+	var aldric: HeroModel = coord.recruit_hero_by_content_id("hero.aldric")
+	var kael: HeroModel = coord.recruit_hero_by_content_id("hero.kael")
+	if aldric == null or kael == null: return false
+
+	# Aldric: Sword + Shield + Heavy Armor allowed; Bow/Spear/Staff/Light Armor/Robe rejected
+	if not coord.equip_hero("hero.aldric", "PRIMARY", "SWORD"): return false
+	if not coord.equip_hero("hero.aldric", "SECONDARY", "SHIELD"): return false
+	if not coord.equip_hero("hero.aldric", "ARMOR", "HEAVY_ARMOR"): return false
+	if coord.equip_hero("hero.aldric", "PRIMARY", "BOW"): return false
+	if coord.equip_hero("hero.aldric", "PRIMARY", "SPEAR"): return false
+	if coord.equip_hero("hero.aldric", "PRIMARY", "STAFF"): return false
+	if coord.equip_hero("hero.aldric", "ARMOR", "LIGHT_ARMOR"): return false
+	if coord.equip_hero("hero.aldric", "ARMOR", "ROBE"): return false
+
+	# Kael: Sword + optional Shield + Heavy Armor allowed; Spear/Bow rejected
+	if not coord.equip_hero("hero.kael", "PRIMARY", "SWORD"): return false
+	if not coord.equip_hero("hero.kael", "ARMOR", "HEAVY_ARMOR"): return false
+	if not coord.equip_hero("hero.kael", "SECONDARY", "SHIELD"): return false
+	if not coord.unequip_hero("hero.kael", "SECONDARY"): return false
+	if coord.equip_hero("hero.kael", "PRIMARY", "SPEAR"): return false
+	if coord.equip_hero("hero.kael", "PRIMARY", "BOW"): return false
+
+	return aldric.get_equipment("PRIMARY").role_type == "SWORD" \
+		and aldric.get_equipment("SECONDARY").role_type == "SHIELD" \
+		and aldric.get_equipment("ARMOR").role_type == "HEAVY_ARMOR" \
+		and kael.get_equipment("PRIMARY").role_type == "SWORD" \
+		and not kael.has_equipment("SECONDARY") \
+		and kael.get_equipment("ARMOR").role_type == "HEAVY_ARMOR"
+
+
+func _test_c23_mage_elyndra_equipment_restrictions_valid() -> bool:
+	var coord := GameCoordinator.new()
+	coord.start_new_session("test_8c_fix_mage_eq")
+	coord.set_treasury_gold(1000)
+	coord._return_equipment_to_warehouse(EquipmentModel.new("STAFF", 1, 100, 2))
+	coord._return_equipment_to_warehouse(EquipmentModel.new("WAND", 1, 100, 2))
+	coord._return_equipment_to_warehouse(EquipmentModel.new("ROBE", 1, 100, 2))
+	coord._return_equipment_to_warehouse(EquipmentModel.new("LIGHT_ARMOR", 1, 100, 2))
+
+	var elyndra: HeroModel = coord.recruit_hero_by_content_id("hero.elyndra")
+	if elyndra == null: return false
+
+	# Forbidden for Mage
+	if coord.equip_hero("hero.elyndra", "PRIMARY", "SWORD"): return false
+	if coord.equip_hero("hero.elyndra", "PRIMARY", "SPEAR"): return false
+	if coord.equip_hero("hero.elyndra", "PRIMARY", "BOW"): return false
+	if coord.equip_hero("hero.elyndra", "SECONDARY", "SHIELD"): return false
+	if coord.equip_hero("hero.elyndra", "ARMOR", "HEAVY_ARMOR"): return false
+	if coord.equip_hero("hero.elyndra", "ARMOR", "LIGHT_ARMOR"): return false
+
+	# Allowed for Mage: STAFF / WAND (Primary) + ROBE (Armor)
+	if not coord.equip_hero("hero.elyndra", "PRIMARY", "STAFF"): return false
+	if not coord.swap_hero_equipment("hero.elyndra", "PRIMARY", "WAND"): return false
+	if not coord.equip_hero("hero.elyndra", "ARMOR", "ROBE"): return false
+
+	return elyndra.get_equipment("PRIMARY").role_type == "WAND" \
+		and elyndra.get_equipment("ARMOR").role_type == "ROBE" \
+		and not elyndra.has_equipment("SECONDARY") \
+		and coord.get_warehouse_stock("STAFF") == 2 \
+		and coord.get_warehouse_stock("WAND") == 1
+
+
+func _test_c24_priest_seraphine_equipment_restrictions_valid() -> bool:
+	var coord := GameCoordinator.new()
+	coord.start_new_session("test_8c_fix_priest_eq")
+	coord.set_treasury_gold(1000)
+	coord._return_equipment_to_warehouse(EquipmentModel.new("STAFF", 1, 100, 2))
+	coord._return_equipment_to_warehouse(EquipmentModel.new("HOLY_EQUIPMENT", 1, 100, 2))
+	coord._return_equipment_to_warehouse(EquipmentModel.new("ROBE", 1, 100, 2))
+	coord._return_equipment_to_warehouse(EquipmentModel.new("WAND", 1, 100, 2))
+	coord._return_equipment_to_warehouse(EquipmentModel.new("LIGHT_ARMOR", 1, 100, 2))
+
+	var seraphine: HeroModel = coord.recruit_hero_by_content_id("hero.seraphine")
+	if seraphine == null: return false
+
+	# Forbidden for Priest
+	if coord.equip_hero("hero.seraphine", "PRIMARY", "SWORD"): return false
+	if coord.equip_hero("hero.seraphine", "PRIMARY", "SPEAR"): return false
+	if coord.equip_hero("hero.seraphine", "PRIMARY", "BOW"): return false
+	if coord.equip_hero("hero.seraphine", "PRIMARY", "WAND"): return false
+	if coord.equip_hero("hero.seraphine", "SECONDARY", "SHIELD"): return false
+	if coord.equip_hero("hero.seraphine", "ARMOR", "HEAVY_ARMOR"): return false
+	if coord.equip_hero("hero.seraphine", "ARMOR", "LIGHT_ARMOR"): return false
+
+	# Allowed for Priest: STAFF (Primary), HOLY_EQUIPMENT (Secondary), ROBE (Armor)
+	if not coord.equip_hero("hero.seraphine", "PRIMARY", "STAFF"): return false
+	if not coord.equip_hero("hero.seraphine", "SECONDARY", "HOLY_EQUIPMENT"): return false
+	if not coord.equip_hero("hero.seraphine", "ARMOR", "ROBE"): return false
+
+	return seraphine.get_equipment("PRIMARY").role_type == "STAFF" \
+		and seraphine.get_equipment("SECONDARY").role_type == "HOLY_EQUIPMENT" \
+		and seraphine.get_equipment("ARMOR").role_type == "ROBE"
+
+
+func _test_c25_soldier_equipment_deployment_unchanged_shared_warehouse() -> bool:
+	var coord := GameCoordinator.new()
+	coord.start_new_session("test_8c_fix_soldier_reg")
+	coord.set_treasury_gold(1500)
+
+	var aldric: HeroModel = coord.recruit_hero_by_content_id("hero.aldric")
+	var lyra: HeroModel = coord.recruit_hero_by_content_id("hero.lyra")
+	if aldric == null or lyra == null: return false
+
+	# Heroes equip from shared warehouse
+	if not coord.equip_hero("hero.aldric", "PRIMARY", "SWORD"): return false
+	if not coord.equip_hero("hero.lyra", "PRIMARY", "BOW"): return false
+
+	# Soldiers still use existing deployment composition (SWORD, SPEAR, BOW, SHIELD, HEAVY_ARMOR)
+	if not coord.create_deployment(2, "SPEAR", "NONE", "NONE"): return false
+	if not coord.create_deployment(2, "SWORD", "SHIELD", "HEAVY_ARMOR"): return false
+	if not coord.create_deployment(2, "BOW", "NONE", "NONE"): return false
+
+	# Conservation invariant holds across shared warehouse + hero + soldier reservations
+	return coord.get_warehouse_stock("SWORD") == 7 \
+		and coord.get_warehouse_stock("SPEAR") == 8 \
+		and coord.get_warehouse_stock("BOW") == 7 \
+		and coord.get_total_owned_stock("SWORD") == 10 \
+		and coord.get_total_owned_stock("SPEAR") == 10 \
+		and coord.get_total_owned_stock("BOW") == 10
+
+
+func _test_c26_ui_equipment_controls_respect_archer_restrictions() -> bool:
+	var coord := GameCoordinator.new()
+	var ctrl := GameController.new()
+	var view := PrototypeDebugView.new()
+	root.add_child(ctrl)
+	root.add_child(view)
+	coord.start_new_session("test_8c_fix_ui_eq")
+	ctrl.setup(coord)
+	view.setup(coord, ctrl)
+	coord.set_treasury_gold(1000)
+
+	var lyra: HeroModel = coord.recruit_hero_by_content_id("hero.lyra")
+	if lyra == null:
+		view.free()
+		ctrl.free()
+		return false
+
+	view._selected_hero_id = "hero.lyra"
+	view._render_hero_detail_panel(coord.get_current_state())
+
+	var has_bow: bool = _find_ui_text(view._hero_detail_container, "+BOW") != null
+	var has_light_armor: bool = _find_ui_text(view._hero_detail_container, "+LIGHT_ARMOR") != null
+	var no_sword: bool = _find_ui_text(view._hero_detail_container, "+SWORD") == null
+	var no_spear: bool = _find_ui_text(view._hero_detail_container, "+SPEAR") == null
+	var no_shield: bool = _find_ui_text(view._hero_detail_container, "+SHIELD") == null
+	var no_heavy: bool = _find_ui_text(view._hero_detail_container, "+HEAVY_ARMOR") == null
+
+	view.free()
+	ctrl.free()
+	return has_bow and has_light_armor and no_sword and no_spear and no_shield and no_heavy
+
+
+func _test_c27_phase8d_wave1_unchanged_and_no_legacy_enemy_ids() -> bool:
+	var coord := GameCoordinator.new()
+	coord.start_new_session("test_8c_fix_8d_w1", 101)
+	coord.inspect_wave()
+	var wc = coord.get_phase8d_wave_content()
+	if wc == null or wc.wave_number != 1 or int(wc.threat_budget) != 200:
+		return false
+	if not coord.start_battle(true):
+		return false
+	var legacy_tokens := ["GOBLIN_SWARM", "MINION", "RAIDER", "BRUTE", "FLYER", "SIEGE"]
+	var groups: Array = coord.get_battle_enemy_groups()
+	if groups.is_empty():
+		return false
+	for g in groups:
+		var eg: EnemyGroup = g as EnemyGroup
+		if eg == null or not eg.content_id.begins_with("enemy."):
+			return false
+		for tok in legacy_tokens:
+			if tok in eg.content_id or tok in eg.enemy_type:
+				return false
+	return true
+
+
+func _test_c28_phase8d_wave10_skeleton_and_delayed_dullahan_unchanged() -> bool:
+	var coord := GameCoordinator.new()
+	coord.start_new_session("test_8c_fix_8d_w10", 101)
+	coord._current_wave_num = 10
+	coord.inspect_wave()
+	var wc = coord.get_phase8d_wave_content()
+	if wc == null or wc.wave_number != 10 or int(wc.threat_budget) != 400:
+		return false
+	if wc.family_id != "skeleton" or wc.boss_count != 1 or wc.boss_ref != "boss.dullahan":
+		return false
+	if not coord.start_battle(true):
+		return false
+	# Verify skeleton family and Boss Dullahan PENDING (delayed until <= 50% remaining threat)
+	var tel_start: Dictionary = coord.get_wave_debug_telemetry()
+	if str(tel_start.get("family", "")) != "skeleton":
+		return false
+	if str(tel_start.get("boss_status", "")) != "PENDING":
+		return false
+	# Defeat all regular skeletons -> triggers delayed Dullahan spawn!
+	for g in coord.get_battle_enemy_groups():
+		var eg: EnemyGroup = g as EnemyGroup
+		if eg != null and not eg.is_boss:
+			eg.apply_damage(eg.current_hp_pool)
+	coord.step_simulation()
+	var boss_found: bool = false
+	for g in coord.get_battle_enemy_groups():
+		var eg: EnemyGroup = g as EnemyGroup
+		if eg != null and eg.is_boss and eg.content_id == "boss.dullahan":
+			boss_found = true
+			break
+	return boss_found

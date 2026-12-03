@@ -313,7 +313,8 @@ ThreatBudget = ceil(wave / 5) * 200
 - `scripts/domain/content/hero_content_data.gd` (`HeroContentData`): diperluas secara backward-compatible dengan `title`, `archetype`, `base_stats` lengkap (`hp`, `atk`, `def`, `mdef`, `aspd`, `range`), `starting_level`, `starting_exp`, `primary_skill` (content-level skill mapping), `content_tags`, serta validasi ketat terhadap `ContentId`, `HeroRole`, `HeroSkill`, dan `HeroModel` tanpa menyimpan UI/runtime state.
 - `scripts/domain/content/phase8c_hero_catalog.gd` (`Phase8CHeroCatalog`): katalog pure domain menyediakan `build_aldric()`, `build_kael()`, `build_lyra()`, `build_elyndra()`, `build_seraphine()`, `build_riven()`, `build_all_heroes()`, `register_all(registry)`, `create_populated_registry()`, dan `validate_hero_registry(registry)`.
 - `scripts/domain/content/content_registry.gd` (`ContentRegistry`): menambahkan helper `has_hero()`, `get_heroes_by_role()`, dan `validate_required_heroes()` pada satu registry tunggal.
-- `scripts/application/coordinators/game_coordinator.gd` & `scripts/presentation/controllers/game_controller.gd`: mendaftarkan 6 Hero 8C ke `_content_registry` bersama konten 8B/8D, mendukung rekrutmen berdasarkan stable content ID melalui `recruit_hero(content_id)` / `recruit_hero_by_content_id(content_id)` dengan tetap mempertahankan 100% kompatibilitas API & perilaku rekrutmen Phase 4.
+- `scripts/application/coordinators/game_coordinator.gd`, `scripts/presentation/controllers/game_controller.gd`, & `scripts/presentation/views/prototype_debug_view.gd`: mendaftarkan 6 Hero 8C ke `_content_registry` bersama konten 8B/8D, menghubungkan **default runtime recruitment** (`recruit_hero()`, `recruit_hero(role)`, UI Mercenary Guild `BtnRecruitHero`) langsung ke 6 hero konten Phase 8C dari `ContentRegistry`/`Phase8CHeroCatalog` sehingga legacy dummy `recruit_knight` / `Recruit Knight` **tidak lagi** menjadi hasil rekrutmen normal pemain (jalur legacy/test custom override hanya tersisa untuk explicit compatibility).
+- `scripts/domain/model/hero_model.gd` & `scripts/application/coordinators/game_coordinator.gd`: menegakkan **authoritative domain/API hero equipment restrictions** melalui `HeroModel.can_equip_item()`, `HeroModel.equip()`, `GameCoordinator.can_hero_equip()`, `GameCoordinator.equip_hero()`, dan `GameCoordinator.swap_hero_equipment()` berbasis `HeroRole.is_equipment_compatible()` + `HeroContentData.equipment_compatibility`. Upaya equip/swap ilegal ditolak secara atomik sebelum menyentuh gudang bersama atau slot hero (stok gudang dan equipment hero tidak berubah). Kontrol UI detail hero pada `PrototypeDebugView` turut membaca `get_hero_allowed_equipment_for_slot()` di atas validasi otoritatif domain/API.
 
 ### 9.2 Roster 6 Hero Final, Stable IDs, Base Stats & Stars (Content Baseline)
 
@@ -345,22 +346,22 @@ Katalog kanonikal `HeroSkill` Phase 4E (3 skill per role) **tidak diubah** dan *
 
 ### 9.4 Equipment Restrictions & Shared Warehouse Compatibility
 
-Seluruh restriction divalidasi langsung terhadap `HeroRole.is_equipment_compatible()` dan tetap menggunakan **shared warehouse** existing tanpa menambah item equipment baru:
+Seluruh restriction ditegakkan secara otoritatif pada **domain/API layer** (`HeroModel.can_equip_item()` / `HeroModel.equip()` dan `GameCoordinator.equip_hero()` / `swap_hero_equipment()`) terhadap `HeroRole.is_equipment_compatible()` + `HeroContentData.equipment_compatibility`, serta tetap menggunakan **shared warehouse** existing tanpa menambah item equipment baru dan tanpa mengubah aturan soldier equipment/deployment:
 
 | Hero | Role | Primary | Secondary | Armor | Catatan Taksonomi Existing |
 | :--- | :---: | :--- | :--- | :--- | :--- |
 | Aldric | `KNIGHT` | `["SWORD"]` | `["SHIELD"]` | `["HEAVY_ARMOR"]` | Selaras `HeroRole.KNIGHT` |
 | Kael | `KNIGHT` | `["SWORD"]` | `["SHIELD", "NONE"]` | `["HEAVY_ARMOR"]` | Secondary opsional `SHIELD` / `NONE` |
-| Lyra | `ARCHER` | `["BOW"]` | `["NONE"]` | `["LIGHT_ARMOR"]` | Selaras `HeroRole.ARCHER` |
+| Lyra | `ARCHER` | `["BOW"]` | `["NONE"]` | `["LIGHT_ARMOR"]` | `BOW` & `LIGHT_ARMOR` diizinkan; `SWORD`, `SPEAR`, `SHIELD`, `HEAVY_ARMOR` ditolak otoritatif |
 | Elyndra | `MAGE` | `["STAFF", "WAND"]` | `["NONE"]` | `["ROBE"]` | Selaras `HeroRole.MAGE` |
 | Seraphine | `PRIEST` | `["STAFF"]` | `["HOLY_EQUIPMENT", "NONE"]` | `["ROBE"]` | `STAFF` pada Primary & `HOLY_EQUIPMENT` opsional pada Secondary sesuai `HeroRole.PRIEST` |
-| Riven | `ARCHER` | `["BOW"]` | `["NONE"]` | `["LIGHT_ARMOR"]` | Selaras `HeroRole.ARCHER` |
+| Riven | `ARCHER` | `["BOW"]` | `["NONE"]` | `["LIGHT_ARMOR"]` | `BOW` & `LIGHT_ARMOR` diizinkan; `SWORD`, `SPEAR`, `SHIELD`, `HEAVY_ARMOR` ditolak otoritatif |
 
-### 9.5 Verifikasi Phase 8C
-- **Phase 8C Dedicated Suite** (`tests/test_phase8c_hero_content.gd`): **16 / 16 PASS** (`0 FAILED`, `0 LEAKS`, mencakup C1–C16 termasuk Daily Action TRAIN/REST 1x per day, Chemistry battle-only, Shared Warehouse conservation, dan Permadeath single gear return).
+### 9.5 Verifikasi Phase 8C (Post-Fix Integration)
+- **Phase 8C Dedicated Suite** (`tests/test_phase8c_hero_content.gd`): **28 / 28 PASS** (`0 FAILED`, `0 LEAKS`, mencakup C1–C28 termasuk default recruitment Phase 8C tanpa `recruit_knight`, authoritative Archer restriction Lyra & Riven, validasi Knight/Mage/Priest, warehouse/hero immutability saat equip ditolak, Daily Action TRAIN/REST 1x per day, Chemistry battle-only, Shared Warehouse conservation, Soldier deployment, Permadeath single gear return, dan Phase 8D Wave 1 & Wave 10 zero-regression).
 - **Phase 8A, 8B & 8D Zero Regression**: Phase 8A **21 / 21 PASS**, Phase 8B **24 / 24 PASS**, Phase 8D **29 / 29 PASS** (behavior Phase 8D tidak berubah).
 - **Existing Hero System Regression (Phase 4A–4H)**: **8 / 8 suites PASS** (**461 / 461 tests PASS**).
-- **Full Regression Suite**: **38 / 38 unit & integration suites PASS** (**1.532 tests PASS, 0 FAILED**).
+- **Full Regression Suite**: **38 / 38 unit & integration suites PASS** (**1.544 / 1.544 tests PASS, 0 FAILED**).
 - **Prototype Scene Smoke Playtest** (`tests/test_playtest_smoke.gd`): **ALL PASS, 0 ERRORS**.
-- **Status**: **`8C — IMPLEMENTED`** (menunggu GitHub Audit & Manual Playtest sebelum dinyatakan PASS).
+- **Status**: **`8C — IMPLEMENTED (PENDING MANUAL PLAYTEST)`** — manual playtest tetap wajib dilakukan sebelum Phase 8C dinyatakan `PASS`.
 
