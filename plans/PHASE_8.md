@@ -65,8 +65,8 @@ NEXT SUB-PHASE
 | **8B** | **Enemy & Boss Content** | `PASS` (`COMPLETED / VERIFIED`) | 5 Basic (`Goblin`, `Skeleton`, `Orc`, `Golem`, `Bat`), 5 Elite (`Goblin Warlord`, `Skeleton Knight`, `Orc Berserker`, `Crystal Golem`, `Bloodwing Bat`), 1 Boss (`Dullahan — The Headless Knight`), Monster Family/Type/Class taxonomy, Threat Cost & 90/10 composition, Boss outside Threat Budget + 50% remaining-threat trigger, Resurrection, Phase 2, Skeleton Aura, Monster Core vs separate Monster Material, 24/24 Phase 8B tests PASS + Manual Playtest PASS (Commit `aebc560`). |
 | **8C** | **Hero Content** | `PASS` (`COMPLETED / VERIFIED`) | 6 Hero final (`Aldric — Iron Warden`, `Kael — Crimson Vanguard`, `Lyra — Windrunner`, `Elyndra — Arcane Sage`, `Seraphine — Dawn Priest`, `Riven — Shadow Hunter`), base stats baseline, star/potential (`3/5` & `3/4`), level 1 / EXP 0, content-level skill mapping ke katalog kanonikal `HeroSkill` Phase 4E, authoritative equipment restrictions selaras `HeroRole` & shared warehouse (termasuk Lyra/Riven Archer), default runtime recruitment Phase 8C tanpa `recruit_knight`, 28/28 Phase 8C tests PASS + Manual Playtest PASS (Commit `c6ea339`). |
 | **8D** | **Wave & Hidden Stage System** | `PASS` (`COMPLETED / VERIFIED`) | Threat Budget formula final `ceil(wave / 5) * 200` (Wave 1–5 = 200 ... Wave 96–100 = 4000), TC-based 90% Basic : 10% Elite allocation, one-family-per-wave, Boss Wave setiap kelipatan 10 (`Dullahan` di luar Threat Budget, delayed spawn `<= 50%` remaining live regular threat, 1x per battle), Hidden Stage internal `Stage 1..10` (`ProgressionStageData`, tidak player-facing), Wave 1–100 MVP support, deterministic seed, lane distribution (`LEFT/CENTER/RIGHT`, no defense-zone spawn), arrival timing terpisah, full default gameplay wiring (`next_day`, `inspect_wave`, `get_next_wave_intel`, `start_battle(true)`, `init_battlefield`, `execute_battle`, Benteng Preview, Battle & Debug Telemetry 100% sinkron tanpa legacy wave path), 29/29 Phase 8D tests PASS + Manual Playtest PASS (Commit `161f3dc`). |
-| **8E** | **Content Integration** | `IMPLEMENTED / PENDING MANUAL PLAYTEST` | Integrasi konten 8B–8D ke existing runtime tanpa duplicate manager/engine: `CombatEngine` DEF/MDEF mitigation untuk musuh Phase 8 (termasuk Orc Berserker/Crystal Golem/Dullahan Aura), Bloodwing Bat proportional & Wall Blood Drain, `ResourceLedger` classified Monster Cores (`BASIC/ELITE/BOSS`) + per-ID Monster Materials settlement, auto-resolve reward parity, dynamic Phase 8 Focus Target tanpa legacy tokens, Battle Header / Wave Preview / Battle Result metadata + precomputed tactical gear loss, Hero content stats flow (`MDEF`/`ASPD`/`Range`/`Skill`), dan single `_ensure_content_registry()` lazy init; 24/24 Phase 8E tests PASS, Full Regression 39/39 suites / 1.568 tests PASS, Smoke Playtest ALL PASS (menunggu Manual Playtest). |
-| **8F** | **Content Balance & Verification** | `LOCKED` | Validasi konten menyeluruh, duplicate ID check, invalid reference check, simulasi 100-wave, verifikasi boss-wave kelipatan 10, verifikasi reward, difficulty sanity check, full regression, prototype smoke test, manual playtest, dan Phase 8 Exit Gate. |
+| **8E** | **Content Integration** | `PASS` (`COMPLETED / VERIFIED`) | Integrasi konten 8B–8D ke existing runtime tanpa duplicate manager/engine: `CombatEngine` DEF/MDEF mitigation untuk musuh Phase 8 (termasuk Orc Berserker/Crystal Golem/Dullahan Aura), Bloodwing Bat proportional & Wall Blood Drain, `ResourceLedger` classified Monster Cores (`BASIC/ELITE/BOSS`) + per-ID Monster Materials settlement, auto-resolve reward parity, dynamic Phase 8 Focus Target tanpa legacy tokens, Battle Header / Wave Preview / Battle Result metadata + precomputed tactical gear loss, Hero content stats flow (`MDEF`/`ASPD`/`Range`/`Skill`), dan single `_ensure_content_registry()` lazy init; 24/24 Phase 8E tests PASS + Manual Playtest PASS (Commit `33a3d92`). |
+| **8F** | **Content Balance & Verification** | `PASS` (`COMPLETED / VERIFIED`) | Audit akhir menyeluruh lintas 8A–8E, verifikasi 100-wave deterministik (Threat Budget `ceil(wave/5)*200`, Boss setiap kelipatan 10, Hidden Stage 1..10 tidak terekspos, 1-family-per-wave, rasio 90/10 Basic/Elite), validasi `ContentRegistry` & duplicate/invalid reference, verifikasi seluruh 11 musuh/boss & 6 hero, equipment restriction, reward/settlement parity, legacy containment, `BALANCE CANDIDATES — FUTURE` tanpa redesign spekulatif, 24/24 Phase 8F tests PASS; Full Regression 40/40 suites / 1.592 tests PASS; Smoke Playtest ALL PASS; **Phase 8 CLOSED**. |
 
 ---
 
@@ -367,10 +367,10 @@ Seluruh restriction ditegakkan secara otoritatif pada **domain/API layer** (`Her
 
 ---
 
-## 10. Phase 8E — Content Integration (`IMPLEMENTED / PENDING MANUAL PLAYTEST`)
+## 10. Phase 8E — Content Integration (`PASS`)
 
 > [!NOTE]
-> Status: **`IMPLEMENTED / PENDING MANUAL PLAYTEST`** (**belum dinyatakan PASS** sampai Manual Playtest 8E selesai).
+> Status: **`PASS` (`COMPLETED / VERIFIED`)** — Commit `33a3d92`, 24/24 Phase 8E tests PASS + Manual Playtest PASS.
 > Seluruh integrasi memperluas sistem existing (`CombatEngine`, `CommanderCommand`, `ResourceLedger`, `GameStateSnapshot`, `HeroModel`, `GameCoordinator`, `GameController`, `PrototypeDebugView`) tanpa membuat manager/engine/model paralel.
 
 ### 10.1 Ringkasan Integrasi yang Diterapkan
@@ -406,5 +406,44 @@ Seluruh restriction ditegakkan secara otoritatif pada **domain/API layer** (`Her
 - **Phase 8A–8D Zero Regression**: Phase 8A **21 / 21 PASS**, Phase 8B **24 / 24 PASS**, Phase 8C **28 / 28 PASS**, Phase 8D **29 / 29 PASS**.
 - **Full Regression Suite**: **39 / 39 unit & integration suites PASS** (**1.568 / 1.568 tests PASS, 0 FAILED**).
 - **Prototype Scene Smoke Playtest** (`tests/test_playtest_smoke.gd`): **ALL PASS, 0 ERRORS**.
-- **Status**: **`IMPLEMENTED / PENDING MANUAL PLAYTEST`**.
+- **Status**: **`PASS` (`COMPLETED / VERIFIED`)** — Commit `33a3d92` + Manual Playtest PASS.
+
+---
+
+## 11. Phase 8F — Content Balance & Verification (`PASS`) & Phase 8 Closure (`COMPLETED / CLOSED`)
+
+> [!IMPORTANT]
+> Status: **PHASE 8 — CONTENT IMPLEMENTATION: `COMPLETED / CLOSED`**.
+> Seluruh sub-fase **8A, 8B, 8C, 8D, 8E, 8F** berstatus **`PASS` (`COMPLETED / VERIFIED`)**.
+> **Phase 9 — Visual / UI / Pixel Art Integration** berstatus **`LOCKED / NOT STARTED`** (menunggu persetujuan eksplisit developer).
+
+### 11.1 Audit Akhir & Keputusan Balance (`KEEP CURRENT BALANCE`)
+Audit menyeluruh lintas **8A–8E** terhadap kontrak Wave 1–100, Hidden Stage internal, Monster & Boss mechanics, Hero roster/recruitment/restrictions, Soldier equipment & durability, Focus Target, Reward & Settlement parity, Legacy Containment, dan `ContentRegistry` single-source-of-truth menemukan **0 bug kontrak nyata**.
+
+Sesuai prinsip **Phase 8F = Final Verification + Content Balance Safety Check (bukan redesign)**:
+- Seluruh angka stat dan formula yang telah disetujui pada Phase 8A–8E **dipertahankan tanpa perubahan spekulatif**.
+- `Legacy Starter Heroes` (`hero_alder`, `hero_lyra`) dan legacy compatibility APIs tetap dipertahankan demi zero-regression Phase 1–7, namun tidak lagi menjadi authority pada alur gameplay default Phase 8.
+
+### 11.2 Balance Candidates — Future (Didokumentasikan, Belum Diimplementasikan)
+Daftar berikut dicatat sebagai kandidat evaluasi balance/konten untuk iterasi lanjutan pasca-Phase 8 (bukan scope perubahan Phase 8F):
+1. **Tuning `boss.dullahan` (`PROVISIONAL_CONFIG_CANDIDATE`)**: Evaluasi ulang base stats (`HP=800, ATK=32, DEF=18, MDEF=14, ASPD=0.85`) di lintas Wave 10–100 setelah sesi playtest panjang.
+2. **Kurva Mitigasi `CombatEngine.ENEMY_DEFENSE_MITIGATION_K = 100.0`**: Kalibrasi konstanta mitigasi fisik/sihir terhadap pertumbuhan ATK hero & soldier pada wave lanjut.
+3. **Supply Hero-Only Equipment (`LIGHT_ARMOR`, `STAFF`, `WAND`, `ROBE`, `HOLY_EQUIPMENT`)**: Sumber perolehan starter/merchant/crafting untuk hero Archer, Mage, dan Priest Phase 8C (belum tersedia di sistem merchant/blacksmith Phase 7; tidak ditambahkan pada Phase 8).
+4. **Kurva Family Unlock, Lane Weight & Arrival Stagger Wave 1–100**: Evaluasi variasi ritme kemunculan 5 family dan jeda kedatangan antar-lane pada wave menengah–tinggi.
+5. **Rotasi Boss Wave 20–100**: Penambahan Boss family lain di luar `boss.dullahan` ketika desain Boss lanjutan disetujui.
+6. **UX Pasca-Wave 100**: Desain layar kemenangan kampanye atau mode *endless* setelah menyelesaikan batas MVP Wave 100.
+
+### 11.3 Verifikasi Akhir Phase 8F & Exit Gate Phase 8
+- **Phase 8F Dedicated Suite** (`tests/test_phase8f_balance_verification.gd`): **24 / 24 PASS** (`0 FAILED`, `0 LEAKS`, mencakup F1–F24: formula Threat Budget Wave 1–100, Boss Wave kelipatan 10, Hidden Stage 1..10 internal-only & zero UI leak, 1-family-per-wave lintas 100 wave tanpa Dragon, rasio 90/10 Basic/Elite lintas 100 wave, Dullahan delayed spawn 50% / Resurrection / Phase 2 / Skeleton Aura / Boss Core 1x, klasifikasi Monster Core & paritas agregat, seluruh 11 pemetaan `material.*` & pemisahan Core, mitigasi `DEF`/`MDEF`, seluruh 5 Elite traits aktif, Bloodwing self-heal + Wall Blood Drain, 6 Hero Phase 8C pada registry, equipment restrictions seluruh 4 role + permadeath gear return, soldier durability/Blacksmith repair/single-roll tactical loss, recruitment normal tanpa `recruit_knight` + TRAIN/REST + battle-only chemistry, Phase 8 Focus Target + Battle UI dropdown, tactical & auto-resolve reward parity + anti-duplicate settlement, legacy compatibility & containment, `Day != Wave`, seed deterministik lintas 100 wave, serta full `ContentRegistry.validate_all(true)` + round-trip serialisasi + 100-wave stress).
+- **Ringkasan Dedicated Test Phase 8 (8A–8F)**:
+  - Phase 8A (`test_phase8a_content_data_foundation.gd`): **21 / 21 PASS**
+  - Phase 8B (`test_phase8b_enemy_boss_content.gd`): **24 / 24 PASS**
+  - Phase 8C (`test_phase8c_hero_content.gd`): **28 / 28 PASS**
+  - Phase 8D (`test_phase8d_wave_hidden_stage.gd`): **29 / 29 PASS**
+  - Phase 8E (`test_phase8e_content_integration.gd`): **24 / 24 PASS**
+  - Phase 8F (`test_phase8f_balance_verification.gd`): **24 / 24 PASS**
+  - **Total Phase 8 Dedicated Tests**: **150 / 150 PASS (`0 FAILED`, `0 LEAKS`)**
+- **Full Automated Regression Suite**: **40 / 40 unit & integration suites PASS** (**1.592 / 1.592 tests PASS, 0 FAILED, 0 LEAKS**).
+- **Prototype Scene Smoke Playtest** (`tests/test_playtest_smoke.gd`): **ALL PASS, 0 ERRORS**.
+- **Phase 8 Closure Status**: **`COMPLETED / CLOSED`** (8A–8F ALL `PASS`; Phase 9 `LOCKED / NOT STARTED`).
 

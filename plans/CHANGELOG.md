@@ -4,7 +4,43 @@ Semua perubahan pada proyek dicatat dalam dokumen ini. Format mengacu pada prins
 
 ---
 
-## [0.8.2-fix.2] - Phase 8D Integration Fix: Wire Default Gameplay to Phase 8D Wave Runtime (Pending Manual Playtest)
+## [0.8.5] - Phase 8F: Content Balance & Verification & Phase 8 Closure (`COMPLETED / CLOSED`)
+
+### Added
+- **Phase 8F Final Balance & Verification Test Suite** (`tests/test_phase8f_balance_verification.gd`):
+  - 24 comprehensive tests (`F1–F24`) memverifikasi seluruh kontrak Phase 8A–8E secara end-to-end: Threat Budget `ceil(wave/5)*200` pada Wave 1–100, Boss Wave setiap kelipatan 10, Hidden Stage internal `Stage 1..10` tanpa leak ke UI, 1-family-per-wave lintas 100 wave tanpa Dragon, rasio 90/10 Basic/Elite lintas 100 wave, Dullahan delayed spawn (`<= 50%`) / Resurrection 1x / Phase 2 / Skeleton Aura / Boss Core 1x, klasifikasi Monster Core (`BASIC/ELITE/BOSS`) + paritas agregat, seluruh 11 pemetaan `material.*` & pemisahan Core, mitigasi `DEF`/`MDEF` musuh, seluruh 5 Elite traits aktif di runtime, Bloodwing Bat self-heal proporsional & Wall Blood Drain, seluruh 6 Hero Phase 8C pada `ContentRegistry`, equipment restrictions lintas 4 role + permadeath single gear return, soldier equipment durability / Blacksmith repair / single-roll tactical casualty loss, recruitment normal tanpa `recruit_knight` + TRAIN/REST + battle-only chemistry, dynamic Phase 8 Focus Target + Battle UI dropdown, tactical & auto-resolve reward parity + anti-duplicate settlement, legacy compatibility & containment, `Day != Wave`, determinisme seed lintas 100 wave, serta full `ContentRegistry.validate_all(true)` + round-trip serialisasi + 100-wave stress.
+
+### Audited & Closed
+- **Balance Decision (`KEEP CURRENT BALANCE`)**: Audit menyeluruh lintas Phase 8A–8E menemukan **0 bug kontrak nyata**; seluruh stat dan formula yang disetujui dipertahankan tanpa redesign spekulatif, dan 6 kandidat evaluasi pasca-Phase 8 dicatat pada `BALANCE CANDIDATES — FUTURE` di `plans/PHASE_8.md`.
+- **Phase 8 Documentation Closure** (`plans/PHASE_8.md`, `plans/CURRENT_PHASE.md`, `README.md`, `plans/CHANGELOG.md`):
+  - Menutup **Phase 8 — Content Implementation** sebagai **`COMPLETED / CLOSED`** dengan seluruh sub-fase **8A, 8B, 8C, 8D, 8E, 8F** berstatus **`PASS`**.
+  - Menjaga **Phase 9 — Visual / UI / Pixel Art Integration** pada status **`LOCKED / NOT STARTED`** dan **Phase 10** pada status **`LOCKED`**.
+
+### Verified
+- **Phase 8 Dedicated Tests (8A–8F)**: **150 / 150 PASS** (`8A` 21/21, `8B` 24/24, `8C` 28/28, `8D` 29/29, `8E` 24/24, `8F` 24/24).
+- **Full Automated Regression Suite**: **40 / 40 unit & integration suites PASS**, **1.592 / 1.592 tests PASS, 0 FAILED, 0 LEAKS**.
+- **Prototype Scene Smoke Playtest** (`tests/test_playtest_smoke.gd`): **ALL PASS, 0 ERRORS**.
+
+---
+
+## [0.8.4] - Phase 8E: Content Integration (`PASS` — Commit `33a3d92` + Manual Playtest PASS)
+
+### Integrated
+- **Combat & Mechanics** (`scripts/simulation/combat_engine.gd`, `scripts/domain/command/commander_command.gd`): Enemy `DEF`/`MDEF` mitigation (termasuk Orc Berserker, Crystal Golem, Dullahan Skeleton Aura), Bloodwing Bat proportional & Wall Blood Drain, auto-resolve classified reward parity via `calculate_classified_battle_rewards()`, serta dynamic Phase 8 Focus Target (`enemy.*`/`boss.*`) tanpa legacy tokens pada Battle UI.
+- **Economy & Settlement** (`scripts/domain/model/resource_ledger.gd`, `scripts/domain/state/game_state_snapshot.gd`, `scripts/application/coordinators/game_coordinator.gd`, `scripts/presentation/controllers/game_controller.gd`, `scripts/presentation/views/prototype_debug_view.gd`): `ResourceLedger` classified Monster Cores (`BASIC/ELITE/BOSS`) + per-ID Monster Materials (`material.*`) atomic settlement, Battle Header / Wave Preview / Battle Result metadata + precomputed tactical soldier gear loss (single roll), Hero content stats flow (`MDEF`/`ASPD`/`Range`/`Skill`), dan single `_ensure_content_registry()` lazy init.
+- **Verification**: `tests/test_phase8e_content_integration.gd` **24 / 24 PASS** + Manual Playtest **PASS**.
+
+---
+
+## [0.8.3] - Phase 8C: Hero Content + Recruitment & Equipment Restriction Fix (`PASS` — Commit `c6ea339` + Manual Playtest PASS)
+
+### Added / Fixed
+- **Phase 8C Hero Catalog** (`scripts/domain/content/phase8c_hero_catalog.gd`, `scripts/domain/content/hero_content_data.gd`, `scripts/domain/model/hero_model.gd`, `scripts/domain/model/hero_manager.gd`, `scripts/application/coordinators/game_coordinator.gd`): 6 Hero final (`hero.aldric`, `hero.kael`, `hero.lyra`, `hero.elyndra`, `hero.seraphine`, `hero.riven`), default runtime recruitment berbasis katalog Phase 8C tanpa legacy dummy `recruit_knight`, serta authoritative equipment restrictions pada domain/API layer untuk seluruh 4 role (termasuk Lyra/Riven Archer menolak `SWORD`/`SPEAR`/`SHIELD`/`HEAVY_ARMOR`).
+- **Verification**: `tests/test_phase8c_hero_content.gd` **28 / 28 PASS** + Manual Playtest **PASS**.
+
+---
+
+## [0.8.2-fix.2] - Phase 8D Integration Fix: Wire Default Gameplay to Phase 8D Wave Runtime (`PASS` — Commit `161f3dc` + Manual Playtest PASS)
 
 ### Fixed / Integrated
 - **Single Source of Truth Default Gameplay Wiring** (`scripts/application/coordinators/game_coordinator.gd`, `scripts/presentation/controllers/game_controller.gd`, `scripts/domain/model/enemy_group.gd`, `scripts/simulation/combat_engine.gd`, `scripts/presentation/views/prototype_debug_view.gd`):

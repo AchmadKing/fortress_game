@@ -47,9 +47,15 @@ Tujuan tahap ini adalah membuat proyek mudah dikembangkan, mudah dipahami AI, mu
     - `Sub-Phase 7E — Fortress & Hero Progression Economy`: **COMPLETED / VERIFIED** (55/55 tests PASS; `ProgressionRules`, upgrade atomik 9 fasilitas Lv 1–5, kapasitas deterministik, ascension bintang tinggi `3★→5★`, dan cap diskon Blacksmith kanonikal **60%**).
     - `Sub-Phase 7F — Economy & Merchant UX Integration`: **COMPLETED / VERIFIED** (50/50 tests PASS; Treasury Card, Economy Summary, Upkeep Telemetry read-only, Merchant UX, Progression/Ascension preview, Training EXP dinamis, Blacksmith 60%, state locks, touch target $\ge 44 \times 44$ px).
     - `Sub-Phase 7G — Full Economy Verification & Phase 7 Exit Gate`: **COMPLETED / VERIFIED** (115/115 tests PASS; audit hardening `GAME_OVER`, simulasi stres 50 gelombang deterministik, Full Regression 31/31 suites / 1.347 tests PASS, Smoke Playtest ALL PASS; dokumentasi `plans/PHASE_7G_FULL_VERIFICATION.md`).
+  - `Phase 8 — Content Implementation`: **COMPLETED / CLOSED** (150 dedicated Phase 8 tests PASS; Full Regression 40/40 suites / 1.592 tests PASS + Smoke Playtest ALL PASS; dokumentasi `plans/PHASE_8.md`)
+    - `Sub-Phase 8A — Content Data Foundation`: **PASS** (21/21 tests PASS; `ContentId`, Enemy/Boss/Hero/Wave/Hidden Stage schemas, dan `ContentRegistry`).
+    - `Sub-Phase 8B — Enemy & Boss Content`: **PASS** (24/24 tests PASS + Manual Playtest PASS; 5 Basic, 5 Elite, 1 Boss `Dullahan`, Monster Family/Type/Class taxonomy, Threat Cost, 5 Elite traits, Monster Core vs separate Monster Material).
+    - `Sub-Phase 8C — Hero Content`: **PASS** (28/28 tests PASS + Manual Playtest PASS; 6 Hero final `Aldric`, `Kael`, `Lyra`, `Elyndra`, `Seraphine`, `Riven`, authoritative equipment restrictions lintas 4 role, dan default runtime recruitment Phase 8C tanpa `recruit_knight`).
+    - `Sub-Phase 8D — Wave & Hidden Stage System`: **PASS** (29/29 tests PASS + Manual Playtest PASS; Threat Budget `ceil(wave / 5) * 200`, 1-family-per-wave, 90/10 Basic/Elite, Boss setiap kelipatan 10, Hidden Stage internal `Stage 1..10`, Wave 1–100 MVP, dan full default gameplay wiring).
+    - `Sub-Phase 8E — Content Integration`: **PASS** (24/24 tests PASS + Manual Playtest PASS; Enemy `DEF`/`MDEF` mitigation, Bloodwing Bat proportional & Wall Blood Drain, `ResourceLedger` classified Monster Cores + per-ID Monster Materials settlement, auto-resolve reward parity, dynamic Phase 8 Focus Target, Battle/Preview/Result UI metadata, dan single `_ensure_content_registry()`).
+    - `Sub-Phase 8F — Content Balance & Verification`: **PASS** (24/24 tests PASS; audit akhir lintas 8A–8E, simulasi 100-wave deterministik, validasi penuh `ContentRegistry`, `KEEP CURRENT BALANCE` + catatan `BALANCE CANDIDATES — FUTURE`, Full Regression 40/40 suites / 1.592 tests PASS, Smoke Playtest ALL PASS).
 - **Fase Berikutnya (Locked)**:
-  - `Phase 8 — Content Implementation`: **LOCKED / PENDING EXPLICIT APPROVAL**
-  - `Phase 9 — Visual / UI / Pixel Art Integration`: **LOCKED**
+  - `Phase 9 — Visual / UI / Pixel Art Integration`: **LOCKED / NOT STARTED**
   - `Phase 10 — Save/Load, Mobile Optimization & Polish`: **LOCKED**
 
 > [!NOTE]
@@ -59,6 +65,7 @@ Tujuan tahap ini adalah membuat proyek mudah dikembangkan, mudah dipahami AI, mu
 Rincian perencanaan dan aturan proyek dapat dilihat pada:
 - [Roadmap Pengembangan](plans/ROADMAP.md)
 - [Status Fase Aktif](plans/CURRENT_PHASE.md)
+- [Rencana Arsitektur Phase 8 (Content Implementation)](plans/PHASE_8.md)
 - [Rencana Arsitektur Phase 7 (Ekonomi & Progresi)](plans/PHASE_7_ECONOMY_PROGRESSION_PLAN.md)
 - [Rencana Arsitektur Phase 6 (Tactical Battle)](plans/PHASE_6_TACTICAL_BATTLE_PLAN.md)
 - [Aturan Kerja Pengembangan (AGENTS.md)](AGENTS.md)
