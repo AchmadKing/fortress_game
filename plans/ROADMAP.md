@@ -135,7 +135,7 @@ High-level roadmap pengembangan proyek `fortress_game`.
   - **Phase 7G — Full Economy Verification & Exit Gate**: COMPLETED / VERIFIED (115/115 tests PASS lintas Group A–O, simulasi stres ekonomi deterministik 50 gelombang PASS, audit hardening 4 celah lock `GAME_OVER`, Full Regression **31/31 suites / 1.347 unit & integration tests PASS**, Prototype Scene Smoke Playtest ALL PASS / 0 errors, rekonsiliasi dokumentasi lengkap, dan penutupan resmi Phase 7).
 
 ## Phase 8 — Content Implementation
-- **Status**: IN PROGRESS (Sub-Phase **8A** PASS; **8B** PASS; **8D** IMPLEMENTED / PENDING AUDIT; **8C**, **8E**, **8F** LOCKED)
+- **Status**: **COMPLETED / CLOSED** (Commit `2135c5c41c95bb81d40df1dae86d0135c1229164`)
 - **Pendekatan**: **Data Foundation → Design Gate → Content Implementation → Integration → Balance & Verification**
 - **Spesifikasi & Desain**: [plans/PHASE_8.md](file:///d:/fortress_game/plans/PHASE_8.md)
 - **Batasan Terkunci (*Locked Constraints*)**:
@@ -143,24 +143,32 @@ High-level roadmap pengembangan proyek `fortress_game`.
   - `Day != Wave` tetap terkunci.
   - Boss muncul setiap wave kelipatan 10 (`Wave 10, 20, 30, ..., 100`).
   - Konsep **Stage / Level** bersifat internal/tersembunyi (*hidden progression metadata*) dan **tidak ditampilkan kepada player** (player melihat Wave).
-  - **Out of Scope Phase 8 saat ini**: Tower, Building Upgrade UI, Construction UI, Mission, Story, Research, World Map, final pixel art (Phase 9).
-- **Phase 8 Workflow Rule (Wajib)**:
+  - **Out of Scope Phase 8**: Tower, Building Upgrade UI, Construction UI, Mission, Story, Research, World Map, final pixel art (Phase 9).
+- **Phase 8 Workflow Rule (Terpenuhi)**:
   ```text
   DESIGN GATE -> DESIGN DISCUSSION -> USER APPROVAL -> IMPLEMENTATION COMMAND -> IMPLEMENTATION -> GITHUB AUDIT -> MANUAL PLAYTEST -> PASS -> NEXT SUB-PHASE
   ```
-  *Khusus `8B` dan `8D` adalah **DESIGN GATE**: dilarang dilewati atau diimplementasikan sebelum desain dibahas dan disetujui eksplisit oleh developer.*
-- **Sub-Fase Phase 8**:
-  - **Phase 8A — Content Data Foundation**: **PASS** (`COMPLETED / VERIFIED`, 21/21 tests PASS; pure-domain `ContentId`, Enemy/Boss/Hero/Wave/Hidden Stage schemas, `ContentRegistry`, duplicate/reference/numeric validation, dan kompatibilitas serialisasi/snapshot).
+- **Sub-Fase Phase 8 (Seluruhnya PASS)**:
+  - **Phase 8A — Content Data Foundation**: **PASS** (`COMPLETED / VERIFIED`, Commit `f2f25ad`, 21/21 tests PASS; pure-domain `ContentId`, Enemy/Boss/Hero/Wave/Hidden Stage schemas, `ContentRegistry`, duplicate/reference/numeric validation, dan kompatibilitas serialisasi/snapshot).
   - **Phase 8B — Enemy & Boss Content**: **PASS** (`COMPLETED / VERIFIED`, Commit `aebc560`, 24/24 Phase 8B tests PASS + Manual Playtest PASS; 5 Basic + 5 Elite + 1 Boss `Dullahan — The Headless Knight`, Monster Family/Type/Class taxonomy dengan `DRAGON` extensible/belum aktif, unified lane targeting, Threat Cost & 90/10 allocation, Boss di luar Threat Budget + 50% remaining-threat delayed spawn, Dullahan Resurrection 1x / Phase 2 / Skeleton Aura, 5 Elite Traits, dan Monster Core `BASIC/ELITE/BOSS` terpisah dari Monster Material per monster/family).
-  - **Phase 8C — Hero Content**: **LOCKED** — Pengisian target awal **6 Hero** berbasis existing Hero System Phase 4 (tanpa membuat Hero System baru).
-  - **Phase 8D — Wave & Hidden Stage System**: **IMPLEMENTED / PENDING AUDIT** — Threat Budget formula final `ceil(wave / 5) * 200` (Wave 1–100), TC-based 90/10 Basic/Elite allocation, one-family-per-wave, Boss Wave kelipatan 10 (`Dullahan` outside budget + delayed spawn `<= 50%` remaining regular threat), Hidden Stage `Stage 1..10` internal (`ProgressionStageData`, tidak player-facing), deterministic seed, lane distribution (`LEFT/CENTER/RIGHT`), arrival timing terpisah, runtime integration & Debug telemetry (22/22 Phase 8D tests PASS; Full Regression 37/37 suites / 1.503 tests PASS; Smoke Playtest ALL PASS; menunggu audit & manual playtest).
-  - **Phase 8E — Content Integration**: **LOCKED** — Integrasi konten 8B–8D ke existing systems (Wave Generator, Battle, Enemy spawning, Hero roster/recruitment, Wave Preview, Day progression, Economy rewards, Monster Core, Threat Budget, Battle Result).
-  - **Phase 8F — Content Balance & Verification**: **LOCKED** — Validasi konten, duplicate ID & invalid reference check, simulasi 100-wave, verifikasi boss-wave, verifikasi reward, difficulty sanity check, full regression, smoke test, manual playtest, dan Phase 8 Exit Gate.
+  - **Phase 8C — Hero Content**: **PASS** (`COMPLETED / VERIFIED`, Commit `c6ea339`, 28/28 Phase 8C tests PASS + Manual Playtest PASS; 6 Hero final: `hero.aldric`, `hero.kael`, `hero.lyra`, `hero.elyndra`, `hero.seraphine`, `hero.riven` berbasis Hero System Phase 4, default runtime recruitment Phase 8C tanpa `recruit_knight`, serta authoritative equipment restrictions lintas 4 role pada shared warehouse).
+  - **Phase 8D — Wave & Hidden Stage System**: **PASS** (`COMPLETED / VERIFIED`, Commit `161f3dc`, 29/29 Phase 8D tests PASS + Manual Playtest PASS; Threat Budget formula final `ceil(wave / 5) * 200` untuk Wave 1–100, TC-based 90/10 Basic/Elite allocation, one-family-per-wave, Boss Wave kelipatan 10 dengan delayed spawn `<= 50%` remaining regular threat, Hidden Stage internal `Stage 1..10` tidak player-facing, deterministic seed, lane distribution `LEFT/CENTER/RIGHT`, arrival timing terpisah, dan full default gameplay wiring tanpa legacy wave authority).
+  - **Phase 8E — Content Integration**: **PASS** (`COMPLETED / VERIFIED`, Commit `33a3d92`, 24/24 Phase 8E tests PASS + Manual Playtest PASS; Enemy `DEF`/`MDEF` mitigation termasuk Orc Berserker/Crystal Golem/Dullahan Aura, Bloodwing Bat proportional & Wall Blood Drain, `ResourceLedger` classified Monster Cores + per-ID Monster Materials atomic settlement, auto-resolve reward parity, dynamic Phase 8 Focus Target, Battle/Preview/Result UI metadata + precomputed single-roll tactical gear loss, Hero content stats flow, dan single `_ensure_content_registry()` lazy init).
+  - **Phase 8F — Content Balance & Verification**: **PASS** (`COMPLETED / VERIFIED`, Commit `2135c5c`, 24/24 Phase 8F tests PASS; audit menyeluruh lintas 8A–8E dengan 0 bug kontrak, `KEEP CURRENT BALANCE` + catatan `BALANCE CANDIDATES — FUTURE`, simulasi 100-wave deterministik, validasi penuh `ContentRegistry`, dan Phase 8 Exit Gate).
+- **Ringkasan Verifikasi Phase 8**:
+  - **150/150** dedicated Phase 8 tests PASS (`8A` 21/21, `8B` 24/24, `8C` 28/28, `8D` 29/29, `8E` 24/24, `8F` 24/24)
+  - **Full Regression**: **40/40** unit & integration suites PASS — **1.592/1.592** tests PASS (`0 FAILED`, `0 LEAKS`)
+  - **Smoke Playtest** (`tests/test_playtest_smoke.gd`): **ALL PASS** (`0 ERRORS`)
+  - **Manual Playtest**: **PASS** untuk seluruh sub-fase yang memerlukan manual verification (`8B`, `8C`, `8D`, `8E`)
+  - **Phase 8 resmi DITUTUP (`COMPLETED / CLOSED`)**.
 
 ## Phase 9 — Visual / UI / Pixel Art Integration
-- **Status**: LOCKED
-- **Tujuan**: Integrasi aset visual final, UI polish, animasi tempur/serangan, vfx, sfx, dan shader.
+- **Status**: **LOCKED / NOT STARTED**
+- **Dependency / Gate**:
+  - Phase 8 — Content Implementation selesai (`COMPLETED / CLOSED`).
+  - Memerlukan **Design Gate / explicit approval** dari developer sebelum implementasi dimulai.
+- **Tujuan**: Integrasi aset visual final, UI polish, animasi tempur/serangan, vfx, sfx, dan shader (belum dimulai).
 
 ## Phase 10 — Save/Load, Mobile Optimization & Polish
-- **Status**: LOCKED
+- **Status**: **LOCKED**
 - **Tujuan**: Sistem penyimpanan data, optimasi performa mobile Android, pengujian build, dan final polishing.
