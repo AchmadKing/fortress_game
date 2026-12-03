@@ -78,9 +78,17 @@ func _init(
 		
 	target_enemy_id = p_target_enemy.strip_edges()
 	target_enemy_type = target_enemy_id
-	if target_enemy_id.is_empty() and (p_target.begins_with("enemy_") or p_target.begins_with("group_") or (p_target.to_upper() in ["GOBLIN_SWARM", "ORC_FRONTLINE", "GOBLIN_ARCHER", "TROLL_TANK", "SIEGE_MONSTER", "FLYING_BYPASS"])):
-		target_enemy_id = p_target
-		target_enemy_type = p_target
+	var p_target_lower: String = p_target.strip_edges().to_lower()
+	var p_target_upper: String = p_target.strip_edges().to_upper()
+	if target_enemy_id.is_empty() and (
+		p_target_lower.begins_with("enemy.")
+		or p_target_lower.begins_with("boss.")
+		or p_target_lower.begins_with("enemy_")
+		or p_target_lower.begins_with("group_")
+		or (p_target_upper in ["BOSS", "GOBLIN_SWARM", "ORC_FRONTLINE", "GOBLIN_ARCHER", "TROLL_TANK", "SIEGE_MONSTER", "FLYING_BYPASS", "MINION", "RAIDER", "BRUTE", "FLYER", "SIEGE"])
+	):
+		target_enemy_id = p_target.strip_edges()
+		target_enemy_type = target_enemy_id
 		
 	target_entity_id = p_target_entity.strip_edges()
 	if target_entity_id.is_empty() and (p_target.begins_with("comp_") or p_target == "party_1" or p_target == "party_2" or p_target.begins_with("hero_")):

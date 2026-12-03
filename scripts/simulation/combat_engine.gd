@@ -20,6 +20,10 @@ const DeploymentCompositionScript = preload("res://scripts/domain/model/deployme
 const CommanderCommandScript = preload("res://scripts/domain/command/commander_command.gd")
 const MonsterTaxonomyScript = preload("res://scripts/domain/content/monster_taxonomy.gd")
 const BossContentDataScript = preload("res://scripts/domain/content/boss_content_data.gd")
+const Phase8BMonsterCatalogScript = preload("res://scripts/domain/content/phase8b_monster_catalog.gd")
+
+# Phase 8E: Defensive Mitigation Scaling Constant (selaras konvensi hiperbolik armor benteng / hero def_factor)
+const ENEMY_DEFENSE_MITIGATION_K: float = 100.0
 
 # Phase 6B: Canonical Simulation Speed Constants
 const SPEED_1X: float = 1.0
@@ -177,6 +181,8 @@ func step_simulation_tick(current_tick: int, battle_context: Dictionary = {}) ->
 
 		var def_power: Dictionary = _calculate_tactical_zone_defender_power(deps_in_this_tz, heroes_in_this_tz, canonical_z, commander_intents)
 		var total_atk: float = float(def_power.get("total_atk", 0.0))
+		var physical_atk: float = float(def_power.get("physical_atk", total_atk))
+		var magic_atk: float = float(def_power.get("magic_atk", 0.0))
 		var total_def: float = float(def_power.get("total_def", 0.0))
 		var total_soldiers: int = int(def_power.get("total_soldiers", 0))
 		var has_living_defenders: bool = (total_soldiers > 0) or (not heroes_in_this_tz.is_empty())
@@ -192,24 +198,37 @@ func step_simulation_tick(current_tick: int, battle_context: Dictionary = {}) ->
 
 			var primary_target: EnemyGroup = null
 			if not focus_target.is_empty():
+				# Phase 8E: Cocokkan content_id Phase 8 terlebih dahulu (case-insensitive) sebelum fallback legacy
 				for eg in living_in_tz:
-					if eg.enemy_type == focus_target or eg.group_id == focus_target:
+					if not eg.content_id.is_empty() and eg.content_id.to_upper().strip_edges() == focus_target:
 						primary_target = eg
 						break
+				if primary_target == null:
+					for eg in living_in_tz:
+						if eg.enemy_type.to_upper().strip_edges() == focus_target \
+							or eg.group_id.to_upper().strip_edges() == focus_target \
+							or (focus_target == "BOSS" and (eg.is_boss or eg.monster_class == MonsterTaxonomyScript.CLASS_BOSS)):
+							primary_target = eg
+							break
 
+			var phys_ratio: float = clampf(physical_atk / total_atk, 0.0, 1.0)
+			var magic_ratio: float = clampf(magic_atk / total_atk, 0.0, 1.0)
 			var dmg_pool: int = maxi(1, int(ceil(total_atk * 0.25)))
 			if primary_target != null:
-				_apply_tick_damage_to_group(primary_target, dmg_pool, battle_seed, next_tick, canonical_z, tz, events)
+				_apply_tick_damage_to_group(primary_target, dmg_pool, battle_seed, next_tick, canonical_z, tz, events, enemy_groups, phys_ratio, magic_ratio)
 			else:
 				var share: int = maxi(1, dmg_pool / living_in_tz.size())
 				for eg in living_in_tz:
-					_apply_tick_damage_to_group(eg, share, battle_seed, next_tick, canonical_z, tz, events)
+					_apply_tick_damage_to_group(eg, share, battle_seed, next_tick, canonical_z, tz, events, enemy_groups, phys_ratio, magic_ratio)
 
 		# Recalculate living enemy pressure after defender volley (memperhitungkan aura & Phase 2/Berserk)
 		var surviving_press: int = 0
+		var group_press_map: Dictionary = {}
 		for eg in living_in_tz:
 			if not eg.is_defeated():
-				surviving_press += _calculate_single_group_pressure_with_context(eg, enemy_groups)
+				var g_press: int = _calculate_single_group_pressure_with_context(eg, enemy_groups)
+				group_press_map[eg.group_id] = g_press
+				surviving_press += g_press
 
 		# B. Tekanan musuh terhadap player unit (jika ada) atau langsung ke WALL (jika rear zone 4..6 kosong)
 		if surviving_press > 0:
@@ -217,19 +236,23 @@ func step_simulation_tick(current_tick: int, battle_context: Dictionary = {}) ->
 			var net_press: int = maxi(0, surviving_press - absorbed)
 
 			if has_living_defenders:
-				# Blood Drain (Bloodwing Bat): heal berdasarkan damage aktual setelah mitigasi
+				# Blood Drain (Bloodwing Bat): heal HANYA dari damage aktual pasca-mitigasi yang dihasilkan grup ini sendiri
 				if net_press > 0:
 					for eg in living_in_tz:
 						if not eg.is_defeated() and eg.blood_drain_ratio > 0.0:
-							var healed: int = eg.apply_blood_drain(net_press)
-							if healed > 0:
-								events.append({
-									"type": "BLOOD_DRAIN_HEAL",
-									"group_id": eg.group_id,
-									"healed": healed,
-									"actual_damage": net_press,
-									"tick": next_tick
-								})
+							var my_press: int = int(group_press_map.get(eg.group_id, 0))
+							if my_press > 0:
+								var my_actual_dmg: int = net_press if my_press == surviving_press else int(floor(float(net_press) * (float(my_press) / float(maxi(1, surviving_press)))))
+								var healed: int = eg.apply_blood_drain(my_actual_dmg)
+								if healed > 0:
+									events.append({
+										"type": "BLOOD_DRAIN_HEAL",
+										"group_id": eg.group_id,
+										"target": "DEFENDER",
+										"healed": healed,
+										"actual_damage": my_actual_dmg,
+										"tick": next_tick
+									})
 				# Enemy engages player unit in this zone (tidak memotong Wall selama di-intercept defender)
 				if total_soldiers > 0 and net_press > 0:
 					var acc_key: String = "ZONE_%d" % tz
@@ -297,6 +320,22 @@ func step_simulation_tick(current_tick: int, battle_context: Dictionary = {}) ->
 						"destroyed": fortress.is_destroyed(),
 						"tick": next_tick
 					})
+					# Blood Drain saat mengenai Wall: heal HANYA dari porsi actual_wall_dmg yang dihasilkan grup ini sendiri
+					for eg in living_in_tz:
+						if not eg.is_defeated() and eg.blood_drain_ratio > 0.0:
+							var my_press_w: int = int(group_press_map.get(eg.group_id, 0))
+							if my_press_w > 0:
+								var my_wall_dmg: int = actual_wall_dmg if my_press_w == surviving_press else int(floor(float(actual_wall_dmg) * (float(my_press_w) / float(maxi(1, surviving_press)))))
+								var healed_w: int = eg.apply_blood_drain(my_wall_dmg)
+								if healed_w > 0:
+									events.append({
+										"type": "BLOOD_DRAIN_HEAL",
+										"group_id": eg.group_id,
+										"target": "WALL",
+										"healed": healed_w,
+										"actual_damage": my_wall_dmg,
+										"tick": next_tick
+									})
 
 	# 2B. Phase 8B Delayed Boss Spawn (remaining_threat <= initial_threat_budget * threshold, tepat 1x per battle)
 	var boss_spawned_now: bool = false
@@ -394,6 +433,16 @@ func step_simulation_tick(current_tick: int, battle_context: Dictionary = {}) ->
 	}
 
 
+## Mitigasi pertahanan deterministik (Phase 8E) menggunakan konvensi hiperbolik existing:
+## mitigated = max(1, floor(raw_damage * (K / (K + defense_value)))), K = 100.0
+static func calculate_mitigated_damage(raw_damage: int, defense_value: float) -> int:
+	if raw_damage <= 0:
+		return 0
+	var def_clamped: float = maxf(0.0, defense_value)
+	var factor: float = ENEMY_DEFENSE_MITIGATION_K / (ENEMY_DEFENSE_MITIGATION_K + def_clamped)
+	return maxi(1, int(floor(float(raw_damage) * factor)))
+
+
 func _apply_tick_damage_to_group(
 	eg: EnemyGroup,
 	dmg_amount: int,
@@ -401,10 +450,34 @@ func _apply_tick_damage_to_group(
 	next_tick: int,
 	canonical_z: String,
 	tz: int,
-	events: Array[Dictionary]
+	events: Array[Dictionary],
+	all_groups: Array = [],
+	physical_ratio: float = 1.0,
+	magic_ratio: float = 0.0
 ) -> void:
+	var final_dmg: int = dmg_amount
+	# Phase 8E: Terapkan mitigasi DEF (fisik) dan MDEF (sihir) untuk musuh konten Phase 8 (content_id != "").
+	# Grup legacy (content_id == "") tetap mempertahankan perilaku Phase 6E tanpa perubahan.
+	if final_dmg > 0 and not eg.content_id.is_empty():
+		var eff: Dictionary = eg.get_effective_combat_stats(all_groups)
+		var eff_def_f: float = float(eg.base_def_per_unit) * float(eff.get("def_multiplier", 1.0))
+		var eff_mdef_f: float = float(eg.base_mdef_per_unit) * float(eff.get("mdef_multiplier", 1.0))
+		var p_ratio: float = clampf(physical_ratio, 0.0, 1.0)
+		var m_ratio: float = clampf(magic_ratio, 0.0, 1.0)
+		if p_ratio + m_ratio <= 0.0001:
+			p_ratio = 1.0
+			m_ratio = 0.0
+		var raw_magic: int = int(round(float(final_dmg) * m_ratio))
+		var raw_phys: int = maxi(0, final_dmg - raw_magic)
+		var mitigated_total: int = 0
+		if raw_phys > 0:
+			mitigated_total += calculate_mitigated_damage(raw_phys, eff_def_f)
+		if raw_magic > 0:
+			mitigated_total += calculate_mitigated_damage(raw_magic, eff_mdef_f)
+		final_dmg = maxi(1, mitigated_total)
+
 	if eg.max_resurrections > 0 or eg.phase_2_atk_bonus > 0.0 or eg.phase_2_aspd_bonus > 0.0:
-		var m_res: Dictionary = eg.apply_damage_with_mechanics(dmg_amount, battle_seed, next_tick)
+		var m_res: Dictionary = eg.apply_damage_with_mechanics(final_dmg, battle_seed, next_tick)
 		if bool(m_res.get("resurrected", false)):
 			events.append({
 				"type": "ENEMY_RESURRECTED",
@@ -431,7 +504,7 @@ func _apply_tick_damage_to_group(
 				"tick": next_tick
 			})
 	else:
-		eg.apply_damage(dmg_amount)
+		eg.apply_damage(final_dmg)
 		if eg.is_defeated():
 			events.append({
 				"type": "ENEMY_DEFEATED",
@@ -565,7 +638,8 @@ func _calculate_tactical_zone_defender_power(
 				total_atk += float(c.count) * base_atk * formation_atk_mod
 				total_def += float(c.count) * base_def * formation_def_mod
 
-	var party_hero_atk: float = 0.0
+	var party_hero_physical_atk: float = 0.0
+	var party_hero_magic_atk: float = 0.0
 	var party_hero_def: float = 0.0
 	var party_ids: Array = []
 	for h in heroes_in_zone:
@@ -575,19 +649,27 @@ func _calculate_tactical_zone_defender_power(
 	for h in heroes_in_zone:
 		if h is HeroModel and (h as HeroModel).is_alive:
 			var hero: HeroModel = h as HeroModel
-			party_hero_atk += float(hero.get_effective_atk(party_ids))
+			var h_atk: float = float(hero.get_effective_atk(party_ids))
+			if hero.role == HeroModel.ROLE_MAGE or hero.role == HeroModel.ROLE_PRIEST:
+				party_hero_magic_atk += h_atk
+			else:
+				party_hero_physical_atk += h_atk
 			party_hero_def += float(hero.get_effective_def())
 
 	var auras: Dictionary = calculate_party_auras(heroes_in_zone, canonical_zone)
 	var atk_mult: float = float(auras.get("atk_multiplier", 1.0))
 	var def_mult: float = float(auras.get("def_multiplier", 1.0))
 
-	total_atk = (total_atk + party_hero_atk) * atk_mult
+	var physical_atk_final: float = (total_atk + party_hero_physical_atk) * atk_mult
+	var magic_atk_final: float = party_hero_magic_atk * atk_mult
+	total_atk = physical_atk_final + magic_atk_final
 	total_def = (total_def + party_hero_def) * def_mult
 
 	return {
 		"zone": canonical_zone,
 		"total_atk": total_atk,
+		"physical_atk": physical_atk_final,
+		"magic_atk": magic_atk_final,
 		"total_def": total_def,
 		"total_soldiers": total_soldiers,
 		"frontline_present": frontline_present
@@ -1103,21 +1185,47 @@ func simulate_battle(population: PopulationModel, heroes: Array, warehouse_equip
 
 	var defeated_enemies: Dictionary = {}
 	var cores_by_class: Dictionary = {}
+	var materials_by_id: Dictionary = {}
 	if is_victory:
 		defeated_enemies = (wave["enemies"] as Dictionary).duplicate(true)
 		if is_phase8d_wave:
+			var b_id: String = str(wave.get("basic_enemy_id", "")).strip_edges()
 			var b_cnt: int = maxi(0, int(wave.get("basic_count", 0)))
+			var e_id: String = str(wave.get("elite_enemy_id", "")).strip_edges()
 			var e_cnt: int = maxi(0, int(wave.get("elite_count", 0)))
 			var boss_cnt: int = 1 if bool(wave.get("is_boss_wave", false)) else 0
-			if boss_cnt > 0:
-				var boss_id: String = str(wave.get("boss_ref", "boss.dullahan"))
-				if not boss_id.is_empty():
-					defeated_enemies[boss_id] = boss_cnt
-			cores_by_class = {
-				MonsterTaxonomyScript.CORE_BASIC: b_cnt,
-				MonsterTaxonomyScript.CORE_ELITE: e_cnt,
-				MonsterTaxonomyScript.CORE_BOSS: boss_cnt
-			}
+			var boss_id: String = str(wave.get("boss_ref", Phase8BMonsterCatalogScript.ID_BOSS_DULLAHAN)).strip_edges()
+			if boss_cnt > 0 and not boss_id.is_empty():
+				defeated_enemies[boss_id] = boss_cnt
+
+			# Gunakan katalog otoritatif Phase 8B + calculate_classified_battle_rewards() (tanpa sistem reward paralel)
+			var p8_reg = Phase8BMonsterCatalogScript.create_populated_registry()
+			var auto_records: Array = []
+			if not b_id.is_empty() and b_cnt > 0:
+				var b_data = p8_reg.get_enemy(b_id)
+				if b_data != null:
+					var b_eg: EnemyGroup = EnemyGroupScript.from_enemy_content("auto_basic", b_data, b_cnt)
+					b_eg.quantity = 0
+					b_eg.current_hp_pool = 0
+					auto_records.append({"group": b_eg, "initial_quantity": b_cnt})
+			if not e_id.is_empty() and e_cnt > 0:
+				var e_data = p8_reg.get_enemy(e_id)
+				if e_data != null:
+					var e_eg: EnemyGroup = EnemyGroupScript.from_enemy_content("auto_elite", e_data, e_cnt)
+					e_eg.quantity = 0
+					e_eg.current_hp_pool = 0
+					auto_records.append({"group": e_eg, "initial_quantity": e_cnt})
+			if boss_cnt > 0 and not boss_id.is_empty():
+				var boss_data = p8_reg.get_boss(boss_id)
+				if boss_data != null:
+					var boss_eg: EnemyGroup = EnemyGroupScript.from_boss_content("auto_boss", boss_data)
+					boss_eg.quantity = 0
+					boss_eg.current_hp_pool = 0
+					auto_records.append({"group": boss_eg, "initial_quantity": 1})
+
+			var classified_auto: Dictionary = calculate_classified_battle_rewards(auto_records, true, fortress.is_destroyed())
+			cores_by_class = (classified_auto.get("monster_cores", {}) as Dictionary).duplicate(true)
+			materials_by_id = (classified_auto.get("monster_materials", {}) as Dictionary).duplicate(true)
 	else:
 		if is_phase8d_wave:
 			defeated_enemies = {}
@@ -1126,6 +1234,7 @@ func simulate_battle(population: PopulationModel, heroes: Array, warehouse_equip
 				MonsterTaxonomyScript.CORE_ELITE: 0,
 				MonsterTaxonomyScript.CORE_BOSS: 0
 			}
+			materials_by_id = {}
 		else:
 			defeated_enemies = {
 				"MINION": minions_killed_ranged + minions_killed_melee,
@@ -1147,6 +1256,11 @@ func simulate_battle(population: PopulationModel, heroes: Array, warehouse_equip
 		is_victory,
 		fortress.is_destroyed()
 	)
+	var agg_core_final: int = int(rewards.get("loot_monster_core", 0))
+	if is_phase8d_wave and is_victory and not fortress.is_destroyed():
+		agg_core_final = int(cores_by_class.get(MonsterTaxonomyScript.CORE_BASIC, 0)) \
+			+ int(cores_by_class.get(MonsterTaxonomyScript.CORE_ELITE, 0)) \
+			+ int(cores_by_class.get(MonsterTaxonomyScript.CORE_BOSS, 0))
 
 	return {
 		"victory": is_victory,
@@ -1165,9 +1279,10 @@ func simulate_battle(population: PopulationModel, heroes: Array, warehouse_equip
 		"casualties": casualties,
 		"breach_threat": breach_threat,
 		"loot_gold": int(rewards.get("loot_gold", 0)),
-		"loot_monster_core": int(rewards.get("loot_monster_core", 0)),
+		"loot_monster_core": agg_core_final,
 		"loot_monster_material": int(rewards.get("loot_monster_material", 0)),
 		"monster_cores_by_class": cores_by_class,
+		"monster_materials_by_id": materials_by_id,
 		"exp_per_hero": exp_gained_per_hero,
 		"battle_exp_total": total_battle_exp,
 		"exp_distribution": exp_distribution,

@@ -882,6 +882,30 @@ func get_monster_materials() -> int:
 	return coordinator.get_monster_materials()
 
 
+func get_classified_monster_cores() -> Dictionary:
+	if coordinator == null:
+		return {}
+	return coordinator.get_classified_monster_cores()
+
+
+func get_classified_monster_core(core_type: String) -> int:
+	if coordinator == null:
+		return 0
+	return coordinator.get_classified_monster_core(core_type)
+
+
+func get_monster_materials_by_id() -> Dictionary:
+	if coordinator == null:
+		return {}
+	return coordinator.get_monster_materials_by_id()
+
+
+func get_monster_material_count(material_id: String) -> int:
+	if coordinator == null:
+		return 0
+	return coordinator.get_monster_material_count(material_id)
+
+
 func get_basic_materials() -> int:
 	if coordinator == null:
 		return 0

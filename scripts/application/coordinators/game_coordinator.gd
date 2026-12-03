@@ -122,6 +122,7 @@ var _battle_boss_approach_distance: int = 2
 var _battle_initial_threat_budget: float = 0.0
 var _battle_boss_spawn_threshold_ratio: float = 0.50
 var _battle_wave_seed: int = 12345
+var _pending_tactical_equipment_resolution: Dictionary = {}
 
 
 func _init(initial_state: GameStateSnapshot = null, runner: SimulationRunner = null) -> void:
@@ -803,7 +804,7 @@ func settle_battle_rewards(custom_result: Dictionary = {}) -> bool:
 		push_warning("Battle reward settlement ditolak: ID settlement '%s' sudah terdaftar" % s_id)
 		return false
 
-	# 4. Validasi nilai non-negatif
+	# 4. Validasi nilai non-negatif & data terklasifikasi Phase 8E
 	var gold: int = int(result_to_settle.get("loot_gold", 0))
 	var core: int = int(result_to_settle.get("loot_monster_core", 0))
 	var mat: int = int(result_to_settle.get("loot_monster_material", 0))
@@ -812,14 +813,23 @@ func settle_battle_rewards(custom_result: Dictionary = {}) -> bool:
 		push_warning("Battle reward settlement ditolak: Nilai reward tidak boleh negatif")
 		return false
 
-	var credit_dict: Dictionary = {
-		ResourceLedger.RESOURCE_GOLD: gold,
-		ResourceLedger.RESOURCE_MONSTER_CORE: core,
-		ResourceLedger.RESOURCE_MONSTER_MATERIAL: mat
-	}
+	var cores_by_class: Dictionary = {}
+	if result_to_settle.get("monster_cores_by_class", null) is Dictionary:
+		cores_by_class = (result_to_settle["monster_cores_by_class"] as Dictionary).duplicate(true)
+	var materials_by_id: Dictionary = {}
+	if result_to_settle.get("monster_materials_by_id", null) is Dictionary:
+		materials_by_id = (result_to_settle["monster_materials_by_id"] as Dictionary).duplicate(true)
 
-	# 5. Atomic settlement via Phase 7A Resource Authority
-	var success: bool = add_resources(credit_dict)
+	# 5. Atomic settlement via Phase 7A/8E ResourceLedger Authority
+	var success: bool = false
+	if _resource_ledger != null:
+		success = _resource_ledger.settle_classified_battle_loot(
+			gold,
+			cores_by_class,
+			materials_by_id,
+			core,
+			mat
+		)
 	if success:
 		_settled_battle_ids[s_id] = true
 		result_to_settle["is_settled"] = true
@@ -827,8 +837,30 @@ func settle_battle_rewards(custom_result: Dictionary = {}) -> bool:
 			var last_s_id: String = str(_last_battle_result.get("settlement_id", ""))
 			if last_s_id.is_empty() or last_s_id == s_id:
 				_last_battle_result["is_settled"] = true
+		_update_snapshot()
+		state_changed.emit(_current_state.clone())
 
 	return success
+
+
+func get_classified_monster_cores() -> Dictionary:
+	return _resource_ledger.get_all_classified_monster_cores() if _resource_ledger != null else {
+		ResourceLedger.CORE_BASIC: 0,
+		ResourceLedger.CORE_ELITE: 0,
+		ResourceLedger.CORE_BOSS: 0
+	}
+
+
+func get_classified_monster_core(core_type: String) -> int:
+	return _resource_ledger.get_classified_monster_core(core_type) if _resource_ledger != null else 0
+
+
+func get_monster_materials_by_id() -> Dictionary:
+	return _resource_ledger.get_all_monster_materials_by_id() if _resource_ledger != null else {}
+
+
+func get_monster_material_count(material_id: String) -> int:
+	return _resource_ledger.get_monster_material_by_id(material_id) if _resource_ledger != null else 0
 
 
 # ==============================================================================
@@ -2897,6 +2929,44 @@ func _finalize_tactical_battle(is_victory: bool, is_wall_destroyed: bool) -> voi
 		if _population != null:
 			_population.morale = clampi(_population.morale - 12, 30, 150)
 
+	# Precompute deterministic tactical soldier equipment loss/damage ONCE (tanpa double-roll di proceed_from_result)
+	_pending_tactical_equipment_resolution = {}
+	var pre_eq_lost: int = 0
+	var pre_eq_damaged: int = 0
+	if not _active_deployments.is_empty():
+		var surviving_returns: Array = []
+		var damaged_returns: Array = []
+		var battle_seed_eq: int = _session_seed + _current_wave_num
+		for comp in _active_deployments:
+			if comp is DeploymentComposition:
+				var c: DeploymentComposition = comp as DeploymentComposition
+				var init_cnt: int = int(_battle_initial_deployment_counts.get(c.composition_id, c.count))
+				var group_survivors: int = clampi(c.count, 0, init_cnt)
+				var group_deaths: int = maxi(0, init_cnt - group_survivors)
+				var carried_slots: Array[String] = [c.primary_weapon]
+				if c.secondary_weapon != "NONE":
+					carried_slots.append(c.secondary_weapon)
+				if c.armor != "NONE":
+					carried_slots.append(c.armor)
+				if group_survivors > 0:
+					for slot_type in carried_slots:
+						surviving_returns.append({"slot_type": slot_type, "quantity": group_survivors})
+				if group_deaths > 0:
+					for i in range(group_deaths):
+						for slot_type in carried_slots:
+							var roll: float = _combat_engine._seeded_float(battle_seed_eq, slot_type, i * 17)
+							if roll < 0.35:
+								pre_eq_lost += 1
+							else:
+								pre_eq_damaged += 1
+								damaged_returns.append({"slot_type": slot_type, "quantity": 1})
+		_pending_tactical_equipment_resolution = {
+			"surviving_returns": surviving_returns,
+			"damaged_returns": damaged_returns,
+			"equipment_lost": pre_eq_lost,
+			"equipment_damaged": pre_eq_damaged
+		}
+
 	var settlement_id: String = "wave_%d_tactical_seed_%d" % [_current_wave_num, _session_seed + _current_wave_num]
 	_last_battle_result = {
 		"victory": is_victory and (not is_wall_destroyed),
@@ -2923,8 +2993,8 @@ func _finalize_tactical_battle(is_victory: bool, is_wall_destroyed: bool) -> voi
 		"exp_per_hero": exp_per_hero,
 		"battle_exp_total": total_battle_exp,
 		"exp_distribution": exp_distribution,
-		"equipment_lost": 0,
-		"equipment_damaged": 0,
+		"equipment_lost": pre_eq_lost,
+		"equipment_damaged": pre_eq_damaged,
 		"heroes_killed": _battle_heroes_killed.duplicate(),
 		"heroes_survived": surviving_hero_ids,
 		"settlement_id": settlement_id,
@@ -3033,50 +3103,59 @@ func proceed_from_result() -> bool:
 			_population.apply_casualties(casualties)
 
 		if not _active_deployments.is_empty():
-			var remaining_deaths: Dictionary = casualties.duplicate(true)
-			var battle_seed: int = _session_seed + _current_wave_num
-			
-			for comp in _active_deployments:
-				if comp is DeploymentComposition:
-					var c: DeploymentComposition = comp as DeploymentComposition
-					var group_deaths: int = 0
-					var group_survivors: int = 0
-					if was_tactical_resolved:
-						var init_cnt: int = int(_battle_initial_deployment_counts.get(c.composition_id, c.count))
-						group_survivors = clampi(c.count, 0, init_cnt)
-						group_deaths = maxi(0, init_cnt - group_survivors)
-					else:
-						var role_deaths: int = int(remaining_deaths.get(c.resolved_role, 0))
-						group_deaths = mini(c.count, role_deaths)
-						group_survivors = c.count - group_deaths
-						remaining_deaths[c.resolved_role] = role_deaths - group_deaths
-					
-					var carried_slots: Array[String] = [c.primary_weapon]
-					if c.secondary_weapon != "NONE":
-						carried_slots.append(c.secondary_weapon)
-					if c.armor != "NONE":
-						carried_slots.append(c.armor)
+			if was_tactical_resolved and not _pending_tactical_equipment_resolution.is_empty():
+				# Terapkan hasil precompute taktis tepat 1x (tanpa double-roll)
+				for sr in _pending_tactical_equipment_resolution.get("surviving_returns", []):
+					_return_equipment_to_warehouse(EquipmentModel.new(str(sr["slot_type"]), 1, 100, int(sr["quantity"])))
+				for dr in _pending_tactical_equipment_resolution.get("damaged_returns", []):
+					_return_equipment_to_warehouse(EquipmentModel.new(str(dr["slot_type"]), 1, 60, int(dr["quantity"])))
+				_pending_tactical_equipment_resolution = {}
+			else:
+				var remaining_deaths: Dictionary = casualties.duplicate(true)
+				var battle_seed: int = _session_seed + _current_wave_num
+				
+				for comp in _active_deployments:
+					if comp is DeploymentComposition:
+						var c: DeploymentComposition = comp as DeploymentComposition
+						var group_deaths: int = 0
+						var group_survivors: int = 0
+						if was_tactical_resolved:
+							var init_cnt: int = int(_battle_initial_deployment_counts.get(c.composition_id, c.count))
+							group_survivors = clampi(c.count, 0, init_cnt)
+							group_deaths = maxi(0, init_cnt - group_survivors)
+						else:
+							var role_deaths: int = int(remaining_deaths.get(c.resolved_role, 0))
+							group_deaths = mini(c.count, role_deaths)
+							group_survivors = c.count - group_deaths
+							remaining_deaths[c.resolved_role] = role_deaths - group_deaths
 						
-					# 1. Prajurit Selamat: Durability = 100% (usable), kembali ke gudang tanpa aus
-					if group_survivors > 0:
-						for slot_type in carried_slots:
-							_return_equipment_to_warehouse(EquipmentModel.new(slot_type, 1, 100, group_survivors))
+						var carried_slots: Array[String] = [c.primary_weapon]
+						if c.secondary_weapon != "NONE":
+							carried_slots.append(c.secondary_weapon)
+						if c.armor != "NONE":
+							carried_slots.append(c.armor)
 							
-					# 2. Prajurit Gugur (Casualty Equipment Resolution):
-					# 35% DESTROYED (hilang permanen) | 65% DAMAGED (kembali ke gudang dengan durabilitas 60, non-usable)
-					if group_deaths > 0:
-						for i in range(group_deaths):
+						# 1. Prajurit Selamat: Durability = 100% (usable), kembali ke gudang tanpa aus
+						if group_survivors > 0:
 							for slot_type in carried_slots:
-								var roll: float = _combat_engine._seeded_float(battle_seed, slot_type, i * 17)
-								if roll < 0.35:
-									# Destroyed permanen (tidak dikembalikan ke gudang)
-									pass
-								else:
-									# Damaged: durabilitas 60 (aus 40), non-usable sampai diperbaiki di Pandai Besi
-									_return_equipment_to_warehouse(EquipmentModel.new(slot_type, 1, 60, 1))
+								_return_equipment_to_warehouse(EquipmentModel.new(slot_type, 1, 100, group_survivors))
+								
+						# 2. Prajurit Gugur (Casualty Equipment Resolution):
+						# 35% DESTROYED (hilang permanen) | 65% DAMAGED (kembali ke gudang dengan durabilitas 60, non-usable)
+						if group_deaths > 0:
+							for i in range(group_deaths):
+								for slot_type in carried_slots:
+									var roll: float = _combat_engine._seeded_float(battle_seed, slot_type, i * 17)
+									if roll < 0.35:
+										# Destroyed permanen (tidak dikembalikan ke gudang)
+										pass
+									else:
+										# Damaged: durabilitas 60 (aus 40), non-usable sampai diperbaiki di Pandai Besi
+										_return_equipment_to_warehouse(EquipmentModel.new(slot_type, 1, 60, 1))
 
 			_active_deployments.clear()
 			_last_processed_equipment.clear()
+			_pending_tactical_equipment_resolution = {}
 
 		# Kembalikan seluruh prajurit hidup ke kolam prajurit benteng
 		_available_soldiers = _population.get_total_soldiers()
@@ -3784,6 +3863,7 @@ func _init_default_domain_models() -> void:
 	_battle_initial_threat_budget = 0.0
 	_battle_boss_spawn_threshold_ratio = WaveGenerator.DEFAULT_BOSS_SPAWN_THRESHOLD_RATIO
 	_battle_wave_seed = _session_seed
+	_pending_tactical_equipment_resolution = {}
 
 	_heroes = []
 	var h1 := HeroModel.new("hero_alder", "Alder Ironclad", 1, 4, HeroRole.KNIGHT, HeroLifecycleState.ROSTER_ACTIVE)
@@ -3921,7 +4001,9 @@ func _update_snapshot() -> void:
 		}
 
 	if _resource_ledger != null:
-		_current_state.resources_data = _resource_ledger.to_dictionary()
+		_current_state.resources_data = _resource_ledger.get_all_resources()
+		_current_state.classified_monster_cores_data = _resource_ledger.get_all_classified_monster_cores()
+		_current_state.monster_materials_by_id_data = _resource_ledger.get_all_monster_materials_by_id()
 	if _merchant != null:
 		_current_state.merchant_data = _merchant.to_dictionary()
 
@@ -3957,6 +4039,8 @@ func _update_snapshot() -> void:
 				"hero_id": hero.hero_id,
 				"content_id": hero.content_id,
 				"hero_name": hero.hero_name,
+				"hero_title": hero.hero_title,
+				"archetype": hero.archetype,
 				"role": hero.role,
 				"lifecycle_state": hero.lifecycle_state,
 				"level": hero.level,
@@ -3967,6 +4051,10 @@ func _update_snapshot() -> void:
 				"base_hp": hero.base_hp,
 				"base_atk": hero.base_atk,
 				"base_def": hero.base_def,
+				"base_mdef": hero.base_mdef,
+				"base_aspd": hero.base_aspd,
+				"attack_range": hero.attack_range,
+				"primary_content_skill_id": hero.primary_content_skill_id,
 				"level_cap": hero.get_level_cap(),
 				"can_ascend": hero.can_ascend(),
 				"ascension_cost": hero.get_ascension_cost(),
@@ -4136,6 +4224,7 @@ func init_battlefield(wave_data: Dictionary = {}) -> void:
 	_battle_heroes_killed = []
 	_battle_is_finished = false
 	_battle_victory = false
+	_pending_tactical_equipment_resolution = {}
 	_update_snapshot()
 	state_changed.emit(_current_state.clone())
 
@@ -4219,10 +4308,25 @@ func _ensure_active_phase8d_wave_content(wave_num: int = -1, seed_val: int = -1,
 func _build_phase8d_wave_dictionary(wc: WaveContentData, seed_val: int) -> Dictionary:
 	if wc == null:
 		return {}
+	var reg := _ensure_content_registry()
 	var basic_id: String = str(wc.metadata.get("basic_enemy_id", ""))
 	var basic_count: int = int(wc.metadata.get("basic_count", 0))
 	var elite_id: String = str(wc.metadata.get("elite_enemy_id", ""))
 	var elite_count: int = int(wc.metadata.get("elite_count", 0))
+	var basic_name: String = basic_id
+	var elite_name: String = elite_id
+	var boss_name: String = wc.boss_ref
+	if reg != null:
+		var b_obj = reg.get_enemy(basic_id) if not basic_id.is_empty() else null
+		if b_obj != null:
+			basic_name = b_obj.display_name
+		var e_obj = reg.get_enemy(elite_id) if not elite_id.is_empty() else null
+		if e_obj != null:
+			elite_name = e_obj.display_name
+		if wc.has_boss() and not wc.boss_ref.is_empty():
+			var boss_obj = reg.get_boss(wc.boss_ref)
+			if boss_obj != null:
+				boss_name = boss_obj.display_name
 	var enemies_map: Dictionary = {}
 	if not basic_id.is_empty() and basic_count > 0:
 		enemies_map[basic_id] = basic_count
@@ -4238,13 +4342,16 @@ func _build_phase8d_wave_dictionary(wc: WaveContentData, seed_val: int) -> Dicti
 		"used_threat": float(wc.metadata.get("used_threat", 0.0)),
 		"remainder_threat": float(wc.metadata.get("remainder_threat", 0.0)),
 		"basic_enemy_id": basic_id,
+		"basic_name": basic_name,
 		"basic_count": basic_count,
 		"basic_threat_used": float(wc.metadata.get("basic_threat_used", 0.0)),
 		"elite_enemy_id": elite_id,
+		"elite_name": elite_name,
 		"elite_count": elite_count,
 		"elite_threat_used": float(wc.metadata.get("elite_threat_used", 0.0)),
 		"is_boss_wave": wc.has_boss(),
 		"boss_ref": wc.boss_ref,
+		"boss_name": boss_name,
 		"boss_status": "PENDING" if wc.has_boss() else "NONE",
 		"seed": seed_val,
 		"lane_distribution": (wc.metadata.get("lane_distribution", {"LEFT": 0, "CENTER": 0, "RIGHT": 0}) as Dictionary).duplicate(true),
@@ -4267,19 +4374,15 @@ func get_phase8d_wave_content(wave_num: int = -1, seed_val: int = -1, config: Di
 	var eff_cfg: Dictionary = config if not config.is_empty() else _phase8d_wave_config
 	if _wave_gen == null:
 		_wave_gen = WaveGenerator.new()
-	if _content_registry == null:
-		_content_registry = Phase8BMonsterCatalog.create_populated_registry()
-		ProgressionStageData.register_default_hidden_stages(_content_registry, false)
-	return _wave_gen.generate_phase8_wave(target_w, target_seed, _content_registry, eff_cfg)
+	var reg := _ensure_content_registry()
+	return _wave_gen.generate_phase8_wave(target_w, target_seed, reg, eff_cfg)
 
 
 ## Lookup Hidden Stage internal (Stage 1..10) — INTERNAL METADATA ONLY (tidak untuk player UI).
 func get_hidden_stage_for_wave(wave_num: int = -1) -> ProgressionStageData:
 	var target_w: int = wave_num if wave_num >= 1 else _current_wave_num
-	if _content_registry == null:
-		_content_registry = Phase8BMonsterCatalog.create_populated_registry()
-		ProgressionStageData.register_default_hidden_stages(_content_registry, false)
-	return _content_registry.get_stage_for_wave(target_w)
+	var reg := _ensure_content_registry()
+	return reg.get_stage_for_wave(target_w)
 
 
 ## Menginisialisasi medan tempur taktis dengan gelombang otoritatif Phase 8D
@@ -4329,6 +4432,7 @@ func init_phase8d_battlefield(wave_num: int = -1, seed_val: int = -1, config: Di
 	_battle_heroes_killed = []
 	_battle_is_finished = false
 	_battle_victory = false
+	_pending_tactical_equipment_resolution = {}
 	_update_snapshot()
 	state_changed.emit(_current_state.clone())
 	return ctx

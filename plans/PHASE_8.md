@@ -63,9 +63,9 @@ NEXT SUB-PHASE
 | :---: | :--- | :---: | :--- |
 | **8A** | **Content Data Foundation** | `PASS` (`COMPLETED / VERIFIED`) | Fondasi data-driven murni (`ContentId`, Enemy/Boss/Hero/Wave/Hidden Stage schemas, `ContentRegistry`, validasi ketat, kompatibilitas serialisasi/snapshot, dan suite test 8A — 21/21 PASS; Full Regression 35/35 suites / 1.457 tests PASS; Smoke Playtest ALL PASS). |
 | **8B** | **Enemy & Boss Content** | `PASS` (`COMPLETED / VERIFIED`) | 5 Basic (`Goblin`, `Skeleton`, `Orc`, `Golem`, `Bat`), 5 Elite (`Goblin Warlord`, `Skeleton Knight`, `Orc Berserker`, `Crystal Golem`, `Bloodwing Bat`), 1 Boss (`Dullahan — The Headless Knight`), Monster Family/Type/Class taxonomy, Threat Cost & 90/10 composition, Boss outside Threat Budget + 50% remaining-threat trigger, Resurrection, Phase 2, Skeleton Aura, Monster Core vs separate Monster Material, 24/24 Phase 8B tests PASS + Manual Playtest PASS (Commit `aebc560`). |
-| **8C** | **Hero Content** | `IMPLEMENTED` (`PENDING MANUAL PLAYTEST`) | 6 Hero final (`Aldric — Iron Warden`, `Kael — Crimson Vanguard`, `Lyra — Windrunner`, `Elyndra — Arcane Sage`, `Seraphine — Dawn Priest`, `Riven — Shadow Hunter`), base stats baseline, star/potential (`3/5` & `3/4`), level 1 / EXP 0, content-level skill mapping ke katalog kanonikal `HeroSkill` Phase 4E, equipment restrictions selaras `HeroRole` & shared warehouse, `Phase8CHeroCatalog` terdaftar pada `ContentRegistry` tunggal, integrasi rekrutmen by stable ID yang backward-compatible, 16/16 Phase 8C tests PASS (menunggu GitHub Audit & Manual Playtest). |
-| **8D** | **Wave & Hidden Stage System** | `IMPLEMENTED / PENDING MANUAL PLAYTEST` | Threat Budget formula final `ceil(wave / 5) * 200` (Wave 1–5 = 200 ... Wave 96–100 = 4000), TC-based 90% Basic : 10% Elite allocation, one-family-per-wave, Boss Wave setiap kelipatan 10 (`Dullahan` di luar Threat Budget, delayed spawn `<= 50%` remaining live regular threat, 1x per battle), Hidden Stage internal `Stage 1..10` (`ProgressionStageData`, tidak player-facing), Wave 1–100 MVP support, deterministic seed, lane distribution (`LEFT/CENTER/RIGHT`, no defense-zone spawn), arrival timing terpisah, full default gameplay wiring (`next_day`, `inspect_wave`, `get_next_wave_intel`, `start_battle(true)`, `init_battlefield`, `execute_battle`, Benteng Preview, Battle & Debug Telemetry 100% sinkron tanpa legacy wave path), 29/29 Phase 8D tests PASS (menunggu GitHub Audit & Manual Playtest). |
-| **8E** | **Content Integration** | `LOCKED` | Integrasi konten 8B–8D ke existing systems: `WaveGenerator`, `CombatEngine`, enemy spawning, hero roster & recruitment, Wave Preview, Day progression, Economy rewards, Monster Core, Threat Budget, dan Battle Result tanpa rewrite engine. |
+| **8C** | **Hero Content** | `PASS` (`COMPLETED / VERIFIED`) | 6 Hero final (`Aldric — Iron Warden`, `Kael — Crimson Vanguard`, `Lyra — Windrunner`, `Elyndra — Arcane Sage`, `Seraphine — Dawn Priest`, `Riven — Shadow Hunter`), base stats baseline, star/potential (`3/5` & `3/4`), level 1 / EXP 0, content-level skill mapping ke katalog kanonikal `HeroSkill` Phase 4E, authoritative equipment restrictions selaras `HeroRole` & shared warehouse (termasuk Lyra/Riven Archer), default runtime recruitment Phase 8C tanpa `recruit_knight`, 28/28 Phase 8C tests PASS + Manual Playtest PASS (Commit `c6ea339`). |
+| **8D** | **Wave & Hidden Stage System** | `PASS` (`COMPLETED / VERIFIED`) | Threat Budget formula final `ceil(wave / 5) * 200` (Wave 1–5 = 200 ... Wave 96–100 = 4000), TC-based 90% Basic : 10% Elite allocation, one-family-per-wave, Boss Wave setiap kelipatan 10 (`Dullahan` di luar Threat Budget, delayed spawn `<= 50%` remaining live regular threat, 1x per battle), Hidden Stage internal `Stage 1..10` (`ProgressionStageData`, tidak player-facing), Wave 1–100 MVP support, deterministic seed, lane distribution (`LEFT/CENTER/RIGHT`, no defense-zone spawn), arrival timing terpisah, full default gameplay wiring (`next_day`, `inspect_wave`, `get_next_wave_intel`, `start_battle(true)`, `init_battlefield`, `execute_battle`, Benteng Preview, Battle & Debug Telemetry 100% sinkron tanpa legacy wave path), 29/29 Phase 8D tests PASS + Manual Playtest PASS (Commit `161f3dc`). |
+| **8E** | **Content Integration** | `IMPLEMENTED / PENDING MANUAL PLAYTEST` | Integrasi konten 8B–8D ke existing runtime tanpa duplicate manager/engine: `CombatEngine` DEF/MDEF mitigation untuk musuh Phase 8 (termasuk Orc Berserker/Crystal Golem/Dullahan Aura), Bloodwing Bat proportional & Wall Blood Drain, `ResourceLedger` classified Monster Cores (`BASIC/ELITE/BOSS`) + per-ID Monster Materials settlement, auto-resolve reward parity, dynamic Phase 8 Focus Target tanpa legacy tokens, Battle Header / Wave Preview / Battle Result metadata + precomputed tactical gear loss, Hero content stats flow (`MDEF`/`ASPD`/`Range`/`Skill`), dan single `_ensure_content_registry()` lazy init; 24/24 Phase 8E tests PASS, Full Regression 39/39 suites / 1.568 tests PASS, Smoke Playtest ALL PASS (menunggu Manual Playtest). |
 | **8F** | **Content Balance & Verification** | `LOCKED` | Validasi konten menyeluruh, duplicate ID check, invalid reference check, simulasi 100-wave, verifikasi boss-wave kelipatan 10, verifikasi reward, difficulty sanity check, full regression, prototype smoke test, manual playtest, dan Phase 8 Exit Gate. |
 
 ---
@@ -259,10 +259,10 @@ Selama 8A **TIDAK** diimplementasikan:
 
 ---
 
-## 8. Phase 8D — Wave & Hidden Stage System (`IMPLEMENTED / PENDING MANUAL PLAYTEST`)
+## 8. Phase 8D — Wave & Hidden Stage System (`PASS`)
 
 > [!NOTE]
-> Phase 8D berstatus **`IMPLEMENTED / PENDING MANUAL PLAYTEST`** dan **belum dinyatakan PASS** sampai GitHub Audit dan Manual Playtest ulang selesai. Default gameplay flow (`next_day`, `inspect_wave`, `get_next_wave_intel`, `start_battle(true)`, `init_battlefield`, `execute_battle`, Benteng Preview, dan Debug Telemetry) kini seluruhnya terhubung ke **Phase 8D Wave Runtime** sebagai single source of truth.
+> Phase 8D berstatus **`PASS` (`COMPLETED / VERIFIED`)** setelah 29/29 automated tests PASS dan Manual Playtest PASS (Commit `161f3dc`). Default gameplay flow (`next_day`, `inspect_wave`, `get_next_wave_intel`, `start_battle(true)`, `init_battlefield`, `execute_battle`, Benteng Preview, dan Debug Telemetry) seluruhnya terhubung ke **Phase 8D Wave Runtime** sebagai single source of truth.
 
 ### 8.1 Threat Budget Formula Final (Single Source of Truth)
 Formula terkunci pada `WaveGenerator.calculate_phase8_threat_budget(wave)`:
@@ -303,10 +303,10 @@ ThreatBudget = ceil(wave / 5) * 200
 
 ---
 
-## 9. Phase 8C — Hero Content Implementation (`8C — IMPLEMENTED`)
+## 9. Phase 8C — Hero Content Implementation (`PASS`)
 
 > [!NOTE]
-> Status: **`8C — IMPLEMENTED`** (**belum dinyatakan PASS** sampai GitHub Audit dan Manual Playtest selesai).
+> Status: **`PASS` (`COMPLETED / VERIFIED`)** setelah 28/28 automated tests PASS dan Manual Playtest PASS (Commit `c6ea339`).
 > Seluruh konten 6 Hero menggunakan existing Hero System Phase 4 (`HeroModel`, `HeroRole`, `HeroSkill`, `HeroLifecycleState`, `GameCoordinator`, `GameController`) serta `ContentRegistry` tunggal tanpa membuat Hero System baru dan tanpa mengubah behavior Phase 8D.
 
 ### 9.1 Arsitektur & File Phase 8C
@@ -363,5 +363,48 @@ Seluruh restriction ditegakkan secara otoritatif pada **domain/API layer** (`Her
 - **Existing Hero System Regression (Phase 4A–4H)**: **8 / 8 suites PASS** (**461 / 461 tests PASS**).
 - **Full Regression Suite**: **38 / 38 unit & integration suites PASS** (**1.544 / 1.544 tests PASS, 0 FAILED**).
 - **Prototype Scene Smoke Playtest** (`tests/test_playtest_smoke.gd`): **ALL PASS, 0 ERRORS**.
-- **Status**: **`8C — IMPLEMENTED (PENDING MANUAL PLAYTEST)`** — manual playtest tetap wajib dilakukan sebelum Phase 8C dinyatakan `PASS`.
+- **Status**: **`PASS` (`COMPLETED / VERIFIED`)** — 28/28 Phase 8C tests PASS + Manual Playtest PASS (Commit `c6ea339`).
+
+---
+
+## 10. Phase 8E — Content Integration (`IMPLEMENTED / PENDING MANUAL PLAYTEST`)
+
+> [!NOTE]
+> Status: **`IMPLEMENTED / PENDING MANUAL PLAYTEST`** (**belum dinyatakan PASS** sampai Manual Playtest 8E selesai).
+> Seluruh integrasi memperluas sistem existing (`CombatEngine`, `CommanderCommand`, `ResourceLedger`, `GameStateSnapshot`, `HeroModel`, `GameCoordinator`, `GameController`, `PrototypeDebugView`) tanpa membuat manager/engine/model paralel.
+
+### 10.1 Ringkasan Integrasi yang Diterapkan
+- **Enemy `DEF` / `MDEF` Mitigation (`scripts/simulation/combat_engine.gd`)**:
+  - Menambahkan `CombatEngine.calculate_mitigated_damage(raw_damage, defense_value)` berbasis konvensi hiperbolik existing (`100 / (100 + def)`).
+  - Memisahkan kontribusi serangan fisik (`Soldiers`, `KNIGHT`, `ARCHER`) vs sihir (`MAGE`, `PRIEST`) di `_calculate_tactical_zone_defender_power()` tanpa mengubah `total_atk`.
+  - Menerapkan mitigasi `DEF` dan `MDEF` dari `EnemyGroup.get_effective_combat_stats(enemy_groups)` khusus untuk musuh konten Phase 8 (`content_id != ""`), sehingga `Orc Berserker` (`DEF +50%`), `Crystal Golem` (`DEF/MDEF +50%`), dan `Dullahan` Skeleton Aura (`DEF +10%`) berdampak nyata di medan tempur sambil mempertahankan perilaku legacy Phase 6E (`content_id == ""`).
+- **Bloodwing Bat Blood Drain (`scripts/simulation/combat_engine.gd`)**:
+  - Mengatribusikan damage aktual pasca-mitigasi per grup secara proporsional sehingga `Bloodwing Bat` hanya memulihkan `100%` dari damage yang benar-benar dihasilkannya sendiri (tidak pernah dari Basic Bat di zona yang sama), baik saat menyerang defender maupun saat menyerang Wall (`actual_wall_dmg`).
+- **Classified Monster Core & Per-ID Monster Material Persistence (`scripts/domain/model/resource_ledger.gd`, `scripts/domain/state/game_state_snapshot.gd`, `scripts/application/coordinators/game_coordinator.gd`, `scripts/presentation/controllers/game_controller.gd`)**:
+  - Memperluas `ResourceLedger` secara atomik (`settle_classified_battle_loot`) untuk menyimpan `BASIC_MONSTER_CORE`, `ELITE_MONSTER_CORE`, `BOSS_MONSTER_CORE` (dengan invarian `MONSTER_CORE == BASIC + ELITE + BOSS`) serta `monster_materials_by_id` (`material.goblin_ear` .. `material.dullahan_reins`) terpisah ketat dari Monster Core dan tetap mempertahankan `get_all_resources().size() == 5` untuk kompatibilitas Phase 7.
+  - Duplicate settlement protection berlaku penuh untuk Gold, Classified Cores, Aggregate Core, dan Per-ID Materials; Dullahan resurrection tidak pernah menggandakan Boss Core.
+- **Auto-Resolve Reward Parity (`scripts/simulation/combat_engine.gd`)**:
+  - `CombatEngine.simulate_battle()` kini menggunakan kembali `CombatEngine.calculate_classified_battle_rewards()` berbasis katalog Phase 8B sehingga auto-resolve menghasilkan `monster_cores_by_class`, `loot_monster_core`, dan `monster_materials_by_id` yang konsisten dengan pertempuran taktis.
+- **Phase 8 Focus Target & Legacy Containment (`scripts/domain/command/commander_command.gd`, `scripts/simulation/combat_engine.gd`, `scripts/presentation/views/prototype_debug_view.gd`)**:
+  - `CommanderCommand` menerima `enemy.*` dan `boss.*` sambil mempertahankan kompatibilitas target legacy (`ORC_FRONTLINE`, `enemy_group_*`).
+  - `CombatEngine` memprioritaskan pencocokan `eg.content_id` sebelum fallback `enemy_type` / `group_id`.
+  - Dropdown Battle `OptCmdTargetEntity` diisi secara dinamis dari grup musuh aktif (`FORTRESS`, `GATE`, `WALL`, lalu active `enemy.*`/`boss.*`) tanpa hardcoded `MINION/RAIDER/BRUTE/FLYER/SIEGE`.
+- **Battle Header, Wave Preview, Battle Result & Tactical Equipment Loss (`scripts/presentation/views/prototype_debug_view.gd`, `scripts/application/coordinators/game_coordinator.gd`)**:
+  - Battle header menampilkan `GELOMBANG`, `Family`, `Threat / Remaining`, dan `Boss Status` tanpa membocorkan Hidden Stage.
+  - Wave Preview menampilkan nama musuh aktual (`Goblin x...`, `Skeleton x...`, `Dullahan`) dan distribusi lane (`LEFT/CENTER/RIGHT`) tanpa membocorkan Hidden Stage.
+  - Battle Result menampilkan rincian non-zero `Basic/Elite/Boss Monster Core`, `material.*` per ID, serta precomputed tactical `equipment_lost`/`equipment_damaged` yang diterapkan tepat 1x pada `proceed_from_result()` tanpa double-roll.
+- **Hero Content Stats & Lazy Registry Init (`scripts/domain/model/hero_model.gd`, `scripts/domain/content/hero_content_data.gd`, `scripts/application/coordinators/game_coordinator.gd`)**:
+  - `HeroModel` & Hero Detail UI mengalirkan `MDEF`, `ASPD`, `Range`, `Archetype`, dan `Primary Skill` dari `HeroContentData` tanpa membuat combat framework baru.
+  - `get_phase8d_wave_content()` dan `get_hidden_stage_for_wave()` kini menggunakan `_ensure_content_registry()` tunggal sehingga seluruh konten 8B + 8C + 8D selalu terdaftar.
+
+### 10.2 Batasan Kompatibilitas & Catatan Lanjutan
+- **Legacy Starter Heroes (`hero_alder`, `hero_lyra`)**: Sengaja dipertahankan pada `_init_default_domain_models()` demi menjaga kontrak 15+ test Phase 3–7; seluruh rekrutmen normal Mercenary Guild menggunakan 6 Hero konten Phase 8C (`hero.aldric` .. `hero.riven`).
+- **Hero-Only Equipment Supply (`LIGHT_ARMOR`, `STAFF`, `WAND`, `ROBE`, `HOLY_EQUIPMENT`)**: Belum memiliki sumber supply starter/merchant (tidak menambahkan sistem merchant/crafting baru pada 8E; dicatat sebagai tugas balance/content lanjutan).
+
+### 10.3 Verifikasi Phase 8E
+- **Phase 8E Dedicated Suite** (`tests/test_phase8e_content_integration.gd`): **24 / 24 PASS** (`0 FAILED`, `0 LEAKS`, mencakup E1–E24).
+- **Phase 8A–8D Zero Regression**: Phase 8A **21 / 21 PASS**, Phase 8B **24 / 24 PASS**, Phase 8C **28 / 28 PASS**, Phase 8D **29 / 29 PASS**.
+- **Full Regression Suite**: **39 / 39 unit & integration suites PASS** (**1.568 / 1.568 tests PASS, 0 FAILED**).
+- **Prototype Scene Smoke Playtest** (`tests/test_playtest_smoke.gd`): **ALL PASS, 0 ERRORS**.
+- **Status**: **`IMPLEMENTED / PENDING MANUAL PLAYTEST`**.
 

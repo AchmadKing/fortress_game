@@ -71,6 +71,9 @@ var battle_victory: bool = false
 
 # Phase 7A Resource Authority & Economy Domain Model Fields
 var resources_data: Dictionary = {}
+# Phase 8E Classified Monster Cores & Per-ID Monster Materials
+var classified_monster_cores_data: Dictionary = {}
+var monster_materials_by_id_data: Dictionary = {}
 
 # Phase 7C Economic Deficit Fields
 var has_economic_deficit: bool = false
@@ -122,6 +125,12 @@ func _init(p_tick: int = 0, p_session_id: String = "", p_state_name: String = "I
 		"BASIC_MATERIAL": 0,
 		"RARE_MATERIAL": 0
 	}
+	classified_monster_cores_data = {
+		"BASIC_MONSTER_CORE": 0,
+		"ELITE_MONSTER_CORE": 0,
+		"BOSS_MONSTER_CORE": 0
+	}
+	monster_materials_by_id_data = {}
 	has_economic_deficit = false
 	unpaid_upkeep_amount = 0
 	last_upkeep_attempt = {}
@@ -174,6 +183,8 @@ func clone() -> GameStateSnapshot:
 	copy.battle_is_finished = battle_is_finished
 	copy.battle_victory = battle_victory
 	copy.resources_data = resources_data.duplicate(true)
+	copy.classified_monster_cores_data = classified_monster_cores_data.duplicate(true)
+	copy.monster_materials_by_id_data = monster_materials_by_id_data.duplicate(true)
 	copy.has_economic_deficit = has_economic_deficit
 	copy.unpaid_upkeep_amount = unpaid_upkeep_amount
 	copy.last_upkeep_attempt = last_upkeep_attempt.duplicate(true)
@@ -231,6 +242,8 @@ func to_dictionary() -> Dictionary:
 		"battle_is_finished": battle_is_finished,
 		"battle_victory": battle_victory,
 		"resources_data": resources_data.duplicate(true),
+		"classified_monster_cores_data": classified_monster_cores_data.duplicate(true),
+		"monster_materials_by_id_data": monster_materials_by_id_data.duplicate(true),
 		"has_economic_deficit": has_economic_deficit,
 		"unpaid_upkeep_amount": unpaid_upkeep_amount,
 		"last_upkeep_attempt": last_upkeep_attempt.duplicate(true),
@@ -323,6 +336,10 @@ static func from_dictionary(data: Dictionary) -> GameStateSnapshot:
 	snapshot.battle_victory = bool(data.get("battle_victory", false))
 	if data.has("resources_data") and data["resources_data"] is Dictionary:
 		snapshot.resources_data = (data["resources_data"] as Dictionary).duplicate(true)
+	if data.has("classified_monster_cores_data") and data["classified_monster_cores_data"] is Dictionary:
+		snapshot.classified_monster_cores_data = (data["classified_monster_cores_data"] as Dictionary).duplicate(true)
+	if data.has("monster_materials_by_id_data") and data["monster_materials_by_id_data"] is Dictionary:
+		snapshot.monster_materials_by_id_data = (data["monster_materials_by_id_data"] as Dictionary).duplicate(true)
 	snapshot.has_economic_deficit = bool(data.get("has_economic_deficit", false))
 	snapshot.unpaid_upkeep_amount = int(data.get("unpaid_upkeep_amount", 0))
 	if data.has("last_upkeep_attempt") and data["last_upkeep_attempt"] is Dictionary:

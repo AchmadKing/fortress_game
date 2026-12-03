@@ -2033,6 +2033,20 @@ func _render_hero_detail_panel(snapshot: GameStateSnapshot) -> void:
 	]
 	card_vbox.add_child(lbl_stats)
 
+	var content_id_str: String = str(hero_data.get("content_id", ""))
+	if not content_id_str.is_empty():
+		var h_mdef: int = int(hero_data.get("base_mdef", 0))
+		var h_aspd: float = float(hero_data.get("base_aspd", 1.0))
+		var h_range: int = int(hero_data.get("attack_range", 1))
+		var h_arch: String = str(hero_data.get("archetype", ""))
+		var h_pskill: String = str(hero_data.get("primary_content_skill_id", ""))
+		var lbl_c_stats := Label.new()
+		lbl_c_stats.name = "LblHeroContentStats"
+		lbl_c_stats.text = "Content Stats [%s]: MDEF: %d | ASPD: %.2f | Range: %d | Archetype: %s | Skill: %s" % [
+			content_id_str, h_mdef, h_aspd, h_range, h_arch if not h_arch.is_empty() else "-", h_pskill if not h_pskill.is_empty() else "-"
+		]
+		card_vbox.add_child(lbl_c_stats)
+
 	var lbl_cond := Label.new()
 	lbl_cond.text = "Kondisi: Fatigue: %d/100 | Morale: %d/150" % [fat, mor]
 	card_vbox.add_child(lbl_cond)
@@ -3007,10 +3021,26 @@ func _render_stage_actions(snapshot: GameStateSnapshot) -> void:
 				var fam_s: String = str(w_data.get("family_id", "-")).capitalize()
 				var b_cnt: int = int(w_data.get("basic_count", 0))
 				var e_cnt: int = int(w_data.get("elite_count", 0))
+				var b_name: String = str(w_data.get("basic_name", "Basic"))
+				var e_name: String = str(w_data.get("elite_name", "Elite"))
+				var boss_name: String = str(w_data.get("boss_name", "Dullahan"))
 				var boss_st: String = str(w_data.get("boss_status", "NONE"))
-				var boss_line: String = " | Boss: Dullahan (%s)" % boss_st if bool(w_data.get("is_boss_wave", false)) else ""
-				info_lbl.text = "Threat Budget: %d | Family: %s\nKomposisi Musuh: Basic %d | Elite %d%s\nJalur Pendekatan: LEFT / CENTER / RIGHT (dari North Approach Area menuju Wall)" % [
-					threat, fam_s, b_cnt, e_cnt, boss_line
+				var comp_parts: Array[String] = []
+				if b_cnt > 0:
+					comp_parts.append("%s x%d" % [b_name, b_cnt])
+				if e_cnt > 0:
+					comp_parts.append("%s x%d" % [e_name, e_cnt])
+				if bool(w_data.get("is_boss_wave", false)):
+					comp_parts.append("Boss: %s (%s)" % [boss_name, boss_st])
+				var comp_line: String = " | ".join(comp_parts) if not comp_parts.is_empty() else "Basic %d | Elite %d" % [b_cnt, e_cnt]
+				var lanes_d: Dictionary = w_data.get("lane_distribution", {})
+				var lane_line: String = "LEFT %d | CENTER %d | RIGHT %d" % [
+					int(lanes_d.get("LEFT", 0)),
+					int(lanes_d.get("CENTER", 0)),
+					int(lanes_d.get("RIGHT", 0))
+				]
+				info_lbl.text = "Threat Budget: %d | Family: %s\nKomposisi Musuh: %s\nJalur Pendekatan (%s — dari North Approach Area menuju Wall)" % [
+					threat, fam_s, comp_line, lane_line
 				]
 			else:
 				var enemies: Dictionary = w_data.get("enemies", {})
@@ -4223,8 +4253,8 @@ func _build_tactical_battle_ui() -> void:
 
 	_opt_cmd_target_entity = OptionButton.new()
 	_opt_cmd_target_entity.name = "OptCmdTargetEntity"
-	_opt_cmd_target_entity.custom_minimum_size = Vector2(130, 44)
-	var entity_options := ["FORTRESS", "GATE", "WALL", "MINION", "RAIDER", "BRUTE", "FLYER", "SIEGE", "BOSS"]
+	_opt_cmd_target_entity.custom_minimum_size = Vector2(160, 44)
+	var entity_options := ["FORTRESS", "GATE", "WALL"]
 	for idx in range(entity_options.size()):
 		var ent: String = entity_options[idx]
 		_opt_cmd_target_entity.add_item(ent)
@@ -4450,19 +4480,90 @@ func _get_zone_details_string(zone_id: String, snapshot: GameStateSnapshot) -> S
 	return "\n".join(lines)
 
 
+func _refresh_command_target_entity_options(snapshot: GameStateSnapshot) -> void:
+	if _opt_cmd_target_entity == null or not is_instance_valid(_opt_cmd_target_entity):
+		return
+	var prev_meta: String = ""
+	if _opt_cmd_target_entity.selected >= 0 and _opt_cmd_target_entity.selected < _opt_cmd_target_entity.item_count:
+		prev_meta = str(_opt_cmd_target_entity.get_item_metadata(_opt_cmd_target_entity.selected))
+
+	var entries: Array[Dictionary] = [
+		{"label": "FORTRESS", "meta": "FORTRESS"},
+		{"label": "GATE", "meta": "GATE"},
+		{"label": "WALL", "meta": "WALL"}
+	]
+	var seen_meta: Dictionary = {"FORTRESS": true, "GATE": true, "WALL": true}
+
+	# Dinamis dari grup musuh aktif di medan tempur (Phase 8 content_id diprioritaskan; tanpa hardcoded MINION/RAIDER/BRUTE/FLYER/SIEGE)
+	for eg in snapshot.enemy_groups_data:
+		if not (eg is Dictionary):
+			continue
+		var q_eg: int = int(eg.get("quantity", eg.get("count", 0)))
+		var hp_eg: int = int(eg.get("current_hp_pool", 0))
+		if q_eg <= 0 or hp_eg <= 0:
+			continue
+		var cid: String = str(eg.get("content_id", "")).strip_edges()
+		if not cid.is_empty():
+			if not seen_meta.has(cid):
+				seen_meta[cid] = true
+				entries.append({"label": cid, "meta": cid})
+		else:
+			# Fallback hanya untuk fixture legacy non-Phase-8 (content_id kosong)
+			var legacy_t: String = str(eg.get("enemy_type", eg.get("archetype", ""))).strip_edges()
+			if not legacy_t.is_empty() and not seen_meta.has(legacy_t):
+				seen_meta[legacy_t] = true
+				entries.append({"label": legacy_t, "meta": legacy_t})
+
+	# Tambahkan Boss Wave target (mis. boss.dullahan) jika gelombang boss aktif
+	var w_data: Dictionary = snapshot.current_wave_data
+	if bool(w_data.get("is_boss_wave", false)):
+		var b_ref: String = str(w_data.get("boss_ref", "")).strip_edges()
+		if not b_ref.is_empty() and not seen_meta.has(b_ref):
+			seen_meta[b_ref] = true
+			entries.append({"label": b_ref, "meta": b_ref})
+
+	_opt_cmd_target_entity.clear()
+	var restore_idx: int = 0
+	for i in range(entries.size()):
+		var e: Dictionary = entries[i]
+		_opt_cmd_target_entity.add_item(str(e["label"]))
+		_opt_cmd_target_entity.set_item_metadata(i, str(e["meta"]))
+		if not prev_meta.is_empty() and str(e["meta"]) == prev_meta:
+			restore_idx = i
+	if _opt_cmd_target_entity.item_count > 0:
+		_opt_cmd_target_entity.selected = restore_idx
+
+
 func _update_tactical_battle_ui(snapshot: GameStateSnapshot) -> void:
 	if _battlefield_panel == null or not is_instance_valid(_battlefield_panel):
 		return
 
-	# 1. Telemetry Header & Controls
+	# 1. Telemetry Header & Controls (Phase 6F + Phase 8E authoritative Wave/Family/Threat/Boss metadata)
 	if _lbl_battle_telemetry_header != null:
 		var status_str: String = "PAUSED" if snapshot.battle_paused else "RUNNING"
-		_lbl_battle_telemetry_header.text = "⏱ TICK: %d | TEMPO: %.1fx | STATUS: %s | GELOMBANG: %d" % [
+		var base_header: String = "⏱ TICK: %d | TEMPO: %.1fx | STATUS: %s | GELOMBANG: %d" % [
 			snapshot.battle_tick,
 			snapshot.battle_speed,
 			status_str,
 			snapshot.current_wave
 		]
+		var wt: Dictionary = {}
+		if controller != null and controller.has_method("get_wave_debug_telemetry"):
+			wt = controller.get_wave_debug_telemetry()
+		elif coordinator != null and coordinator.has_method("get_wave_debug_telemetry"):
+			wt = coordinator.get_wave_debug_telemetry()
+		if not wt.is_empty():
+			var fam_hdr: String = str(wt.get("family", "-")).capitalize()
+			var tb_hdr: int = int(wt.get("threat_budget", 0))
+			var rem_hdr: float = float(wt.get("remaining_threat", 0.0))
+			var boss_hdr: String = str(wt.get("boss_status", "NONE"))
+			_lbl_battle_telemetry_header.text = "%s\nFamily: %s | Threat: %d (Remaining: %.1f) | Boss Status: %s" % [
+				base_header, fam_hdr, tb_hdr, rem_hdr, boss_hdr
+			]
+		else:
+			_lbl_battle_telemetry_header.text = base_header
+
+	_refresh_command_target_entity_options(snapshot)
 
 	if _btn_battle_pause_resume != null:
 		_btn_battle_pause_resume.text = "▶ RESUME" if snapshot.battle_paused else "⏸ PAUSE"
@@ -4695,9 +4796,40 @@ func _render_battle_result_ui(snapshot: GameStateSnapshot) -> void:
 
 	_lbl_result_body = Label.new()
 	_lbl_result_body.name = "LblResultBody"
-	_lbl_result_body.text = "• Kerusakan Wall: %d (Sisa Wall HP: %d / %d)\n• Korban Serdadu: %d prajurit gugur permanen\n• Perlengkapan: %d hancur permanen | %d rusak berat (-40 dur)\n• Hadiah: +%d Gold | +%d Core | +%d Material | +%d EXP per Hero" % [
-		dmg_taken, cur_hp, max_hp, dead_s, eq_lost, eq_dmg, loot_gold, loot_core, loot_mat, exp_val
+	var body_lines: Array[String] = [
+		"• Kerusakan Wall: %d (Sisa Wall HP: %d / %d)" % [dmg_taken, cur_hp, max_hp],
+		"• Korban Serdadu: %d prajurit gugur permanen" % dead_s,
+		"• Perlengkapan: %d hancur permanen | %d rusak berat (-40 dur)" % [eq_lost, eq_dmg],
+		"• Hadiah: +%d Gold | +%d Core | +%d Material | +%d EXP per Hero" % [loot_gold, loot_core, loot_mat, exp_val]
 	]
+
+	var cores_cls: Dictionary = res.get("monster_cores_by_class", {}) if res.get("monster_cores_by_class", null) is Dictionary else {}
+	var core_parts: Array[String] = []
+	var b_core: int = int(cores_cls.get("BASIC_MONSTER_CORE", 0))
+	var e_core: int = int(cores_cls.get("ELITE_MONSTER_CORE", 0))
+	var boss_core: int = int(cores_cls.get("BOSS_MONSTER_CORE", 0))
+	if b_core > 0:
+		core_parts.append("Basic Monster Core +%d" % b_core)
+	if e_core > 0:
+		core_parts.append("Elite Monster Core +%d" % e_core)
+	if boss_core > 0:
+		core_parts.append("Boss Monster Core +%d" % boss_core)
+	if not core_parts.is_empty():
+		body_lines.append("• Monster Core Breakdown: %s" % " | ".join(core_parts))
+
+	var mats_by_id: Dictionary = res.get("monster_materials_by_id", {}) if res.get("monster_materials_by_id", null) is Dictionary else {}
+	if not mats_by_id.is_empty():
+		var mat_keys: Array = mats_by_id.keys()
+		mat_keys.sort()
+		var mat_parts: Array[String] = []
+		for mk in mat_keys:
+			var m_qty: int = int(mats_by_id[mk])
+			if m_qty > 0:
+				mat_parts.append("%s +%d" % [str(mk), m_qty])
+		if not mat_parts.is_empty():
+			body_lines.append("• Monster Materials: %s" % " | ".join(mat_parts))
+
+	_lbl_result_body.text = "\n".join(body_lines)
 	vbox.add_child(_lbl_result_body)
 
 	var hero_loss: bool = false

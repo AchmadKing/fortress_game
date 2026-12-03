@@ -303,11 +303,17 @@ func to_hero_model(p_override_id: String = "", p_override_name: String = "") -> 
 	var resolved_name: String = p_override_name.strip_edges() if not p_override_name.strip_edges().is_empty() else display_name
 	var model := HeroModelScript.new(resolved_id, resolved_name, starting_star, potential_star, role, init_state)
 	model.content_id = id
+	model.hero_title = title
+	model.archetype = archetype
 	model.level = starting_level
 	model.current_exp = starting_exp
 	model.base_hp = int(base_stats.get("hp", 250))
 	model.base_atk = int(base_stats.get("atk", 35))
 	model.base_def = int(base_stats.get("def", 20))
+	model.base_mdef = int(base_stats.get("mdef", 0))
+	model.base_aspd = float(base_stats.get("aspd", 1.0))
+	model.attack_range = int(base_stats.get("range", 1))
+	model.primary_content_skill_id = get_primary_skill_id()
 	return model
 
 
