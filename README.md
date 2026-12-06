@@ -55,16 +55,18 @@ Tujuan tahap ini adalah membuat proyek mudah dikembangkan, mudah dipahami AI, mu
     - `Sub-Phase 8E — Content Integration`: **PASS** (24/24 tests PASS + Manual Playtest PASS; Enemy `DEF`/`MDEF` mitigation, Bloodwing Bat proportional & Wall Blood Drain, `ResourceLedger` classified Monster Cores + per-ID Monster Materials settlement, auto-resolve reward parity, dynamic Phase 8 Focus Target, Battle/Preview/Result UI metadata, dan single `_ensure_content_registry()`).
     - `Sub-Phase 8F — Content Balance & Verification`: **PASS** (24/24 tests PASS; audit akhir lintas 8A–8E, simulasi 100-wave deterministik, validasi penuh `ContentRegistry`, `KEEP CURRENT BALANCE` + catatan `BALANCE CANDIDATES — FUTURE`, 40/40 regression suites / 1.592/1.592 tests PASS, 0 FAILED, 0 LEAKS, Smoke Playtest PASS).
 - **Fase Berikutnya (Locked)**:
-  - `Phase 9 — Visual / UI / Pixel Art Integration`: **LOCKED / NOT STARTED**
+  - `Phase 9 — Visual / UI / Pixel Art Integration`: **LOCKED / NOT STARTED** *(Dokumen perencanaan Phase 9A Visual Foundation & Asset Inventory tersedia untuk review & persetujuan developer sebelum implementasi dimulai)*
   - `Phase 10 — Save/Load, Mobile Optimization & Polish`: **LOCKED**
 
 > [!NOTE]
-> **Catatan Visual Pertempuran (Phase 6/7 vs Phase 9):**
-> Implementasi Phase 6 dan Phase 7 fokus pada simulasi logika taktis, otoritas perbendaharaan, pacing, dan visualisasi debug telemetry (`PrototypeDebugView`). Lapisan visual akhir (pixel-art sprite, animasi unit berjalan/menyerang, proyektil panah/sihir, particle VFX, dan audio) dirancang secara terpisah pada **Phase 9** dan akan diintegrasikan di atas fondasi simulasi ini tanpa merusak atau mengubah logika pertempuran kanonikal.
+> **Catatan Visual Pertempuran & Arah Desain Phase 9:**
+> Implementasi Phase 6–8 fokus pada simulasi logika taktis, ekonomi, konten, serta prototipe UI wireframe (`PrototypeDebugView`) dengan aturan gameplay aktif: **Wall-only HP**, **6 zona pertahanan logis** (3 jalur × 2 baris kedalaman), dan **pendekatan musuh dari Utara ke Selatan**. Lapisan visual **Phase 9** (*masih `LOCKED / NOT STARTED`*) dirancang menggunakan gaya **Modern Pixel Art** dengan kamera medan laga **Isometric** (murni lapisan presentasi tanpa mengubah logika gameplay), di mana seluruh aset pixel art diproduksi secara **manual oleh developer**.
 
 Rincian perencanaan dan aturan proyek dapat dilihat pada:
 - [Roadmap Pengembangan](plans/ROADMAP.md)
 - [Status Fase Aktif](plans/CURRENT_PHASE.md)
+- [Fondasi Visual Phase 9A (Draft / Pending Review)](plans/PHASE_9A_VISUAL_FOUNDATION.md)
+- [Inventaris Aset Phase 9 (Draft / Pending Review)](plans/PHASE_9_ASSET_INVENTORY.md)
 - [Rencana Arsitektur Phase 8 (Content Implementation)](plans/PHASE_8.md)
 - [Rencana Arsitektur Phase 7 (Ekonomi & Progresi)](plans/PHASE_7_ECONOMY_PROGRESSION_PLAN.md)
 - [Rencana Arsitektur Phase 6 (Tactical Battle)](plans/PHASE_6_TACTICAL_BATTLE_PLAN.md)
