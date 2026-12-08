@@ -2,13 +2,13 @@
 
 > **Status**: `DRAFT / PENDING DEVELOPER REVIEW & APPROVAL`
 > **Phase 9 Gate**: **Phase 9 — Visual / UI / Pixel Art Integration tetap `LOCKED / NOT STARTED`**. Dokumen ini adalah daftar inventaris aset untuk produksi manual oleh developer; **tidak ada file gambar/sprite yang dibuat pada Phase 9A**.
-> **Acuan Teknis**: `plans/PHASE_9A_VISUAL_FOUNDATION.md` (Modern Pixel Art, Isometric `64 × 32` tiles, base UI `1280 × 720` + world `Camera2D zoom 2×` = `640 × 360` efektif).
+> **Acuan Teknis**: `plans/PHASE_9A_VISUAL_FOUNDATION.md` (Modern Pixel Art, **Camera B — Vertical-Centered Isometric** `64 × 32` tiles [FINAL]; rekomendasi awal base UI `1280 × 720` + world `Camera2D zoom 2×` = `640 × 360` efektif [**BELUM DIVALIDASI DI GODOT**]).
 
 ---
 
 ## Definisi Prioritas
 
-- **`P0` (Visual Vertical Slice — Wajib Pertama)**: Aset minimum yang dibutuhkan untuk memvalidasi prototipe visual isometrik pertama (1 Wall, 1 isometric battlefield, 6 zona pertahanan terlihat, 1 Soldier, 1 Hero `Aldric`, 1 Basic Enemy `Goblin`, animasi `idle` & `walk`, serta dasar UI/shadow).
+- **`P0` (Visual Vertical Slice — Wajib Pertama)**: Aset minimum yang dibutuhkan untuk memvalidasi prototipe visual **Camera B — Vertical-Centered Isometric** pertama (1 Wall intact + gatehouse motif yang merupakan bagian dari Wall yang sama, 1 isometric battlefield, 6 zona pertahanan terlihat menggunakan ulang 2 aset overlay bersama, 1 Soldier, 1 Hero `Aldric`, 1 Basic Enemy `Goblin`, animasi `idle` & `walk`, serta dasar UI/shadow — total tepat **16 item P0**).
 - **`P1` (Full Visual Integration)**: Seluruh aset gameplay inti yang dibutuhkan agar semua konten Phase 8 (6 Hero, 5 Basic, 5 Elite, 1 Boss `Dullahan`, seluruh UI 9 halaman, 5 Resource + 3 Core + 11 Material, Equipment aktif, serta VFX tempur utama) tampil lengkap tanpa placeholder teks.
 - **`P2` (Polish & Optional Decoration)**: Variasi dekorasi lingkungan, varian sprite serdadu per equipment, equipment hero-only masa depan, efek sekunder, dan pemolesan visual tambahan.
 
@@ -33,19 +33,19 @@
 
 | Asset Name | Category | Priority | Recommended Dimensions | Required Animations | Export Format | Intended Godot Usage | Dependencies on Other Assets |
 | :--- | :--- | :---: | :---: | :--- | :--- | :--- | :--- |
-| `tileset_fortress_ground_iso64x32` | Environment / Ground Tiles | **P0** | `64 × 32` px per tile (sheet 4–6 variasi tanah/rumput/batu) | Static | PNG-32 RGBA (lossless) | `TileMapLayer` (`TerrainLayer`) untuk papan 6 zona pertahanan (`gx: 0..5, gy: 2..5`) | None (dasar grid isometrik) |
-| `tileset_approach_north_iso64x32` | Environment / Battlefield Terrain | **P0** | `64 × 32` px per tile (sheet 3–4 variasi jalur utara) | Static | PNG-32 RGBA (lossless) | `TileMapLayer` untuk Northern Enemy Approach Area (`OUTER_FIELD`, `gx: 0..5, gy: 0..1`) | `tileset_fortress_ground_iso64x32` (keselarasan tepi & palet) |
-| `overlay_zone_border_iso` | Environment / Zone Markers | **P0** | `128 × 64` px (`2 × 2` tile diamond) | Static (modulate warna) | PNG-32 RGBA (lossless) | `Sprite2D` di `ZoneOverlayLayer` untuk menampilkan batas halus 6 zona logis (`Zone 1..6`) | `tileset_fortress_ground_iso64x32` |
-| `overlay_zone_selected_iso` | Environment / Zone Markers | **P0** | `128 × 64` px (`2 × 2` tile diamond) | Static atau 2-frame pulse (4 FPS) | PNG-32 RGBA (lossless) | Highlight zona aktif saat deploy Party 1 / Soldier atau target perintah `MOVE` | `overlay_zone_border_iso` |
-| `wall_segment_intact` | Environment / Wall | **P0** | `64 × 64` px (footprint `64 × 32`, parapet +32 px) | Static | PNG-32 RGBA (lossless) | `Sprite2D` / `TileMapLayer` di `EntitiesLayer` (`gy = 6`, segmen tembok selatan utuh `>60%` HP) | `tileset_fortress_ground_iso64x32` |
-| `wall_gatehouse_intact` | Environment / Wall | **P0** | `128 × 96` px (footprint 2 tile) | Static | PNG-32 RGBA (lossless) | Motif gerbang tengah (`gx: 2..3, gy = 6`) bagian dari ONE Unified Wall | `wall_segment_intact` |
+| `tileset_fortress_ground_iso64x32` | Environment / Ground Tiles | **P0** | `64 × 32` px per tile (sheet 4–6 variasi tanah/rumput/batu) | Static | PNG-32 RGBA (lossless) | `TileMapLayer` (`TerrainLayer`) untuk papan 6 zona pertahanan (`Zone 1..6`, 3 lanes × 2 depth rows, Camera B) | None (dasar grid isometrik) |
+| `tileset_approach_north_iso64x32` | Environment / Battlefield Terrain | **P0** | `64 × 32` px per tile (sheet 3–4 variasi jalur utara) | Static | PNG-32 RGBA (lossless) | `TileMapLayer` untuk Northern Enemy Approach Area di atas-tengah (`OUTER_FIELD`, `LEFT / CENTER / RIGHT`) | `tileset_fortress_ground_iso64x32` (keselarasan tepi & palet) |
+| `overlay_zone_border_iso` | Environment / Zone Markers | **P0** | `128 × 64` px (kandidat `2 × 2` tile diamond) | Static (modulate warna) | PNG-32 RGBA (lossless) | **1 aset bersama** yang di-instance di `ZoneOverlayLayer` untuk menampilkan batas halus ke-6 zona logis (`Zone 1..6`, bukan 6 file terpisah) | `tileset_fortress_ground_iso64x32` |
+| `overlay_zone_selected_iso` | Environment / Zone Markers | **P0** | `128 × 64` px (kandidat `2 × 2` tile diamond) | Static atau 2-frame pulse (4 FPS) | PNG-32 RGBA (lossless) | **1 aset bersama** untuk highlight zona aktif mana pun saat deploy Party 1 / Soldier atau target perintah `MOVE` | `overlay_zone_border_iso` |
+| `wall_segment_intact` | Environment / Wall | **P0** | `64 × 64` px (footprint `64 × 32`, parapet +32 px) | Static | PNG-32 RGBA (lossless) | `Sprite2D` / `TileMapLayer` di `EntitiesLayer` (garis Wall bawah-tengah utuh `>60%` HP; `Damaged`/`Critical` di P1) | `tileset_fortress_ground_iso64x32` |
+| `wall_gatehouse_intact` | Environment / Wall | **P0** | `128 × 96` px (footprint 2 tile) | Static | PNG-32 RGBA (lossless) | Motif gerbang tengah (`CENTER` lane, bawah-tengah) bagian dari ONE Unified Wall (`Intact` di P0; `Damaged`/`Critical` di P1) | `wall_segment_intact` |
 | `wall_segment_damaged` | Environment / Wall | **P1** | `64 × 64` px | Static | PNG-32 RGBA (lossless) | Swap visual Wall saat HP `25%–60%` | `wall_segment_intact` |
 | `wall_segment_critical` | Environment / Wall | **P1** | `64 × 64` px | Static | PNG-32 RGBA (lossless) | Swap visual Wall saat HP `<25%` (retak berat & batu runtuh) | `wall_segment_damaged` |
 | `wall_gatehouse_damaged` | Environment / Wall | **P1** | `128 × 96` px | Static | PNG-32 RGBA (lossless) | Swap visual gerbang tengah Wall saat HP `25%–60%` | `wall_gatehouse_intact` |
 | `wall_gatehouse_critical` | Environment / Wall | **P1** | `128 × 96` px | Static | PNG-32 RGBA (lossless) | Swap visual gerbang tengah Wall saat HP `<25%` | `wall_gatehouse_damaged` |
 | `overlay_approach_arrow_iso` | Environment / Lane Indicator | **P1** | `32 × 16` px | 2–4 frame pulse (6 FPS) | PNG-32 RGBA (lossless) | Penanda arah kedatangan musuh `NORTH → SOUTH` pada 3 lane (`LEFT / CENTER / RIGHT`) | `tileset_approach_north_iso64x32` |
-| `bg_battlefield_perimeter` | Environment / Background | **P1** | `640 × 360` px (atau tileable border backdrop) | Static | PNG-32 RGBA (lossless) | Latar luar perimeter untuk layar ultrawide Android `19.5:9` (`expand`) tanpa ruang kosong | `tileset_fortress_ground_iso64x32` |
-| `wall_corner_buttress` | Environment / Wall | **P2** | `64 × 64` px | Static | PNG-32 RGBA (lossless) | Penutup ujung kiri/kanan tembok selatan (`gx = -1` dan `gx = 6`) | `wall_segment_intact` |
+| `bg_battlefield_perimeter` | Environment / Background | **P1** | `640 × 360` px (atau tileable border backdrop) | Static | PNG-32 RGBA (lossless) | Latar luar perimeter untuk layar mobile `16:9` (`1280×720`), `19.5:9` (`1560×720`), dan `20:9` (`1600×720`) tanpa ruang kosong | `tileset_fortress_ground_iso64x32` |
+| `wall_corner_buttress` | Environment / Wall | **P2** | `64 × 64` px | Static | PNG-32 RGBA (lossless) | Penutup ujung kiri/kanan tembok selatan (di luar lane `LEFT` & `RIGHT`) | `wall_segment_intact` |
 | `overlay_zone_combat_alert` | Environment / Zone Markers | **P2** | `128 × 64` px | 2-frame pulse (6 FPS) | PNG-32 RGBA (lossless) | Indikator halus saat zona sedang terlibat pertempuran aktif | `overlay_zone_border_iso` |
 | `prop_wall_brazier` | Environment / Decoration | **P2** | `32 × 32` px | `idle` 4 frame (8 FPS, nyala api) | PNG-32 RGBA horizontal strip | Dekorasi obor menyala di sisi Wall / Gatehouse | `wall_segment_intact` |
 | `prop_fortress_banner` | Environment / Decoration | **P2** | `32 × 48` px | `idle` 4 frame (6 FPS, berkibar) | PNG-32 RGBA horizontal strip | Panji benteng di parapet Wall | `wall_segment_intact` |

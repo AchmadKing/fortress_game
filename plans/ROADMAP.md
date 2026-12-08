@@ -164,9 +164,9 @@ High-level roadmap pengembangan proyek `fortress_game`.
 
 ## Phase 9 — Visual / UI / Pixel Art Integration
 - **Status**: **LOCKED / NOT STARTED**
-- **Arah Visual Disetujui (Presentasi Murni — Tanpa Mengubah Gameplay)**:
+- **Arah Visual Disetujui (FINAL — Presentasi Murni Tanpa Mengubah Gameplay)**:
   - **Art Style**: Modern Pixel Art (fantasi abad pertengahan, kerapatan piksel seragam, keterbacaan mobile landscape).
-  - **Kamera Medan Tempur**: Isometric — tetap menjaga aturan gameplay aktif: **Wall-only HP**, **6 zona pertahanan logis** (`3 lanes × 2 depth rows`), dan **pendekatan musuh dari Utara (`NORTH → SOUTH`)**.
+  - **Kamera Medan Tempur**: **Camera B — Vertical-Centered Isometric** (*FINAL*) — Northern Approach di atas-tengah, Wall di bawah-tengah, proyeksi isometrik `2:1`, tetap menjaga aturan gameplay aktif: **Wall-only HP**, **6 zona pertahanan logis** (`3 lanes × 2 depth rows`), dan **pendekatan musuh dari Utara (`NORTH → SOUTH`)** pada 3 lane (`LEFT / CENTER / RIGHT`).
   - **Produksi Aset**: Seluruh aset pixel art dibuat secara **manual oleh developer** menggunakan perangkat lunak pixel art pilihan developer.
 - **Dokumentasi Fondasi (Phase 9A — `DRAFT / PENDING DEVELOPER REVIEW & APPROVAL`)**:
   - [plans/PHASE_9A_VISUAL_FOUNDATION.md](file:///d:/fortress_game/plans/PHASE_9A_VISUAL_FOUNDATION.md)
@@ -174,7 +174,7 @@ High-level roadmap pengembangan proyek `fortress_game`.
 - **Dependency / Gate**:
   - Phase 8 — Content Implementation selesai (`COMPLETED / CLOSED`).
   - Memerlukan **review & explicit approval** atas dokumen Phase 9A dari developer sebelum Phase 9 dibuka dan Phase 9B dimulai.
-- **Tujuan**: Integrasi aset visual final buatan developer, UI pixel art, medan laga isometrik, animasi tempur/serangan, dan VFX (belum dimulai).
+- **Tujuan**: Integrasi aset visual final buatan developer, UI pixel art, medan laga isometrik Camera B, animasi tempur/serangan, dan VFX (belum dimulai).
 
 ## Phase 10 — Save/Load, Mobile Optimization & Polish
 - **Status**: **LOCKED**

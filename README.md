@@ -60,7 +60,7 @@ Tujuan tahap ini adalah membuat proyek mudah dikembangkan, mudah dipahami AI, mu
 
 > [!NOTE]
 > **Catatan Visual Pertempuran & Arah Desain Phase 9:**
-> Implementasi Phase 6–8 fokus pada simulasi logika taktis, ekonomi, konten, serta prototipe UI wireframe (`PrototypeDebugView`) dengan aturan gameplay aktif: **Wall-only HP**, **6 zona pertahanan logis** (3 jalur × 2 baris kedalaman), dan **pendekatan musuh dari Utara ke Selatan**. Lapisan visual **Phase 9** (*masih `LOCKED / NOT STARTED`*) dirancang menggunakan gaya **Modern Pixel Art** dengan kamera medan laga **Isometric** (murni lapisan presentasi tanpa mengubah logika gameplay), di mana seluruh aset pixel art diproduksi secara **manual oleh developer**.
+> Implementasi Phase 6–8 fokus pada simulasi logika taktis, ekonomi, konten, serta prototipe UI wireframe (`PrototypeDebugView`) dengan aturan gameplay aktif: **Wall-only HP**, **6 zona pertahanan logis** (3 jalur × 2 baris kedalaman), dan **pendekatan musuh dari Utara ke Selatan**. Lapisan visual **Phase 9** (*masih `LOCKED / NOT STARTED`*) dirancang menggunakan gaya **Modern Pixel Art** dengan kamera medan laga **Camera B — Vertical-Centered Isometric** (*FINAL*: Northern Approach di atas-tengah, Wall di bawah-tengah; murni lapisan presentasi tanpa mengubah logika gameplay), di mana seluruh aset pixel art diproduksi secara **manual oleh developer**.
 
 Rincian perencanaan dan aturan proyek dapat dilihat pada:
 - [Roadmap Pengembangan](plans/ROADMAP.md)
