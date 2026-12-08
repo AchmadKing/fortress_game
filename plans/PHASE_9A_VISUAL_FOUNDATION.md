@@ -175,7 +175,7 @@ Solusi matematis yang mempertahankan **proyeksi isometrik 2:1 murni tanpa distor
 - **`lx`** = sumbu lane (LEFT → CENTER → RIGHT, simetris di sekitar `0`, mis. `LEFT: [-3..-1)`, `CENTER: [-1..+1)`, `RIGHT: [+1..+3)`).
 - **`dy`** = sumbu kedalaman **NORTH → SOUTH** (`Approach: [0..2)`, `Front Row Zone 1..3: [2..4)`, `Rear Row Zone 4..6: [4..6)`, `Wall Line: [6..7]`).
 
-Transformasi basis ke koordinat tile isometrik 2:1 `(u, v)` (`det = 2 ≠ 0`, bijektif):
+Transformasi basis dari `[dy, lx]^T` ke koordinat tile isometrik 2:1 `[u, v]^T` dengan matriks `[[1, 1], [1, -1]]` (`det = -2 ≠ 0 (|det| = 2)`, bijektif):
 ```text
 u = dy + lx
 v = dy - lx
@@ -200,7 +200,7 @@ v  = (dy_scr / HALF_H - dx / HALF_W) * 0.5
 lx = (u - v) * 0.5
 dy = (u + v) * 0.5
 ```
-*Catatan Komposisi Isometrik*: Ketiga lane (`LEFT`, `CENTER`, `RIGHT`) **tidak diasumsikan harus membentuk garis horizontal datar sempurna** — tepi tile, sambungan diamond `2:1`, pergeseran stagger halus antar lane/zona, serta siluet parapet/bastion Wall tetap menonjolkan proyeksi isometrik `2:1` demi keterbacaan dan kedalaman visual. **Framing final Camera B wajib dibuktikan terlebih dahulu melalui layout/diagram teknis non-final pada awal Phase 9B sebelum pembuatan scene Godot.**
+*Catatan Komposisi & Orientasi Lane Camera B*: Sesuai rumus proyeksi `screen_x = origin_x + 64 * lx` dan `screen_y = origin_y + 32 * dy`, nilai `lx` menentukan posisi horizontal lane sedangkan `dy` menentukan progres kedalaman secara vertikal. Akibatnya, ketiga lane (`LEFT`, `CENTER`, `RIGHT`) masing-masing memiliki **centerline vertikal** yang jelas dan terpisah pada komposisi layar (`origin_x - 128`, `origin_x`, `origin_x + 128`), dengan musuh bergerak lurus **NORTH → SOUTH** dari Northern Approach (atas-tengah) menuju Wall (bawah-tengah). Tile diamond `64 × 32` tetap menampilkan karakteristik proyeksi isometrik `2:1`; kedalaman visual diperkuat melalui bentuk tile isometrik, shading, elevasi parapet/bastion, dan dekorasi — **tanpa menggeser posisi logis lane dan tanpa menambahkan stagger yang membuat jalur musuh sulit dilacak**. Presentasi visual tidak boleh mengubah identitas `tactical_zone`, lane, depth row, maupun koordinat domain. **Framing final Camera B wajib dibuktikan terlebih dahulu melalui layout/diagram teknis non-final pada awal Phase 9B sebelum pembuatan scene Godot.**
 
 #### 3. Pemetaan Eksak 6 Zona Logis + Approach + Wall (Presentation Coordinates)
 Sebagai **kandidat awal** (*harus diuji kepadatan unitnya pada Visual Vertical Slice*), setiap zona pertahanan direpresentasikan pada klaster tile isometrik `2 × 2` (`128 × 64` px diamond footprint) tanpa mengubah identitas domain (`tactical_zone 1..6`, `OUTER_FIELD`, `LEFT/CENTER/RIGHT`):
