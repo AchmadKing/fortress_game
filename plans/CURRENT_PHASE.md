@@ -1,7 +1,7 @@
 # Current Development Phase
 
-## Phase 8 — COMPLETED / CLOSED
-## Next Gate — Phase 9: Visual / UI / Pixel Art Integration (LOCKED / NOT STARTED)
+## Phase 9B — Visual Layout & Technical Validation (IN PROGRESS)
+## Next Gate — Phase 9C+ (LOCKED / NOT STARTED)
 
 ### Status Fase & Sub-Fase
 - **Phase 0–5**: **COMPLETED / CLOSED**
@@ -15,8 +15,10 @@
   - **Sub-Phase 8D — Wave & Hidden Stage System**: **PASS** (Commit `161f3dc`, default gameplay flow terhubung penuh ke Phase 8D Wave Runtime; Threat Budget `ceil(wave / 5) * 200`; 29/29 Phase 8D tests PASS + Manual Playtest PASS).
   - **Sub-Phase 8E — Content Integration**: **PASS** (Commit `33a3d92`, Enemy `DEF`/`MDEF` mitigation, Bloodwing Bat proportional & Wall Blood Drain, `ResourceLedger` classified Monster Cores + per-ID Monster Materials atomic settlement, auto-resolve reward parity, dynamic Phase 8 Focus Target, Battle Header / Wave Preview / Battle Result metadata + precomputed tactical gear loss, Hero content stats flow, single `_ensure_content_registry()` lazy init; 24/24 Phase 8E tests PASS + Manual Playtest PASS).
   - **Sub-Phase 8F — Content Balance & Verification**: **PASS** (Audit menyeluruh 8A–8E dengan 0 bug kontrak nyata, `KEEP CURRENT BALANCE` + dokumentasi `BALANCE CANDIDATES — FUTURE`, verifikasi 100-wave deterministik & full `ContentRegistry` validation; 24/24 Phase 8F tests PASS; Full Regression 40/40 suites / 1.592 tests PASS; Smoke Playtest ALL PASS).
-- **Phase 9 — Visual / UI / Pixel Art Integration**: **LOCKED / NOT STARTED**
-  - **Phase 9A — Visual Foundation & Asset Audit**: `DRAFT / PENDING DEVELOPER REVIEW & APPROVAL` ([plans/PHASE_9A_VISUAL_FOUNDATION.md](file:///d:/fortress_game/plans/PHASE_9A_VISUAL_FOUNDATION.md), [plans/PHASE_9_ASSET_INVENTORY.md](file:///d:/fortress_game/plans/PHASE_9_ASSET_INVENTORY.md); keputusan FINAL: Modern Pixel Art, **Camera B — Vertical-Centered Isometric** [Northern Approach atas-tengah, Wall bawah-tengah], menjaga Wall-only HP + 6 zona pertahanan + 3 lane NORTH → SOUTH, produksi aset 100% manual oleh developer; tidak ada aset/kode gameplay diubah).
+- **Phase 9 — Visual / UI / Pixel Art Integration**: **IN PROGRESS (Planning & Validation Only)**
+  - **Phase 9A — Visual Foundation & Asset Audit**: **APPROVED** ([plans/PHASE_9A_VISUAL_FOUNDATION.md](file:///d:/fortress_game/plans/PHASE_9A_VISUAL_FOUNDATION.md), [plans/PHASE_9_ASSET_INVENTORY.md](file:///d:/fortress_game/plans/PHASE_9_ASSET_INVENTORY.md); keputusan FINAL: Modern Pixel Art, **Camera B — Vertical-Centered Isometric** [Northern Approach atas-tengah, Wall bawah-tengah], menjaga Wall-only HP + 6 zona pertahanan + 3 lane NORTH → SOUTH, produksi aset 100% manual oleh developer).
+  - **Phase 9B — Visual Layout & Technical Validation**: **IN PROGRESS** ([plans/PHASE_9B_VISUAL_LAYOUT.md](file:///d:/fortress_game/plans/PHASE_9B_VISUAL_LAYOUT.md); validasi analitis layout Camera B, framing `1280×720`/`1560×720`/`1600×720`, 6 skenario kepadatan unit, spesifikasi koordinat & sub-slot, dan persiapan integrasi teknis; tanpa perubahan gameplay/scene/konfigurasi/aset — menunggu review & persetujuan developer).
+  - **Phase 9C dan seterusnya**: **LOCKED / NOT STARTED**
 - **Phase 10 — Save/Load, Mobile Optimization & Polish**: **LOCKED**
 
 Dokumen arsitektur, hasil verifikasi 8A–8F, serta daftar *Balance Candidates — Future* tersedia di [plans/PHASE_8.md](file:///d:/fortress_game/plans/PHASE_8.md).
@@ -26,7 +28,7 @@ Dokumen arsitektur, hasil verifikasi 8A–8F, serta daftar *Balance Candidates �
 ### Batasan & Aturan Saat Ini
 
 > [!IMPORTANT]
-> **Phase 8 — Content Implementation: `COMPLETED / CLOSED` (8A–8F ALL `PASS`).**
-> **Phase 9 — Visual / UI / Pixel Art Integration: `LOCKED / NOT STARTED`.**
-> **HARD STOP**: Jangan memulai **Phase 9** sebelum desain dan perintah implementasi Phase 9 disetujui secara eksplisit oleh developer.
+> **Phase 1–8: `COMPLETED / CLOSED` (Phase 8A–8F ALL `PASS`).**
+> **Phase 9A: `APPROVED` | Phase 9B: `IN PROGRESS` (Planning & Layout Validation Only) | Phase 9C+: `LOCKED / NOT STARTED` | Phase 10: `LOCKED`.**
+> **HARD STOP**: Jangan memulai **Phase 9C**, membuat aset/placeholder visual, membuat scene visual final, atau mengubah `project.godot` / kode gameplay sebelum hasil **Phase 9B** ditinjau dan disetujui secara eksplisit oleh developer.
 > **Seluruh kontrak Phase 1–8 (`COMPLETED / CLOSED`) dan Prototype UI (`ACCEPTED / FROZEN`) terjaga tanpa regresi.**

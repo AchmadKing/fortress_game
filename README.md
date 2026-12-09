@@ -54,19 +54,23 @@ Tujuan tahap ini adalah membuat proyek mudah dikembangkan, mudah dipahami AI, mu
     - `Sub-Phase 8D — Wave & Hidden Stage System`: **PASS** (29/29 tests PASS + Manual Playtest PASS; Threat Budget `ceil(wave / 5) * 200`, 1-family-per-wave, 90/10 Basic/Elite, Boss setiap kelipatan 10, Hidden Stage internal `Stage 1..10`, Wave 1–100 MVP, dan full default gameplay wiring).
     - `Sub-Phase 8E — Content Integration`: **PASS** (24/24 tests PASS + Manual Playtest PASS; Enemy `DEF`/`MDEF` mitigation, Bloodwing Bat proportional & Wall Blood Drain, `ResourceLedger` classified Monster Cores + per-ID Monster Materials settlement, auto-resolve reward parity, dynamic Phase 8 Focus Target, Battle/Preview/Result UI metadata, dan single `_ensure_content_registry()`).
     - `Sub-Phase 8F — Content Balance & Verification`: **PASS** (24/24 tests PASS; audit akhir lintas 8A–8E, simulasi 100-wave deterministik, validasi penuh `ContentRegistry`, `KEEP CURRENT BALANCE` + catatan `BALANCE CANDIDATES — FUTURE`, 40/40 regression suites / 1.592/1.592 tests PASS, 0 FAILED, 0 LEAKS, Smoke Playtest PASS).
-- **Fase Berikutnya (Locked)**:
-  - `Phase 9 — Visual / UI / Pixel Art Integration`: **LOCKED / NOT STARTED** *(Dokumen perencanaan Phase 9A Visual Foundation & Asset Inventory tersedia untuk review & persetujuan developer sebelum implementasi dimulai)*
+- **Fase Aktif & Berikutnya**:
+  - `Phase 9 — Visual / UI / Pixel Art Integration`: **IN PROGRESS (Planning & Validation Only)**
+    - `Phase 9A — Visual Foundation & Asset Audit`: **APPROVED** (`plans/PHASE_9A_VISUAL_FOUNDATION.md`, `plans/PHASE_9_ASSET_INVENTORY.md`)
+    - `Phase 9B — Visual Layout & Technical Validation`: **IN PROGRESS** (`plans/PHASE_9B_VISUAL_LAYOUT.md` — validasi tata letak Camera B, framing viewport, kepadatan unit & spesifikasi koordinat; menunggu persetujuan developer)
+    - `Phase 9C dan seterusnya`: **LOCKED / NOT STARTED**
   - `Phase 10 — Save/Load, Mobile Optimization & Polish`: **LOCKED**
 
 > [!NOTE]
 > **Catatan Visual Pertempuran & Arah Desain Phase 9:**
-> Implementasi Phase 6–8 fokus pada simulasi logika taktis, ekonomi, konten, serta prototipe UI wireframe (`PrototypeDebugView`) dengan aturan gameplay aktif: **Wall-only HP**, **6 zona pertahanan logis** (3 jalur × 2 baris kedalaman), dan **pendekatan musuh dari Utara ke Selatan**. Lapisan visual **Phase 9** (*masih `LOCKED / NOT STARTED`*) dirancang menggunakan gaya **Modern Pixel Art** dengan kamera medan laga **Camera B — Vertical-Centered Isometric** (*FINAL*: Northern Approach di atas-tengah, Wall di bawah-tengah; murni lapisan presentasi tanpa mengubah logika gameplay), di mana seluruh aset pixel art diproduksi secara **manual oleh developer**.
+> Implementasi Phase 6–8 fokus pada simulasi logika taktis, ekonomi, konten, serta prototipe UI wireframe (`PrototypeDebugView`) dengan aturan gameplay aktif: **Wall-only HP**, **6 zona pertahanan logis** (3 jalur × 2 baris kedalaman), dan **pendekatan musuh dari Utara ke Selatan**. Lapisan visual **Phase 9** (*9A `APPROVED`, 9B `IN PROGRESS`, 9C+ `LOCKED / NOT STARTED`*) dirancang menggunakan gaya **Modern Pixel Art** dengan kamera medan laga **Camera B — Vertical-Centered Isometric** (*FINAL*: Northern Approach di atas-tengah, Wall di bawah-tengah; murni lapisan presentasi tanpa mengubah logika gameplay), di mana seluruh aset pixel art diproduksi secara **manual oleh developer**.
 
 Rincian perencanaan dan aturan proyek dapat dilihat pada:
 - [Roadmap Pengembangan](plans/ROADMAP.md)
 - [Status Fase Aktif](plans/CURRENT_PHASE.md)
-- [Fondasi Visual Phase 9A (Draft / Pending Review)](plans/PHASE_9A_VISUAL_FOUNDATION.md)
-- [Inventaris Aset Phase 9 (Draft / Pending Review)](plans/PHASE_9_ASSET_INVENTORY.md)
+- [Fondasi Visual Phase 9A (APPROVED)](plans/PHASE_9A_VISUAL_FOUNDATION.md)
+- [Inventaris Aset Phase 9 (APPROVED)](plans/PHASE_9_ASSET_INVENTORY.md)
+- [Validasi Layout & Teknis Phase 9B (IN PROGRESS)](plans/PHASE_9B_VISUAL_LAYOUT.md)
 - [Rencana Arsitektur Phase 8 (Content Implementation)](plans/PHASE_8.md)
 - [Rencana Arsitektur Phase 7 (Ekonomi & Progresi)](plans/PHASE_7_ECONOMY_PROGRESSION_PLAN.md)
 - [Rencana Arsitektur Phase 6 (Tactical Battle)](plans/PHASE_6_TACTICAL_BATTLE_PLAN.md)

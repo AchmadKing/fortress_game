@@ -163,18 +163,16 @@ High-level roadmap pengembangan proyek `fortress_game`.
   - **Phase 8 resmi DITUTUP (`COMPLETED / CLOSED`)**.
 
 ## Phase 9 — Visual / UI / Pixel Art Integration
-- **Status**: **LOCKED / NOT STARTED**
+- **Status**: **IN PROGRESS (9A APPROVED; 9B IN PROGRESS; 9C+ LOCKED / NOT STARTED)**
 - **Arah Visual Disetujui (FINAL — Presentasi Murni Tanpa Mengubah Gameplay)**:
   - **Art Style**: Modern Pixel Art (fantasi abad pertengahan, kerapatan piksel seragam, keterbacaan mobile landscape).
   - **Kamera Medan Tempur**: **Camera B — Vertical-Centered Isometric** (*FINAL*) — Northern Approach di atas-tengah, Wall di bawah-tengah, proyeksi isometrik `2:1`, tetap menjaga aturan gameplay aktif: **Wall-only HP**, **6 zona pertahanan logis** (`3 lanes × 2 depth rows`), dan **pendekatan musuh dari Utara (`NORTH → SOUTH`)** pada 3 lane (`LEFT / CENTER / RIGHT`).
   - **Produksi Aset**: Seluruh aset pixel art dibuat secara **manual oleh developer** menggunakan perangkat lunak pixel art pilihan developer.
-- **Dokumentasi Fondasi (Phase 9A — `DRAFT / PENDING DEVELOPER REVIEW & APPROVAL`)**:
-  - [plans/PHASE_9A_VISUAL_FOUNDATION.md](file:///d:/fortress_game/plans/PHASE_9A_VISUAL_FOUNDATION.md)
-  - [plans/PHASE_9_ASSET_INVENTORY.md](file:///d:/fortress_game/plans/PHASE_9_ASSET_INVENTORY.md)
-- **Dependency / Gate**:
-  - Phase 8 — Content Implementation selesai (`COMPLETED / CLOSED`).
-  - Memerlukan **review & explicit approval** atas dokumen Phase 9A dari developer sebelum Phase 9 dibuka dan Phase 9B dimulai.
-- **Tujuan**: Integrasi aset visual final buatan developer, UI pixel art, medan laga isometrik Camera B, animasi tempur/serangan, dan VFX (belum dimulai).
+- **Sub-Fase Phase 9**:
+  - **Phase 9A — Visual Foundation & Asset Audit**: **APPROVED** ([plans/PHASE_9A_VISUAL_FOUNDATION.md](file:///d:/fortress_game/plans/PHASE_9A_VISUAL_FOUNDATION.md), [plans/PHASE_9_ASSET_INVENTORY.md](file:///d:/fortress_game/plans/PHASE_9_ASSET_INVENTORY.md)).
+  - **Phase 9B — Visual Layout & Technical Validation**: **IN PROGRESS** ([plans/PHASE_9B_VISUAL_LAYOUT.md](file:///d:/fortress_game/plans/PHASE_9B_VISUAL_LAYOUT.md) — diagram teknis non-final Camera B, evaluasi framing `1280×720`/`1560×720`/`1600×720`, 6 skenario kepadatan unit, spesifikasi koordinat & placement, persiapan integrasi teknis; menunggu review & persetujuan developer).
+  - **Phase 9C dan seterusnya**: **LOCKED / NOT STARTED** *(Memerlukan persetujuan eksplisit developer atas Phase 9B sebelum pembuatan scene atau integrasi aset dimulai)*.
+- **Tujuan**: Integrasi aset visual final buatan developer, UI pixel art, medan laga isometrik Camera B, animasi tempur/serangan, dan VFX.
 
 ## Phase 10 — Save/Load, Mobile Optimization & Polish
 - **Status**: **LOCKED**
