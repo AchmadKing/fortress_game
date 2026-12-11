@@ -39,6 +39,7 @@ Phase 9B memvalidasi secara teknis dan matematis **komposisi medan laga Camera B
 | **Inventaris Aset**: 140 item (`16 P0`, `95 P1`, `29 P2`), 5 Basic, 5 Elite, 1 Boss `Dullahan`, 6 Heroes | **FINAL / APPROVED** | `plans/PHASE_9_ASSET_INVENTORY.md` |
 | **Domain Party Audit** | `PartyModel.MAX_MEMBERS = 3` di domain saat ini; 3 Hero dievaluasi sebagai kapasitas aktual Party 1, sedangkan **4 Hero** dievaluasi khusus sebagai *visual stress test* tanpa mengubah domain | `scripts/domain/model/party_model.gd:12` |
 | **Domain Boss Lane Audit** | `WaveGenerator` (`boss_lane_mode = "SEEDED"`) memilih `boss_lane ∈ {LEFT, CENTER, RIGHT}` secara deterministik & `CombatEngine` memunculkan Boss di `boss_lane` otoritatif (`CENTER` hanya fallback invalid) — Boss **tidak dikunci** ke `CENTER` | `scripts/simulation/wave_generator.gd:422-427`, `combat_engine.gd:349-366` |
+| **Arsitektur Entitas Monster (LOCKED)** | **FINAL / LOCKED (Migrasi Diperlukan)** | **Setiap monster adalah entitas individual** (Unique ID, HP/ATK/DEF/MDEF, posisi/lane, movement, target, combat state, death & reward individual). **Dilarang** menggunakan `EnemyGroup` (shared HP pool) atau *visual grouping* sebagai pengganti entitas gameplay individual. *(Current Implementation: agregat `EnemyGroup`; Target & Migrasi: §12)* |
 
 ---
 
@@ -177,7 +178,7 @@ Di bawah asumsi target desain (`1280 × 720` + `Camera2D.zoom = 2.0`), tinggi ru
 | **4. Keenam Tactical Zone Terbaca** | Sempit secara vertikal; risiko benturan dengan top/bottom HUD. | **PASS** (`384 × 128 px` penuh di tengah layar). | **PASS** (`384 × 128 px` di tengah, ekstra perimeter). | **PASS** (`384 × 128 px` di tengah, ekstra perimeter). |
 | **5. Hero & Soldier Tidak Menutupi Berlebihan** | Risiko sama dengan `1280×720` + ruang layar lebih kecil untuk badge `xN`. | Terkendali untuk 1–2 Soldier Squads (`0.0%` overlap); **3H+3S simetris memiliki oklusi `54.5%` pada `SoldC`** (butuh uji staggered `22.7%`, `R8`). | Identik secara geometri zona (`128×64` world); ruang UI lebih lega. | Identik secara geometri zona (`128×64` world); ruang UI lebih lega. |
 | **6. Boss Tidak Terpotong** | **FAIL pada `zoom=2.0`** (`-32.8 px` untuk `64×64`; `-60.8 px` untuk `96×96`). | **KETAT (`+3.2 px`) untuk `64×64` dgn Compact HUD**; **CLIP (`-24.8 px`) untuk `96×96`**. | Sama dengan `1280×720`. | Sama dengan `1280×720`. |
-| **7. Keterbacaan Saat Monster Late Game Padat** | Paling rentan penuh sesak bila terlalu banyak badge/HP bar. | Terjaga **hanya jika** memakai Visual Grouping / Representative Rendering (§12.3) + Smart Micro-HUD. | Terjaga dgn Visual Grouping (§12.3) + backdrop perimeter `≥ 832×360`. | Terjaga dgn Visual Grouping (§12.3) + backdrop perimeter `≥ 832×360` + notch safe-area. |
+| **7. Keterbacaan Saat Monster Late Game Padat** | Paling rentan penuh sesak bila terlalu banyak sprite individual, animasi, dan micro-HUD tanpa optimasi. | Terjaga **hanya jika** memakai optimasi visual entitas individual (**Sprite Scaling, LOD, Animation Optimization, Viewport Culling**, §12.4) + Smart Micro-HUD (tanpa *visual grouping* pengganti entitas individual; wajib diuji profiling §12.5). | Terjaga dgn optimasi visual entitas individual (§12.4) + backdrop perimeter `≥ 832×360` (wajib profiling §12.5). | Terjaga dgn optimasi visual entitas individual (§12.4) + backdrop perimeter `≥ 832×360` + notch safe-area (wajib profiling §12.5). |
 | **8. UI Tidak Menutupi Info Penting** | Risiko tinggi overlap UI & arena jika `zoom=2.0` dipaksa di `1152×648`. | Memerlukan **Compact Battle HUD** (`≤56` atas + `≤88` bawah) & offset kamera jika sidebar terbuka. | Memerlukan Compact Battle HUD + `bg_battlefield_perimeter` tileable / `≥ 832×360`. | Memerlukan Compact Battle HUD + `DisplayServer.get_display_safe_area()` (`24–40 px` padding tepi). |
 
 ### 5.2 Masalah Framing yang Ditemukan & Rekomendasi Perbaikan
@@ -241,19 +242,19 @@ Perbedaan `world_y` (`Hero y = +12..+15` vs `Soldier y = +2`) dan Y-sort **tidak
 
 | ID | Skenario Uji | Komposisi Unit dalam 1 Zona / 1 Lane (Tanpa Pengurangan Unit Gameplay) | Evaluasi Keterbacaan & Temuan | Solusi Teknis yang Diperlukan |
 | :---: | :--- | :--- | :--- | :--- |
-| **UD-1** | **Baseline Normal** | 1–3 Hero (`Party 1`, kapasitas aktual) + 1 Soldier Squad (`x10`) + 1 Basic Enemy Group (`Goblin x15`) di Zone 2. | **BAIK**: Hero (`y=+12..+15`), Soldier (`y=+2`), dan Goblin (`y=-10`) terpisah jelas dengan jarak tubuh `≥ +6 px`; lane & `xN` badge terbaca. | Gunakan 1–3 sprite representatif + badge `xN` untuk grup agregat (bukan 15 sprite individual). |
-| **UD-2** | **Kapasitas Aktual 3 Hero vs Visual Stress Test 4 Hero + 3 Soldier Squads** | Uji A (Aktual): **3 Hero** (`PartyModel.MAX_MEMBERS = 3`) + **3 Soldier Squads** di Zone 5.<br>Uji B (Stress Test Non-Domain): **4 Hero** + **3 Soldier Squads** bersamaan di Zone 5. | **Uji A (3 Hero + 3 Soldier)**: Body (`18 px`) & `canvas32` muat di dalam diamond, namun **`canvas48` keluar `8 px`** di slot L/R (**belum tervalidasi**). Pada formasi simetris, `HeroC (0,+15)` menutupi **`54.5%` siluet `SoldC (0,+2)`** (risiko gangguan keterbacaan!); pada 2 Soldier (`±42,+2`), overlap = `0.0%`.<br>**Uji B (4 Hero + 3 Soldier — Stress Test)**: 2-row staggered 4 Hero muat untuk body & `canvas32` (namun **`canvas48` keluar `5–6 px` di ke-4 slot**); 7 sprite sekaligus sangat padat & belum terbukti bebas oklusi. | 1. **Uji Perbandingan di Godot (Phase 9C)**: Bandingkan formasi simetris (dengan badge `xN` Soldier dinaikkan) vs **Alternatif Staggered Horizontal** (`Soldiers (-44,+2),(-12,+2),(+44,+2)` + `Heroes (-24,+12),(+4,+15),(+26,+12)`) yang menurunkan oklusi puncak `54.5% → 22.7%`.<br>2. **Representative Cap**: Maks **1 sprite representatif + badge `xN`** per Soldier Squad saat ≥2 regu berada di zona yang sama.<br>3. Tandai `48×48` Hero dan skenario 3H+3S / 4H+3S sebagai **unresolved issue (`R2`, `R8`)** yang wajib diuji visual tanpa mengubah `PartyModel`/Soldier/ukuran zona sebelum terbukti tidak memadai. |
-| **UD-3** | **Multi-Group Enemy Stack (Basic + Elite dalam 1 Lane)** | Wave tinggi (mis. Wave 50+): `Orc x25` (Basic) + `Orc Berserker x4` (Elite) bertempur bersamaan di Zone 2, sementara grup berikutnya masih bergerak di Approach lane yang sama (`MID`/`NEAR`). | **SEDANG–PADAT**: Jika 2 grup menumpuk di pusat utara yang sama, Elite (`48×48`) akan menutupi Basic (`32×32`) atau membingungkan target `FOCUS_TARGET`. | Tetapkan **Anchor Terpisah per Kelas Monster**: Elite mengambil slot utama utara-tengah `(0, -12)`, Basic mengapit di kiri/kanan `(-28, -8)` / `(+28, -8)` (`Δx = 28 px`, `+10 px` body gap terhadap Basic `18 px`), dengan badge kelas & `xN` terpisah. |
-| **UD-4** | **Large Enemy & Boss Wave (`Dullahan` + `Skeleton` + `Skeleton Knight` + `Golem`)** | Wave 10/50/100: **`Dullahan`** (`64×64` atau `96×96` — belum final) muncul di **`boss_lane` otoritatif** (`LEFT`, `CENTER`, atau `RIGHT`) bersama `Skeleton Knight` (`48×48`) + `Skeleton x30` + Party 1 (serta uji `Crystal Golem` `48–64 px`). | **KRITIS / OVERLAP VERTIKAL & HORIZONTAL**: `64×64` (`pivot (32,56)`) menjulang `56 px` ke atas (`y=+30` di Front Zone, `y=+94` di Rear Zone); `96×96` (`pivot (48,84)`) menjulang `84 px` ke atas (`y=+2` di Front Zone, `y=+66` di Rear Zone — menutupi hampir seluruh Front Zone di atasnya!) dan berpotensi clip `-24.8 px` di `FAR` Approach. | 1. **Boss Center Reservation (Per Lane Boss)**: Berlaku pada zona di **lane tempat Boss berada** (`boss_lane` otoritatif), anchor eksklusif `(0, -10)`, unit pengiring bergeser ke sayap `x = ±34 px`.<br>2. **Boss HP Bar dipindah ke Top HUD**.<br>3. Ukuran final Boss (`64×64` vs `96×96`) tetap keputusan developer setelah menimbang data bounding box §4.1. |
-| **UD-5** | **Mixed Ground + Air (`Bat` / `Bloodwing Bat` + Ground Defenders)** | `Bloodwing Bat` (`48×48`, Air) + `Bat x20` (`32×32`, Air) menyerang Defender di Zone 1/2/3 atau menyerang Wall di Zone 4/5/6. | **RISIKO AMBIGUITAS LANE/BARIS**: Sprite udara melayang `-14` s/d `-18 px` ke atas dapat terlihat seolah berada di baris utara (Front Row) padahal secara logis berada di Rear Row! | 1. **Ground Shadow Wajib Terkunci di Koordinat Kaki Logis `(world_x, world_y)`** (`ShadowLayer`) sebagai jangkar lane/zona yang tak terbantahkan.<br>2. Sprite udara di `AirEnemiesLayer` (`z_index = 4`) berada tepat vertikal di atas bayangannya (offset `dx = 0, dy = -14 px`), menjaga alignment lane vertikal. |
-| **UD-6** | **Full 3-Lane Simultaneous Siege (Worst-Case Full Board)** | Ketiga lane (`LEFT`, `CENTER`, `RIGHT`) terisi penuh bersamaan di Approach + Front Row + Rear Row + Boss pada `boss_lane` otoritatif + VFX serangan/aura aktif. | **RISIKO VISUAL NOISE**: Total 18+ micro-HP bars + 20+ angka `xN` + aura rings dapat membuat layar HP 6" penuh sesak. | 1. **Aggregated Micro-HUD**: Maks 1 micro-HP bar per `EnemyGroup` aktif (sembunyikan bar penuh bila belum terkena damage, tampilkan otomatis saat HP `<100%` atau Boss/Elite).<br>2. **VFX Opacity & Budget Cap**: Batasi overlay VFX simultan per zona (pool ringan) & gunakan warna latar terdesaturasi agar siluet unit tetap dominan. |
+| **UD-1** | **Baseline Normal** | 1–3 Hero (`Party 1`, kapasitas aktual) + 1 Soldier Squad (`x10`) + **15 entitas Goblin individual** *(Current Implementation masih agregat `EnemyGroup` hingga migrasi §12.6)* di Zone 2. | **BAIK (dengan distribusi ruang koridor lane)**: Hero (`y=+12..+15`), Soldier (`y=+2`), dan entitas Goblin individual (`y≤-6`) terpisah jelas oleh poros kedalaman; identitas family & lane terbaca. | Render **setiap monster sebagai entitas individual** (dilarang mengganti dengan *visual grouping*); gunakan **Sprite Scaling**, distribusi offset individual di koridor lane, dan count indicator hanya sebagai info HUD tambahan (§12.4). *(Soldier tetap mengikuti `DeploymentComposition` saat ini.)* |
+| **UD-2** | **Kapasitas Aktual 3 Hero vs Visual Stress Test 4 Hero + 3 Soldier Squads** | Uji A (Aktual): **3 Hero** (`PartyModel.MAX_MEMBERS = 3`) + **3 Soldier Squads** di Zone 5.<br>Uji B (Stress Test Non-Domain): **4 Hero** + **3 Soldier Squads** bersamaan di Zone 5. | **Uji A (3 Hero + 3 Soldier)**: Body (`18 px`) & `canvas32` muat di dalam diamond, namun **`canvas48` keluar `8 px`** di slot L/R (**belum tervalidasi**). Pada formasi simetris, `HeroC (0,+15)` menutupi **`54.5%` siluet `SoldC (0,+2)`** (risiko gangguan keterbacaan!); pada 2 Soldier (`±42,+2`), overlap = `0.0%`.<br>**Uji B (4 Hero + 3 Soldier — Stress Test)**: 2-row staggered 4 Hero muat untuk body & `canvas32` (namun **`canvas48` keluar `5–6 px` di ke-4 slot**); 7 sprite sekaligus sangat padat & belum terbukti bebas oklusi. | 1. **Uji Perbandingan di Godot (Phase 9C)**: Bandingkan formasi simetris (dengan badge `xN` Soldier dinaikkan) vs **Alternatif Staggered Horizontal** (`Soldiers (-44,+2),(-12,+2),(+44,+2)` + `Heroes (-24,+12),(+4,+15),(+26,+12)`) yang menurunkan oklusi puncak `54.5% → 22.7%`.<br>2. **Soldier Squad Representation**: Berlaku khusus untuk `DeploymentComposition` prajurit (maks 1 sprite representatif + badge `xN` per regu saat ≥2 regu di zona yang sama — **bukan** untuk monster).<br>3. Tandai `48×48` Hero dan skenario 3H+3S / 4H+3S sebagai **unresolved issue (`R2`, `R8`)** yang wajib diuji visual tanpa mengubah `PartyModel`/Soldier/ukuran zona sebelum terbukti tidak memadai. |
+| **UD-3** | **Multi-Entity Enemy Density (Basic + Elite Individual dalam 1 Lane)** | Wave tinggi (mis. Wave 50+): puluhan entitas `Orc` individual (Basic) + beberapa entitas `Orc Berserker` individual (Elite) bertempur bersamaan di Zone 2, sementara entitas individual berikutnya masih bergerak di Approach lane yang sama. | **SEDANG–PADAT**: Jika puluhan entitas Basic dan Elite saling tumpang tindih pada titik pusat yang sama, Elite (`48×48`) sulit dibedakan dari Basic dan target `FOCUS_TARGET` menjadi ambigu. | 1. **Sprite Scaling & Hierarki Visual**: Basic memakai skala lebih ringkas (ditentukan uji keterbacaan §12.4.A), Elite tampil lebih besar & menonjol dengan indikator Elite.<br>2. **Distribusi Individual per Koridor Lane**: Setiap entitas memiliki koordinat/offset individual deterministik di dalam lane-nya (Elite menempati jalur depan/tengah yang mudah dibaca, Basic mengisi ruang koridor sekitarnya) + **LOD & Animation Optimization** (§12.4.B–C). |
+| **UD-4** | **Large Enemy & Boss Wave (`Dullahan` + `Skeleton` + `Skeleton Knight` + `Golem`)** | Wave 10/50/100: **`Dullahan`** (`64×64` atau `96×96` — belum final) muncul sebagai entitas individual di **`boss_lane` otoritatif** (`LEFT`, `CENTER`, atau `RIGHT`) bersama entitas `Skeleton Knight` individual (`48×48`) + entitas `Skeleton` individual + Party 1 (serta uji `Crystal Golem` `48–64 px`). | **KRITIS / OVERLAP VERTIKAL & HORIZONTAL**: `64×64` (`pivot (32,56)`) menjulang `56 px` ke atas (`y=+30` di Front Zone, `y=+94` di Rear Zone); `96×96` (`pivot (48,84)`) menjulang `84 px` ke atas (`y=+2` di Front Zone, `y=+66` di Rear Zone — menutupi hampir seluruh Front Zone di atasnya!) dan berpotensi clip `-24.8 px` di `FAR` Approach. | 1. **Boss Center Reservation (Per Lane Boss)**: Berlaku pada zona di **lane tempat Boss berada** (`boss_lane` otoritatif), anchor eksklusif `(0, -10)`, entitas pengiring individual menyebar di sayap koridor `|x| ∈ [24, 52] px`.<br>2. **Boss HP Bar dipindah ke Top HUD**.<br>3. Ukuran final Boss (`64×64` vs `96×96`) tetap keputusan developer setelah menimbang data bounding box §4.1. |
+| **UD-5** | **Mixed Ground + Air (`Bat` / `Bloodwing Bat` Individual + Ground Defenders)** | Entitas individual `Bloodwing Bat` (`48×48`, Air) + puluhan entitas individual `Bat` (Air) menyerang Defender di Zone 1/2/3 atau menyerang Wall di Zone 4/5/6. | **RISIKO AMBIGUITAS LANE/BARIS**: Sprite udara yang melayang `-14` s/d `-18 px` ke atas dapat terlihat seolah berada di baris utara (Front Row) padahal posisi logisnya di Rear Row! | 1. **Ground Shadow Individual Terkunci di Koordinat Kaki Logis `(world_x, world_y)`** (`ShadowLayer`) sebagai jangkar lane/zona yang tak terbantahkan.<br>2. Setiap sprite udara di `AirEnemiesLayer` (`z_index = 4`) melayang vertikal tepat di atas bayangannya (offset `dx = 0, dy = -14 px`), menjaga alignment lane vertikal. |
+| **UD-6** | **Full 3-Lane Simultaneous Siege (Worst-Case Full Board — Ratusan Entitas Individual)** | Ketiga lane (`LEFT`, `CENTER`, `RIGHT`) terisi penuh oleh ratusan entitas monster individual di Approach + Front Row + Rear Row + Boss pada `boss_lane` otoritatif + VFX serangan/aura aktif. | **RISIKO VISUAL NOISE & BEBAN RENDER**: Menampilkan micro-HP bar & animasi penuh untuk ratusan entitas individual sekaligus dapat membuat layar HP 6" penuh sesak dan membebani CPU/RAM/GPU. | 1. **Smart Micro-HUD Entitas Individual**: Sembunyikan micro-HP bar bagi Basic yang masih 100% HP; tampilkan kondisional hanya saat HP `< 100%` atau menjadi target aktif (Elite tetap mudah dibedakan; Boss HP di Top HUD). Count indicator per lane hanya info HUD tambahan.<br>2. **LOD, Animation Optimization & Viewport Culling** (§12.4.B–D) + **Object Pooling** (§12.5) tanpa menggabungkan gameplay atau mengubah hasil simulasi. |
 
 ### 6.3 Ringkasan Pertanyaan Evaluasi Kepadatan
 1. **Apakah Hero masih mudah dikenali?** Ya secara urutan Y-sort (Hero di Tier Selatan `y = +10..+16`, digambar di depan Soldier, dengan jarak antar-Hero `Δx = 24 px` / `+6 px` body gap pada 3 Hero aktual), **namun** kanvas `48×48` keluar `5–8 px` dari batas diamond sehingga kelayakan `48×48` masih **belum tervalidasi**.
 2. **Apakah kelompok prajurit tidak saling menutupi?** Antar-regu prajurit di Tier Utara (`(-42,+2), (0,+2), (+42,+2)`) tidak saling menutupi (`Δx = 42 px`, `+10 px` gap kanvas `32×32`, 1 sprite representatif + badge `xN`/regu). **Namun terhadap Hero**: untuk 1–2 Soldier Squads (`±42,+2`) overlap siluet = **`0.0%`**, sedangkan untuk **3 Soldier Squads + 3 Heroes simetris**, `HeroC (0,+15)` menutupi **`54.5%` siluet `SoldC (0,+2)`** — wajib diuji visual dengan Alternatif Staggered Horizontal (`maks 22.7%` oklusi) pada Phase 9C (`R8`).
-3. **Apakah musuh dapat dibedakan berdasarkan lane?** Ya — centerline vertikal (`world_x = -128, 0, +128`) memisahkan `LEFT`, `CENTER`, dan `RIGHT` tanpa persilangan, dan Boss mengikuti `boss_lane` otoritatif dari gameplay.
+3. **Apakah musuh dapat dibedakan berdasarkan lane?** Ya — centerline vertikal (`world_x = -128, 0, +128`) memisahkan `LEFT`, `CENTER`, dan `RIGHT` tanpa persilangan, setiap entitas monster bergerak pada koridor lane-nya sendiri, dan Boss mengikuti `boss_lane` otoritatif dari gameplay.
 4. **Apakah Boss memiliki ruang visual yang cukup?** Pada **`64×64` px** terkendali dengan Boss Center Reservation & Compact HUD (`+3.2 px` margin di `FAR`); pada **`96×96` px** ruang vertikal sangat ketat (clip `-24.8 px` di `FAR` pada `zoom = 2.0` dan menjulang `84 px` ke zona atas) — keputusan ukuran final Boss menunggu developer & uji Godot.
-5. **Apakah informasi battlefield tetap terbaca saat ramai?** Membutuhkan disiplin **Prioritas Visual (Hero > Boss/Elite > Soldier Representative > Basic Cluster)**, **Smart Micro-HUD**, dan pemindahan Boss HP ke Top HUD.
+5. **Apakah informasi battlefield tetap terbaca saat ramai?** Membutuhkan disiplin **Prioritas Visual (Hero > Boss > Elite Individual > Soldier Squad > Basic Individual dengan Sprite Scaling & LOD)**, **Smart Micro-HUD kondisional**, pemindahan Boss HP ke Top HUD, dan **validasi uji keterbacaan & profiling runtime** (§12.4–12.5) tanpa menggunakan *visual grouping* sebagai pengganti entitas monster individual.
 
 ---
 
@@ -312,23 +313,24 @@ Setiap entitas dihitung dari `zone_center_world + sub_slot_offset` (piksel *Proj
 | **Party 1 Heroes — Visual Stress Test (4 Hero, Non-Domain)** | 2-Row Staggered (0..3) | Depan: `(-26, +10), (+26, +10)`<br>Belakang: `(-13, +16), (+13, +16)` | `Δx = 52 px` (depan) & `26 px` (belakang); foot, body `18 px`, dan `canvas32` INSIDE diamond, **tetapi `canvas48` keluar `5–6 px` di ke-4 slot (BELUM TERVALIDASI)**. |
 | **Soldier Squads (1–3 grup)** | 1 / 2 / 3 Regu *(kandidat baseline)* | 1G: `(0, +2)`<br>2G: **`(-42, +2), (+42, +2)`**<br>3G: **`(-42, +2), (0, +2), (+42, +2)`** | Tier Utara (`32×32`, `chord = 120 px`): `Δx = 42 px` (`+10 px` gap kanvas `32×32`, 100% INSIDE diamond). 2G di `±42` = **`0.0%` overlap siluet** dengan 3 Hero; 3G simetris menghasilkan oklusi `54.5%` pada `SoldC` oleh `HeroC`. |
 | **Alternatif Staggered 3H + 3S** *(Opsi Uji Godot untuk Mengurangi Oklusi `x = 0`)* | 3 Soldier + 3 Hero Simultan | Soldiers: `(-44,+2), (-12,+2), (+44,+2)`<br>Heroes: `(-24,+12), (+4,+15), (+26,+12)` | Menurunkan oklusi siluet terburuk dari `54.5%` → **`22.7%`** (`HeroL∩SoldC`) & **`6.1%`** (`HeroC∩SoldC`); `SoldL`/`SoldR` = `0.0%`. *Trade-off*: asimetris & `HeroR` `canvas32` keluar `2 px` (`42>40`) — wajib uji visual Phase 9C (`R8`). |
-| **Enemy — Basic** | Sendirian / Mengapit Elite-Boss | `(0, -10)` atau `(-28, -8)`, `(+28, -8)` | `Δx = 28 px` dari pusat (`+10 px` body gap); grup besar menampilkan 1–3 sprite cluster mikro (`±5 px`) + badge `xN`. |
-| **Enemy — Elite** | Tanpa Boss / Bersama Boss | `(0, -12)` atau `(-34, -10)` / `(+34, -10)` | Terpisah dari anchor Boss agar siluet Elite (`48×48`) & trait VFX tetap terbaca. |
-| **Enemy — Boss (`Dullahan`)** | Eksklusif pada `boss_lane` otoritatif | `(0, -10)` | **Boss Center Reservation** hanya pada zona di lane tempat Boss berada (`LEFT`, `CENTER`, atau `RIGHT`); unit lain di zona tersebut bergeser ke sayap `±34 px`. |
-| **Enemy — Air (`Bat`, `Bloodwing`)** | Ground Shadow / Sprite Visual | Shadow di `(slot_x, slot_y)`, Sprite di `(slot_x, slot_y - 14)` | Bayangan tanah terkunci di koordinat kaki logis agar identitas lane & zona tidak ambigu. |
+| **Enemy — Basic (Entitas Individual — Target Final)** | Distribusi individual di koridor utara zona | `dx ∈ [-48, +48]`, `dy ∈ [-18, -6]` *(posisi individual deterministik di dalam batas koridor lane)* | Setiap monster Basic dirender sebagai entitas individual dengan **Sprite Scaling & LOD** (§12.4); **dilarang** mengganti entitas individual dengan *visual grouping* `1–3` sprite. *(Current Implementation masih membaca `EnemyGroup` hingga migrasi §12.6.)* |
+| **Enemy — Elite (Entitas Individual — Target Final)** | Tanpa Boss / Bersama Boss di zona | Anchor menonjol `dx ∈ [-28, +28], dy ∈ [-14, -8]` *(saat Boss aktif di lane sama: sayap `|dx| ∈ [28, 48]`)* | Setiap monster Elite dirender sebagai entitas individual dengan ukuran/penampilan lebih menonjol dari Basic agar identitas & trait VFX tetap terbaca. *(Current Implementation masih membaca `EnemyGroup` hingga migrasi §12.6.)* |
+| **Enemy — Boss (`Dullahan`)** | Eksklusif pada `boss_lane` otoritatif | `(0, -10)` | **Boss Center Reservation** hanya pada zona di lane tempat Boss berada (`LEFT`, `CENTER`, atau `RIGHT`); entitas pengiring individual di zona tersebut bergeser ke sayap koridor `|dx| ∈ [24, 52] px`. |
+| **Enemy — Air (`Bat`, `Bloodwing` Individual)** | Ground Shadow / Sprite Visual | Shadow di `(entity_world_x, entity_world_y)`, Sprite di `(entity_world_x, entity_world_y - 14)` | Setiap entitas udara memiliki bayangan tanah terkunci di koordinat kaki logisnya agar identitas lane & zona tidak ambigu. |
 
 ### 7.4 Enemy Movement Presentation (`NORTH → SOUTH`)
-Pergerakan visual selalu mengikuti state otoritatif `EnemyGroup` pada `lane` yang diberikan gameplay (`LEFT`, `CENTER`, atau `RIGHT` — termasuk `boss_lane` otoritatif untuk `Dullahan`, tidak pernah memotong lane):
-1. `tactical_zone == 0` (`OUTER_FIELD`):
-   - `arrival_delay_ticks > 0` → belum terlihat di papan (menunggu jadwal kedatangan Phase 8D).
-   - `approach_distance == 2` (`FAR`) → `dy = 0.35` (`world_y = 11.2`).
-   - `approach_distance == 1` (`MID`) → `dy = 1.00` (`world_y = 32.0`).
-   - `approach_distance == 0` (`NEAR`) → `dy = 1.65` (`world_y = 52.8`).
-2. `tactical_zone ∈ {1, 2, 3}` (Front Row) → `dy = 3.0` (`world_y = 96.0`) + enemy sub-slot offset.
-3. `tactical_zone ∈ {4, 5, 6}` (Rear Row):
-   - Bertempur dengan defender → `dy = 5.0` (`world_y = 160.0`) + enemy sub-slot offset.
-   - `at_wall == true` (kontak Wall) → `dy = 5.85` (`world_y = 187.2`, tepat di depan parapet Wall pada lane-nya).
-4. **Interpolasi & Tempo**: Transisi antar titik menggunakan `Tween` visual murni dengan durasi `base_duration / battle_speed` (`1x/2x/4x`), berhenti seketika saat `battle_paused == true`, dan langsung snap saat `Instant Resolve`.
+- **Intended Final Architecture (Target — Pasca Migrasi §12.6)**: Setiap **entitas monster individual (`MonsterEntity`)** menyimpan dan memperbarui `lane`, `arrival_delay_ticks`, `approach_distance` / `position_in_lane`, `tactical_zone`, `movement_state`, dan `at_wall` sendiri pada lane otoritatifnya (`LEFT`, `CENTER`, atau `RIGHT` — termasuk `boss_lane` otoritatif untuk `Dullahan`, tidak pernah memotong lane):
+  1. `tactical_zone == 0` (`OUTER_FIELD`):
+     - `arrival_delay_ticks > 0` → masih dalam antrean kedatangan (belum tampil di papan, tetapi jadwal kedatangan otoritatif tetap berjalan).
+     - `approach_distance == 2` (`FAR`) → `dy ≈ 0.35` (`world_y ≈ 11.2`) + offset mikro individual dalam koridor lane.
+     - `approach_distance == 1` (`MID`) → `dy ≈ 1.00` (`world_y ≈ 32.0`) + offset mikro individual.
+     - `approach_distance == 0` (`NEAR`) → `dy ≈ 1.65` (`world_y ≈ 52.8`) + offset mikro individual.
+  2. `tactical_zone ∈ {1, 2, 3}` (Front Row) → `dy = 3.0` (`world_y = 96.0`) + koordinat individual entitas di koridor utara zona.
+  3. `tactical_zone ∈ {4, 5, 6}` (Rear Row):
+     - Bertempur dengan defender → `dy = 5.0` (`world_y = 160.0`) + koordinat individual entitas.
+     - `at_wall == true` (kontak Wall) → `dy = 5.85` (`world_y = 187.2`, tepat di depan parapet Wall pada lane-nya).
+  4. **Interpolasi & Tempo**: Transisi visual antar titik mengikuti kecepatan battle (`1x/2x/4x`), berhenti seketika saat `battle_paused == true`, dan langsung snap saat `Instant Resolve`. **Viewport culling hanya menonaktifkan rendering entitas di luar layar dan tidak pernah memengaruhi pergerakan atau simulasi.**
+- **Current Implementation (Saat Ini — Pra-Migrasi)**: Pergerakan tick saat ini masih dieksekusi pada tingkat objek agregat `EnemyGroup` (`combat_engine.gd`), sehingga seluruh monster dalam satu grup bergerak bersamaan. Migrasi ke pergerakan per-entitas individual dirinci pada **§12.6**.
 
 ### 7.5 Screen-to-World Conversion untuk Input Tap / Selection
 Untuk setiap klik mouse / tap layar pada **Screen Coordinates** `screen_pt = Vector2(screen_x, screen_y)`:
@@ -374,7 +376,7 @@ BattleSceneRoot (Node)
 │   │   └── GroundEnemiesRoot (Node2D)                  # Basic, Elite (ground), Boss Dullahan
 │   ├── AirEnemiesLayer (Node2D, z_index = 4, y_sort_enabled = true) # Bat & Bloodwing hover
 │   ├── VfxLayer (Node2D, z_index = 5)                  # Projectiles, slashes, heal, boss VFX
-│   └── WorldMicroHudLayer (Node2D, z_index = 6)        # Compact xN badges, micro HP bars, focus reticle
+│   └── WorldMicroHudLayer (Node2D, z_index = 6)        # Soldier xN badges, conditional individual monster HP bars, focus reticle, lane count HUD
 └── UILayer (CanvasLayer, layer = 10)
     └── ManagementAndBattleHUD (Control — safe-area anchored, 9 pages, compact battle bars, modals)
 ```
@@ -384,9 +386,9 @@ BattleSceneRoot (Node)
 - **Air Layer Separation**: `AirEnemiesLayer` berada pada `z_index = 4` (di atas `EntitiesLayer` `z_index = 3`) sehingga `Bat`/`Bloodwing Bat` tidak pernah terpotong di belakang kepala Hero/Wall, sementara bayangannya di `ShadowLayer` (`z_index = 2`) tetap menempel di tanah.
 - **Input Priority**: `UILayer` (`Control`) menangkap event UI terlebih dahulu (`mouse_filter = STOP` pada tombol/panel); hanya tap pada area battlefield terbuka (`_unhandled_input`) yang diteruskan ke konversi *screen-to-world* untuk memilih `Zone 1..6` atau target `FOCUS_TARGET`.
 - **Pemisahan Data Gameplay vs Presentasi**:
-  - `BattlefieldIsoView` **hanya berlangganan** `GameCoordinator.state_changed(snapshot)` dan membaca: `battle_party_data`, `battle_deployments_data`, `enemy_groups_data`, `fortress_data` (`get_wall_summary()`), `battle_speed`, `battle_paused`, `battle_tick`, `active_commander_intents`.
+  - `BattlefieldIsoView` **hanya berlangganan** `GameCoordinator.state_changed(snapshot)` dan membaca: `battle_party_data`, `battle_deployments_data`, data monster (`enemy_groups_data` pada *Current Implementation* → berevolusi ke `monster_entities_data` individual pasca-migrasi §12.6), `fortress_data` (`get_wall_summary()`), `battle_speed`, `battle_paused`, `battle_tick`, `active_commander_intents`.
   - Seluruh aksi player (Deploy ke Zone 1..6, `MOVE`, `FOCUS_TARGET`, `PAUSE`, `1x/2x/4x`) tetap dikirim melalui `GameController` (API Phase 1–8 tidak diubah).
-  - Node visual di-pool / di-update *in-place* berdasarkan `group_id` / `composition_id` / `hero_id` (tanpa menghancurkan & membuat ulang node tiap tick, menjaga kompatibilitas test in-place update Phase 6F dan performa mobile Android).
+  - Node/instance visual di-pool dan di-update *in-place* berdasarkan `entity_id` (monster individual target) / `composition_id` / `hero_id` (tanpa menghancurkan & membuat ulang node tiap tick, menjaga kompatibilitas test in-place update Phase 6F dan efisiensi memori pada laptop 4 GB RAM & Android).
 
 ---
 
@@ -402,6 +404,7 @@ BattleSceneRoot (Node)
 | **R5** | **Overlap Parapet `wall_gatehouse_intact` (`128×96`) dengan Kaki Defender di Zone 5 (`y = 179`)** | Sedang | Kalibrasi tinggi parapet vs anchor `y = 208` pada saat prototipe layout di Godot (pastikan kaki unit Zone 5 tidak tertutup menara gerbang). |
 | **R6** | **Belum Ada Validasi Runtime di Godot / Perangkat Android** | Tinggi | Seluruh angka `1280×720`, `1560×720`, `1600×720`, `zoom = 2.0`, dan `44×44` touch target masih berstatus **pre-Godot analytical**; wajib diuji pada Phase 9C sebelum produksi penuh P1/P2. |
 | **R7** | **Keputusan Ukuran Final Kanvas Hero (`32×32` vs `48×48`), Boss (`64×64` vs `96×96`), dan Arah Hadap (`1` vs `2–4`)** | Sedang | Harus dikunci developer sebelum produksi batch P0/P1 agar tidak ada gambar ulang (*rework*). |
+| **R9** | **Gap Arsitektur Monster Agregat (`EnemyGroup` shared HP pool saat ini) vs Keputusan Target Entitas Monster Individual (`MonsterEntity`)** | **Tinggi** | Eksekusi **Individual Monster Architecture Migration Plan (§12.6)** secara bertahap (`M1–M5`) *setelah* persetujuan eksplisit developer; meliputi 9 script runtime & 10 test suite (362 referensi) serta pengujian performa 100/300/500/1.000/W99/W100 pada laptop 4 GB RAM & Android. |
 
 ---
 
@@ -418,8 +421,9 @@ Status pemenuhan kriteria perencanaan & validasi analitis Phase 9B (penutupan pe
 - [x] Framing `1600×720` (`20:9`) dievaluasi secara matematis beserta kebutuhan perimeter `≥ 800×360` & notch padding (Bagian 5 — *belum diuji di Godot*).
 - [x] Unit density test (`UD-1` s/d `UD-6`: kapasitas aktual 3 Hero + stress test 4 Hero, beberapa regu Soldier, beberapa grup musuh Basic/Elite, Boss `Dullahan` di `boss_lane` otoritatif, Ground & Air) terdokumentasi beserta kalkulasi containment `32×32` vs `48×48` dan audit oklusi 2D Hero–Soldier (Bagian 6 — *`48×48` & 3H+3S masih unresolved menunggu uji visual Godot*).
 - [x] Koordinat, transformasi (`det = -2`, `|det| = 2`), inversi, sub-slot placement, pergerakan musuh, dan *screen-to-world* terdokumentasi konsisten dengan Phase 9A (Bagian 7).
-- [x] Risiko visual dan teknis (`R1–R8`) dicatat secara transparan (Bagian 9).
-- [ ] **Manual review & persetujuan eksplisit developer** terhadap diagram dan rancangan layout Phase 9B (*menunggu konfirmasi developer*).
+- [x] Risiko visual dan teknis (`R1–R9`) dicatat secara transparan (Bagian 9).
+- [x] Audit arsitektur monster saat ini (`EnemyGroup` agregat vs target **entitas monster individual**), strategi optimasi visual tanpa menggabungkan gameplay (§12.4), rencana profiling `100/300/500/1.000` + Wave 99/100 (§12.5), dan **Individual Monster Architecture Migration Plan** (§12.6) terdokumentasi lengkap tanpa modifikasi kode.
+- [ ] **Manual review & persetujuan eksplisit developer** terhadap diagram, rancangan layout Phase 9B, dan rencana migrasi entitas monster individual (*menunggu konfirmasi developer*).
 
 ---
 
@@ -428,167 +432,325 @@ Status pemenuhan kriteria perencanaan & validasi analitis Phase 9B (penutupan pe
 ### A. Review Dokumen Phase 9B (Saat Ini — Sebelum Approve Phase 9B)
 - [ ] Diagram Camera B (Bagian 3) sesuai dengan visi visual Northern Approach (atas-tengah) → 6 Zona → Wall (bawah-tengah).
 - [ ] Setuju dengan strategi **Compact Battle HUD** (`≤56 px` atas, `≤88 px` bawah) dan/atau **Collapsible Sidebar** saat `BATTLE` agar `zoom = 2.0` tidak memotong Boss di Approach.
-- [ ] Setuju dengan aturan **Representative Cluster Cap** (`1–3` sprite + `xN` badge) + **2-Tier Sub-Slot** + **Boss Center Reservation** untuk mengatasi batas chord `80 px` pada zona `128×64`.
-- [ ] Konfirmasi pilihan kanvas: Hero (`32×32` vs `48×48`), Boss `Dullahan` (`64×64` vs `96×96`), dan jumlah arah hadap sprite (`1` vs `2–4`).
+- [ ] Setuju dengan strategi **Optimasi Visual Entitas Monster Individual** (**Sprite Scaling, LOD, Animation Optimization, Viewport Culling** — **tanpa *visual grouping* sebagai pengganti entitas monster individual**, count indicator hanya info HUD tambahan) + **2-Tier Sub-Slot** + **Boss Center Reservation**, serta menyetujui **Individual Monster Architecture Migration Plan (§12.6)** sebelum implementasi dimulai.
+- [ ] Konfirmasi pilihan kanvas: Hero (`32×32` vs `48×48`), Boss `Dullahan` (`64×64` vs `96×96`), skala Basic vs Elite monster (via uji keterbacaan §12.4.A), dan jumlah arah hadap sprite (`1` vs `2–4`).
 - [ ] Konfirmasi perluasan dimensi rekomendasi `bg_battlefield_perimeter` (`P1`) menjadi tileable / minimal `832 × 360` px untuk `19.5:9` & `20:9`.
 
-### B. Checklist Validasi Runtime di Godot (Dieksekusi Hanya Setelah Phase 9C Disetujui)
+### B. Checklist Validasi Runtime di Godot (Dieksekusi Hanya Setelah Phase 9C / Migrasi Disetujui)
 - [ ] Uji framing pada jendela simulasi `1280×720` (`16:9`), `1560×720` (`19.5:9`), dan `1600×720` (`20:9`): tidak ada Approach, Zone 1–6, atau Wall yang terpotong.
 - [ ] Uji akurasi tap/klik *screen-to-world* pada keempat sudut dan pusat setiap zona (`Zone 1..6`).
 - [ ] Uji visual skenario `UD-2` (3 Hero + 3 Soldier: bandingkan Baseline Simetris `54.5%` oklusi vs Alternatif Staggered `22.7%`; serta Stress Test 4 Hero + uji margin kanvas Hero `48×48` bila dipilih), `UD-4` (`Dullahan` + Skeletons pada `boss_lane`), dan `UD-5` (`Bat`/`Bloodwing Bat` + Ground units) di layar `1280×720` & layar HP Android 6".
-- [ ] Verifikasi `40/40` regression suites (`1.592/1.592` tests) + `test_playtest_smoke.gd` tetap `100% PASS, 0 FAILED, 0 LEAKS`.
+- [ ] Jalankan profiling performa runtime untuk skenario **100, 300, 500, 1.000 monster individual** + stress test **Wave 99 (`3.700` generated)** & **Wave 100 (`2.467` generated)** pada laptop RAM 4 GB (Celeron/Pentium) dan perangkat Android target (§12.5).
+- [ ] Verifikasi seluruh regression suites (`40/40` baseline + test migrasi individual) + `test_playtest_smoke.gd` tetap `100% PASS, 0 FAILED, 0 LEAKS`.
 
 ---
 
-## 12. Late-Game Visual Density & Rendering Strategy (Wave 1–100)
+## 12. Individual Monster Architecture, Late-Game Density & Migration Plan (Wave 1–100)
 
-Bagian ini memverifikasi skala jumlah entitas dari implementasi aktual Phase 8 (`Wave 1` s/d `Wave 100`), memisahkan secara tegas jumlah entitas simulasi vs visual, mengevaluasi strategi representasi visual, dan merancang rencana profiling performa untuk hardware development terbatas (RAM 4 GB, Intel Celeron/Pentium) serta perangkat Android target.
-
-### 12.1 Hasil Audit Sumber Kode & Verifikasi Jumlah Monster (Wave 1–100)
-
-Diaudit langsung dari:
-- `scripts/simulation/wave_generator.gd` (§L131–144, L160–221, L323–480, L512–610)
-- `scripts/domain/content/phase8b_monster_catalog.gd` (§L41–330, L374–433)
-- `scripts/domain/model/deployment_composition.gd` (§L21–35)
-- `scripts/domain/model/party_model.gd` (§L12)
-
-**Fakta Implementasi Aktual yang Terverifikasi**:
-1. **Formula Threat Budget**: `ThreatBudget = ceil(wave / 5) * 200` (`Wave 1–5 = 200`, `Wave 25 = 1.000`, `Wave 50 = 2.000`, `Wave 75 = 3.000`, `Wave 96–100 = 4.000`).
-2. **Alokasi 90/10 per Satu Family**: `basic_count = floor(TB * 0.90 / basic_tc)` dan `elite_count = floor(TB * 0.10 / elite_tc)`. Sisa `remainder_threat` **tidak** digulirkan ke unit lain.
-3. **Aturan Boss Wave (Kelipatan 10)**: `is_boss_wave(wave)` aktif pada `Wave 10, 20, ..., 50, ..., 100`. `select_wave_family()` **selalu memilih `boss_wave_family = "skeleton"`** (`wave_generator.gd:218–220`) agar selaras dengan family Boss `Dullahan` (aturan 1 wave = 1 family, tanpa mencampur family). Boss berada **di luar Threat Budget** dan dipicu saat `remaining_regular_threat <= 50% * initial_TB`.
-4. **Kapasitas Defender Aktual**: `PartyModel.MAX_MEMBERS = 3` (maksimal **3 Hero** aktif di Party 1; 4 Hero hanya visual stress test). Prajurit menggunakan model agregat `DeploymentComposition` (`count`, `composition_id`, `resolved_role`, `tactical_zone`) — bukan 1 entitas individual per prajurit.
-5. **Struktur Agregat Runtime (`build_battle_runtime_context`)**: Untuk satu wave (termasuk Wave 99 & 100), generator hanya menghasilkan paling banyak **6 `EnemyGroup` reguler** (`3 Basic` + `3 Elite` di 3 lane `LEFT/CENTER/RIGHT`) + **1 `pending_boss`** = **maks 7 objek `EnemyGroup` simulasi** dengan `base_approach_distance = 2`, `lane_stagger_max_ticks = 1` (Basic `delay ∈ {0, 1}`), dan `elite_arrival_delay_ticks = 1` (Elite `delay ∈ {1, 2}`).
-
-#### Koreksi Verifikasi Wave 100 vs Angka `3.701` Sebelumnya
 > [!IMPORTANT]
-> **Temuan Audit Wave 100 (`2.467` vs `3.701`)**:
-> Angka sebelumnya (`3.600 Goblin + 100 Goblin Warlord + 1 Dullahan = 3.701`) **tidak terjadi pada kode default Phase 8D saat ini**, karena:
-> 1. **Wave 100 adalah Boss Wave (`100 % 10 == 0`)**, sehingga `WaveGenerator.select_wave_family(100)` **selalu memaksa family `skeleton`** (bukan `goblin`) demi mematuhi aturan **1 family per wave** bersama `Dullahan` (`skeleton`). Hasil aktual **Wave 100** = **`2.400 Skeleton + 66 Skeleton Knight + 1 Dullahan = 2.467` generated entities** (`usedTB = 3.996,0`, `remainder = 4,0`).
-> 2. **Skenario jumlah entitas tertinggi aktual** terjadi pada **Wave 96–99 regular wave ber-family Goblin** (mis. **Wave 99**, `TB = 4.000`, `Boss = 0`): **`3.600 Goblin + 100 Goblin Warlord = 3.700` generated entities** (`usedTB = 4.000,0`, `remainder = 0,0`).
-> 3. Angka `3.701` hanya dapat terjadi secara hipotetis apabila suatu konfigurasi masa depan menambahkan Boss family Goblin pada Wave 100 (bukan perilaku default saat ini).
-
-#### Tabel Verifikasi Jumlah Generated Entities (Hasil Kode Aktual Phase 8B/8D)
-
-| Wave | Threat Budget | Boss Wave? | Family Contoh (1 Family/Wave) | Basic Generated (`90% TB`) | Elite Generated (`10% TB`) | Boss (Luar TB) | Total Generated Entities | Used TB / Remainder | Maks Objek `EnemyGroup` Simulasi |
-| :---: | :---: | :---: | :--- | :---: | :---: | :---: | :---: | :---: | :---: |
-| **1** | `200` | Tidak | `goblin` *(terpadat W1)* | `180` Goblin (`TC 1.0`) | `5` Goblin Warlord (`TC 4.0`) | `0` | **`185`** | `200.0 / 0.0` | `≤ 6` |
-| **1** | `200` | Tidak | `golem` *(terjarang W1)* | `30` Golem (`TC 6.0`) | `1` Crystal Golem (`TC 12.0`) | `0` | **`31`** | `192.0 / 8.0` | `≤ 6` |
-| **25** | `1.000` | Tidak | `goblin` | `900` Goblin | `25` Goblin Warlord | `0` | **`925`** | `1000.0 / 0.0` | `≤ 6` |
-| **25** | `1.000` | Tidak | `orc` | `300` Orc (`TC 3.0`) | `13` Orc Berserker (`TC 7.5`) | `0` | **`313`** | `997.5 / 2.5` | `≤ 6` |
-| **50** | `2.000` | **Ya** | **`skeleton`** *(wajib Boss)* | `1.200` Skeleton (`TC 1.5`) | `33` Skeleton Knight (`TC 6.0`) | **`1` Dullahan** | **`1.234`** | `1998.0 / 2.0` | `≤ 6 + 1 Boss` |
-| **75** | `3.000` | Tidak | `goblin` | `2.700` Goblin | `75` Goblin Warlord | `0` | **`2.775`** | `3000.0 / 0.0` | `≤ 6` |
-| **75** | `3.000` | Tidak | `bat` *(Air)* | `1.800` Bat (`TC 1.5`) | `60` Bloodwing Bat (`TC 5.0`) | `0` | **`1.860`** | `3000.0 / 0.0` | `≤ 6` |
-| **99** | `4.000` | Tidak | **`goblin`** *(puncak aktual)* | **`3.600`** Goblin | **`100`** Goblin Warlord | `0` | **`3.700`** | `4000.0 / 0.0` | `≤ 6` |
-| **100** | `4.000` | **Ya** | **`skeleton`** *(wajib Boss)* | **`2.400`** Skeleton | **`66`** Skeleton Knight | **`1` Dullahan** | **`2.467`** | `3996.0 / 4.0` | `≤ 6 + 1 Boss` |
+> **KEPUTUSAN ARSITEKTUR DEVELOPER (FINAL / LOCKED)**:
+> **SETIAP MONSTER HARUS MENJADI ENTITAS INDIVIDUAL.**
+> Sistem **tidak boleh** menjadikan satu grup monster (`EnemyGroup` dengan `quantity` dan `current_hp_pool` gabungan) sebagai satu unit gameplay final, dan **dilarang menggunakan *visual grouping* sebagai pengganti entitas gameplay individual**.
+>
+> Untuk menjaga kejujuran teknis, seluruh Bagian 12 memisahkan secara tegas tiga status:
+> 1. **Current Implementation** — kondisi kode aktual saat ini (Phase 6–8, berbasis `EnemyGroup` agregat).
+> 2. **Intended Final Architecture** — target arsitektur final **entitas monster individual** (`MonsterEntity`).
+> 3. **Required Migration** — rencana migrasi bertahap dari implementasi saat ini ke arsitektur final (**belum diimplementasikan** pada Phase 9B; menunggu persetujuan eksplisit developer).
 
 ---
 
-### 12.2 Pemisahan Tiga Jenis Jumlah Entitas (Generated vs Alive vs Rendered)
+### 12.1 Audit Implementasi Aktual & Pemisahan 3 Status Arsitektur
 
-**Prinsip Dasar**: Angka `3.700` (Wave 99 Goblin) maupun `2.467` (Wave 100 Skeleton Boss) adalah jumlah **Generated Entities** sepanjang wave, **bukan** jumlah sprite yang harus dirender bersamaan di layar.
+Diaudit langsung pada kode repository:
+- `scripts/domain/model/enemy_group.gd` (51 referensi)
+- `scripts/simulation/wave_generator.gd` (36 referensi)
+- `scripts/simulation/combat_engine.gd` (34 referensi)
+- `scripts/application/coordinators/game_coordinator.gd` (42 referensi)
+- `scripts/domain/content/phase8b_monster_catalog.gd`
+- `scripts/domain/state/game_state_snapshot.gd` (5 referensi)
+- `scripts/presentation/views/prototype_debug_view.gd` (9 referensi)
+- `scripts/domain/model/enemy_archetype.gd` (11 referensi), `scripts/domain/content/wave_content_data.gd` (2), `scripts/application/controllers/game_controller.gd` (2)
+- `scripts/domain/model/deployment_composition.gd` (§L21–35) & `scripts/domain/model/party_model.gd` (§L12)
+- **Jejak Test Suite**: **10 test suites** (`362` referensi `EnemyGroup` / `quantity` / `current_hp_pool` lintas Phase 6A/6B/6E/6F, `test_battle_flow_correction.gd`, dan Phase 8B/8C/8D/8E/8F).
 
-| Jenis Jumlah Entitas | Definisi Eksak | Otoritas Sumber | Skala pada Wave 99 / 100 |
+#### Jawaban Eksplisit 7 Pertanyaan Audit Implementasi Saat Ini
+
+| # | Pertanyaan Audit | Jawaban Eksplisit | Bukti Kode Aktual (*Current Implementation*) |
+| :---: | :--- | :---: | :--- |
+| **1** | Apakah `EnemyGroup` hanya digunakan sebagai data komposisi wave? | **TIDAK.** | `EnemyGroup` mengalir ujung-ke-ujung dari `WaveGenerator.build_battle_runtime_context()` → `GameCoordinator._enemy_groups` → `CombatEngine.step_simulation_tick()` → `GameStateSnapshot.enemy_groups_data` → `PrototypeDebugView` & reward settlement. |
+| **2** | Apakah `EnemyGroup` digunakan langsung sebagai entitas combat? | **YA.** | `CombatEngine.step_simulation_tick()` (`combat_engine.gd:90–338`, `446–527`) mengeksekusi movement, tekanan serangan (`quantity * eff_atk * eff_aspd`), damage (`_apply_tick_damage_to_group`), `FOCUS_TARGET`, Blood Drain, Resurrection, Phase 2, dan Skeleton Aura langsung pada objek `EnemyGroup`. |
+| **3** | Apakah setiap monster saat ini memiliki HP individual? | **TIDAK** *(kecuali Boss `Dullahan` yang kebetulan ber-`quantity = 1`)*. | Basic dan Elite berbagi satu HP pool gabungan: `max_hp_pool = base_hp_per_unit * quantity` (`enemy_group.gd:171–172`), dengan jumlah hidup diturunkan dari `quantity = ceil(current_hp_pool / base_hp_per_unit)` (`enemy_group.gd:126, 310`). |
+| **4** | Apakah satu serangan dapat membunuh satu monster tanpa mengurangi HP monster lain? | **TIDAK.** | Seluruh *overflow damage* langsung memotong `current_hp_pool` yang sama, sehingga melukai atau membunuh monster berikutnya dalam grup tersebut. Trait ambang HP (`Orc Berserker <=50%`, `Crystal Golem >=75%`, `Skeleton Knight UNDEAD_REVIVE`) juga dievaluasi pada `get_hp_ratio()` tingkat grup (`enemy_group.gd:260–310`). |
+| **5** | Apakah posisi dan target monster disimpan individual? | **TIDAK.** | Seluruh monster dalam satu `EnemyGroup` berbagi satu `lane`, `tactical_zone`, `approach_distance`, `arrival_delay_ticks`, `at_wall`, dan satu hasil `select_monster_target()` (`combat_engine.gd:1541–1587`). |
+| **6** | Apakah reward dihitung berdasarkan monster yang benar-benar mati? | **YA secara jumlah agregat** *(bukan dari event kematian entitas individual)*. | Reward dihitung dari selisih `defeated_qty = initial_quantity - eg.quantity` (`combat_engine.gd:1647–1653`, Boss mengecek `eg.is_defeated()`), lalu disalurkan ke `ResourceLedger.settle_classified_battle_loot()`. |
+| **7** | Bagian mana yang harus diubah untuk mencapai arsitektur individual? | **Model entitas, output spawn runtime, loop combat/targeting/movement, snapshot & view.** | Membutuhkan model baru `MonsterEntity`, daftar/antrean spawn individual dari `WaveGenerator`, refactor `CombatEngine` & `GameCoordinator` (beserta spatial partitioning & tally kematian individual), update `GameStateSnapshot`/`PrototypeDebugView`, serta adapter/migrasi 10 test suite (rincian lengkap di **§12.6**). |
+
+#### Perbandingan Tegas: Current Implementation vs Intended Final Architecture vs Required Migration
+
+| Aspek Sistem | **Current Implementation** *(Phase 6–8 Saat Ini)* | **Intended Final Architecture** *(Target LOCKED)* | **Required Migration** *(§12.6 — Belum Dieksekusi)* |
 | :--- | :--- | :--- | :--- |
-| **1. Generated Entities** | Total seluruh unit monster logis yang dihasilkan `WaveGenerator` untuk 1 wave (termasuk yang masih antre & `pending_boss`). | `WaveContentData` | Wave 99 Goblin: `3.700`; Wave 100 Boss: `2.467`. |
-| **2. Alive Entities** | Total unit logis yang sedang hidup (`sum(eg.quantity)` untuk grup `is_defeated() == false`) pada tick tertentu selama pertempuran. | `CombatEngine` / `EnemyGroup.quantity` | Dinamis per tick; **belum ditetapkan angka puncak maksimumnya** karena bergantung hasil simulasi/profiling aktual. |
-| **3. Rendered Entities (Visual Sprites & Overlays)** | Jumlah aktual node visual (`Sprite2D` / `AnimatedSprite2D` karakter, plus VFX, badge, HP bar, dan elemen UI yang dihitung terpisah) yang benar-benar digambar di layar oleh `BattlefieldIsoView`. | Layer Presentasi (Phase 9C+) | Mengikuti formula estimasi di bawah (bukan hard cap dan belum hasil profiling); jumlah sprite musuh per grup terikat pada strategi representatif, sementara total node visual bergantung jumlah squad, VFX, dan elemen UI aktif. |
+| **Identitas Monster** | Maks `6` `EnemyGroup` reguler + `1` Boss (`group_id` per lane & kelas). | **Setiap monster memiliki Unique ID** (`goblin_001`, `goblin_002`, ..., `goblin_N`), `content_id`, `family_id`, `enemy_class`. | Buat domain model `MonsterEntity` ringan & generator ID deterministik. |
+| **HP & Damage** | Shared `current_hp_pool` (`base_hp * quantity`); damage berlebih melimpah ke unit lain dalam grup. | **HP individual per monster** (`current_hp / max_hp`). Damage mengenai target yang diserang tanpa mengurangi HP monster lain; mati saat `current_hp <= 0`. | Ganti `_apply_tick_damage_to_group()` dengan resolusi damage & kematian per `MonsterEntity`. |
+| **Stats & Trait** | Dihitung agregat per grup (`Orc Berserker <=50%`, `Crystal Golem >=75%`, `Skeleton Knight` revive pada rasio HP grup). | **ATK, DEF, MDEF, ASPD, range, dan trait dievaluasi individual per monster** (aura Warlord/Dullahan tetap berlaku pada entitas family terkait). | Pindahkan evaluasi trait & aura ke state individual `MonsterEntity` di `CombatEngine`. |
+| **Posisi, Lane & Movement** | 1 posisi & 1 `move_progress` per `EnemyGroup`. | **Setiap monster memiliki posisi, lane (`LEFT/CENTER/RIGHT`), `tactical_zone`, `approach_distance`, dan `movement_state` sendiri** (`NORTH → SOUTH`). | Kelola pergerakan individual + indeks *spatial partitioning* per lane/zona. |
+| **Targeting & Combat State** | 1 target per `EnemyGroup`. | **Setiap monster memiliki target sendiri, combat state sendiri, dan status hidup/mati sendiri** mengikuti aturan targeting Phase 8B/6E (unit terdekat di lane → Wall). | Implementasikan *efficient target lookup* per lane/zona untuk tiap `MonsterEntity`. |
+| **Reward & Drop** | Dihitung dari `initial_quantity - eg.quantity` di akhir battle. | **Dihitung dari kematian aktual tiap monster individual** (guard 1× per entitas → `Monster Core` `BASIC/ELITE/BOSS` + `Monster Material` per-ID). | Tally kematian pada event kematian individual lalu teruskan ke `ResourceLedger.settle_classified_battle_loot()`. |
+| **Presentasi Visual** | Wireframe teks `PrototypeDebugView` menampilkan `EnemyGroup`. | **Setiap monster dirender sebagai entitas individual** dengan optimasi visual (**Sprite Scaling, LOD, Animation Optimization, Viewport Culling** — **tanpa *visual grouping*** sebagai pengganti entitas gameplay). | Integrasi `BattlefieldIsoView` + *object pooling* & profiling runtime (§12.4–12.5). |
+| **Formula Wave & Defender** | Threat Budget `ceil(wave/5)*200`, 90/10 Basic/Elite, 1 family/wave, Boss kelipatan 10 di luar TB (`≤50%`); Party 1 maks 3 Hero (`MAX_MEMBERS=3`); Soldier `DeploymentComposition`. | **TIDAK DIUBAH** — seluruh aturan Threat Budget, komposisi, jadwal Boss, 6 zona pertahanan, dan Wall-only HP dipertahankan penuh. | Zero perubahan formula wave & ekonomi; hanya output spawn menjadi entitas individual. |
 
-#### Formula Estimasi Rendered Sprite Count (Estimasi Awal — Bukan Hard Cap / Belum Hasil Profiling)
-Komponen visual dipisahkan secara eksplisit agar tidak mencampurkan sprite karakter dengan efek atau elemen UI:
+#### Verifikasi Jumlah Generated Entities dari Kode Aktual (Wave 1–100)
+
+> [!NOTE]
+> **Verifikasi Audit Wave 99 vs Wave 100 (Berdasarkan `wave_generator.gd` & `phase8b_monster_catalog.gd`)**:
+> 1. **Wave 100 adalah Boss Wave (`100 % 10 == 0`)**, sehingga `WaveGenerator.select_wave_family(100)` selalu memilih family **`skeleton`** agar konsisten dengan aturan 1 family per wave bersama Boss `Dullahan`. Hasil aktual **Wave 100** = **`2.400 Skeleton + 66 Skeleton Knight + 1 Dullahan = 2.467` generated entities** (`usedTB = 3.996,0`, `remainder = 4,0`).
+> 2. **Puncak jumlah entitas aktual** terjadi pada **Wave 96–99 regular wave ber-family `goblin`** (mis. **Wave 99**, `TB = 4.000`, `Boss = 0`): **`3.600 Goblin + 100 Goblin Warlord = 3.700` generated entities** (`usedTB = 4.000,0`, `remainder = 0,0`).
+> 3. Angka `3.701` (`3.600 Goblin + 100 Warlord + 1 Boss`) tidak terjadi pada kode default Phase 8D karena Boss saat ini hanya `Dullahan` (`skeleton`).
+
+| Wave | Threat Budget (`ceil(W/5)*200`) | Boss Wave? | Family Contoh (1 Family/Wave) | Basic Generated (`90% TB`) | Elite Generated (`10% TB`) | Boss (Luar TB) | Total Generated Entities | Used TB / Remainder |
+| :---: | :---: | :---: | :--- | :---: | :---: | :---: | :---: | :---: |
+| **1** | `200` | Tidak | `goblin` *(terpadat W1)* | `180` Goblin (`TC 1.0`) | `5` Goblin Warlord (`TC 4.0`) | `0` | **`185`** | `200.0 / 0.0` |
+| **1** | `200` | Tidak | `golem` *(terjarang W1)* | `30` Golem (`TC 6.0`) | `1` Crystal Golem (`TC 12.0`) | `0` | **`31`** | `192.0 / 8.0` |
+| **25** | `1.000` | Tidak | `goblin` | `900` Goblin | `25` Goblin Warlord | `0` | **`925`** | `1000.0 / 0.0` |
+| **25** | `1.000` | Tidak | `orc` | `300` Orc (`TC 3.0`) | `13` Orc Berserker (`TC 7.5`) | `0` | **`313`** | `997.5 / 2.5` |
+| **50** | `2.000` | **Ya** | **`skeleton`** *(wajib Boss)* | `1.200` Skeleton (`TC 1.5`) | `33` Skeleton Knight (`TC 6.0`) | **`1` Dullahan** | **`1.234`** | `1998.0 / 2.0` |
+| **75** | `3.000` | Tidak | `goblin` | `2.700` Goblin | `75` Goblin Warlord | `0` | **`2.775`** | `3000.0 / 0.0` |
+| **75** | `3.000` | Tidak | `bat` *(Air)* | `1.800` Bat (`TC 1.5`) | `60` Bloodwing Bat (`TC 5.0`) | `0` | **`1.860`** | `3000.0 / 0.0` |
+| **99** | `4.000` | Tidak | **`goblin`** *(puncak aktual)* | **`3.600`** Goblin | **`100`** Goblin Warlord | `0` | **`3.700`** | `4000.0 / 0.0` |
+| **100** | `4.000` | **Ya** | **`skeleton`** *(wajib Boss)* | **`2.400`** Skeleton | **`66`** Skeleton Knight | **`1` Dullahan** | **`2.467`** | `3996.0 / 4.0` |
+
+---
+
+### 12.2 Rancangan Target Wave Generator & Aturan Combat Individual
+
+#### A. Target Output Wave Generator (Tanpa Mengubah Formula Phase 8D)
+`WaveGenerator` tetap mempertahankan **100%** aturan Phase 8D (`ThreatBudget = ceil(wave / 5) * 200`, alokasi `90% Basic / 10% Elite` berbasis TC, `1 family per wave`, Boss setiap kelipatan 10 di luar TB dengan trigger `remaining_regular_threat <= 50%`, dan distribusi lane deterministik berbasis seed).
+
+Perubahan arsitektur hanya pada **hasil spawn runtime**: alih-alih menghentikan output pada 6 `EnemyGroup` agregat ber-HP pool, `WaveGenerator` menghasilkan **daftar/antrean data spawn untuk setiap monster individual**:
 ```text
-Rendered_Character_Sprites = H + sum(B_i) + sum(E_j) + Boss + sum(S_k)
-Total_Visual_Nodes         = Rendered_Character_Sprites + N_vfx + N_badges + N_hp_bars + N_ui_overlays
+Contoh konseptual (100 Goblin pada sebuah wave/lane):
+  spawn_manifest / spawn_queue:
+    - entity_id: "w1_goblin_001" (content_id: "enemy.goblin", lane: LEFT,   spawn_tick: 0, ...)
+    - entity_id: "w1_goblin_002" (content_id: "enemy.goblin", lane: CENTER, spawn_tick: 0, ...)
+    - entity_id: "w1_goblin_003" (content_id: "enemy.goblin", lane: RIGHT,  spawn_tick: 1, ...)
+    ...
+    - entity_id: "w1_goblin_100" (content_id: "enemy.goblin", lane: CENTER, spawn_tick: k, ...)
 ```
-Rincian komponen:
-- **`H` (Hero)**: Maksimum **`3` sprite** individual (kapasitas aktual `PartyModel.MAX_MEMBERS = 3`; 4 Hero hanya visual stress test).
-- **`B_i` & `E_j` (Basic & Elite Monsters)**: Berdasarkan `WaveGenerator` saat ini, maksimal **`6` `EnemyGroup` reguler per wave** (`≤ 3` Basic + `≤ 3` Elite lintas 3 lane), masing-masing kandidat **`1–3` sprite representatif** (sehingga `0..9` Basic pada Opsi C1 atau `0..3` pada Opsi C2; `0..3` Elite pada Opsi D1 atau `0..9` bila memakai cluster `1–3`).
-- **`Boss` (`Dullahan`)**: Maksimum **`1` sprite** individual ketika sudah muncul (`boss_status == ACTIVE`).
-- **`S_k` (Soldier Squads)**: Bergantung pada jumlah `DeploymentComposition` aktif (`K`) dan strategi representasinya (mis. `1` sprite/regu saat ≥2 regu berbagi zona, atau `2–3` sprite saat 1 regu sendirian). **Jumlah `K` tidak dikunci sebagai hard cap di sini.**
-- **`N_vfx`, `N_badges`, `N_hp_bars`, `N_ui_overlays`**: VFX serangan/aura/proyektil, badge `xN`, micro HP bar, dan elemen UI overlay dihitung **terpisah** dari sprite karakter dan **belum memiliki hard cap terverifikasi** sebelum profiling runtime.
+- **Optimasi Penyimpanan & Inisialisasi yang Diizinkan**: `WaveGenerator` diperbolehkan menyimpan jadwal spawn secara ringkas (*compact spawn schedule / lazy instantiation* + *object pooling*) agar RAM tetap hemat pada Wave 99 (`3.700` entitas), **selama setiap monster yang diinisialisasi ke dalam simulasi memiliki Unique ID dan state gameplay individual yang utuh**.
 
-*Contoh Ilustratif Estimasi Awal (bukan batas maksimum & bukan hasil profiling)*: Pada skenario contoh dengan asumsi `H = 3` Hero, `3` Basic `EnemyGroup` × `3` sprite (`9`, Opsi C1), `3` Elite `EnemyGroup` × `1` sprite (`3`, Opsi D1), `Boss = 1`, dan asumsi `K = 3` Soldier `DeploymentComposition` × `1` sprite (`3`), estimasi awal menghasilkan **`19` sprite karakter** (atau `25` bila 3 Elite memakai cluster `3` sprite), **di luar** `N_vfx`, badge `xN`, micro HP bar, dan elemen UI yang dihitung terpisah.
-
-#### Faktor yang Memengaruhi Jumlah Alive Entities Bersamaan
-1. **Jadwal & Kecepatan Kedatangan**: `arrival_delay_ticks` (Basic `0–1`, Elite `1–2`), `approach_distance` (`FAR → MID → NEAR`), dan `move_speed_ticks` per family (`Goblin/Bat = 1`, `Skeleton = 2`, `Orc = 3`, `Golem = 4`).
-2. **Kecepatan Eliminasi (Player DPS & Kill Rate)**: Semakin tinggi DPS Party 1 + Soldier Squads, semakin cepat `EnemyGroup.current_hp_pool` dan `quantity` menyusut sebelum grup berikutnya mencapai Wall.
-3. **Durasi Pertempuran & Efek Trait**: Trait defensif (`Crystal Armor`, `Undead Revive` 2×, `Blood Drain`, `Dullahan` Resurrection 1×) memperpanjang waktu hidup grup di zona tempur.
-4. **Distribusi ke 3 Lane (`LEFT / CENTER / RIGHT`)**: Total wave dipecah secara deterministik berbobot ke 3 lane terpisah (`lane_weight_jitter = 0.35`), sehingga satu lane tidak selalu menampung 100% populasi.
-5. **Antrean Kedatangan & Boss Trigger**: Grup dengan `arrival_delay_ticks > 0` belum maju di arena, dan `Dullahan` baru masuk arena **setelah** ≥50% Threat Budget reguler berhasil dieliminasi (sehingga Boss tidak pernah hadir bersamaan dengan 100% populasi awal wave!).
-
-*Catatan Kejujuran*: Dokumen ini **tidak mengarang angka maksimum monster hidup bersamaan**; angka aktual per skenario harus dicatat dari hasil simulasi & profiling runtime.
+#### B. Aturan Target Combat Individual (Tanpa Mengubah Aturan Targeting, 6 Zona, atau Wall)
+1. **Pergerakan Individual per Lane**: Setiap monster bergerak `NORTH → SOUTH` sesuai `lane` masing-masing (`LEFT`, `CENTER`, `RIGHT`) dari Northern Approach menuju Front Row → Rear Row → Wall tanpa berpindah lane.
+2. **Targeting Otoritatif Individual**: Setiap monster mencari targetnya sendiri berdasarkan aturan targeting Phase 8B/6E yang sudah berlaku (unit defender terdekat di lane-nya; jika lane kosong, lanjut menyerang Wall).
+3. **Isolasi Damage & HP Individual**: Damage dari serangan diterapkan langsung ke `current_hp` monster target yang diserang (setelah mitigasi `DEF`/`MDEF` monster tersebut). **HP monster lain tidak ikut berubah akibat serangan single-target tersebut** *(tidak ada shared HP pool spillover)*.
+4. **Kematian Individual**: Monster mati tepat ketika `current_hp <= 0` individual (dengan pengecualian mekanik resurrect eksplisit milik entitas tersebut: `Skeleton Knight` 100%/70% maks 3 kills, `Dullahan` 1× 50% Max HP). **Kematian satu monster tidak otomatis membunuh monster lain.**
+5. **Reward dari Kematian Aktual**: `Monster Core` (`BASIC`/`ELITE`/`BOSS`) dan `Monster Material` per-ID diberikan tepat berdasarkan monster individual yang benar-benar mati (dijaga guard `reward_settled` 1× per entitas).
+6. **Kontinuitas Simulasi**: Seluruh monster individual lain yang masih hidup tetap melanjutkan pergerakan, targeting, serangan, dan evaluasi trait/aura masing-masing.
+7. **Status Hero & Soldier**: Hero tetap entitas individual (maks **3 Hero** aktual di Party 1 per `PartyModel.MAX_MEMBERS = 3`; 4 Hero hanya visual stress test). Prajurit (`DeploymentComposition`) tidak termasuk dalam keputusan migrasi monster ini dan tetap mempertahankan model regunya hingga ada keputusan desain terpisah dari developer.
 
 ---
 
-### 12.3 Evaluasi Strategi Representasi Visual (A–F) & Trade-Off
+### 12.3 Pemisahan Tiga Jenis Jumlah Entitas (Generated vs Alive vs Rendered)
 
-| Entitas | Opsi Strategi Visual | Kelebihan | Trade-Off / Risiko | Rekomendasi Awal (Belum Final) |
-| :--- | :--- | :--- | :--- | :--- |
-| **A. Hero** | **Sprite Individual** (1 sprite per hero aktif di Party 1). | Identitas 6 Hero Phase 8C, skill, status HP/permadeath langsung terbaca. | Kapasitas aktual **maks 3 Hero** (`PartyModel.MAX_MEMBERS = 3`); 4 Hero hanya visual stress test (§6.1). | **Individual (maks 3 sprite aktual)** — wajib individual. |
-| **B. Soldier** | **Opsi B1**: 1 sprite representatif per `DeploymentComposition` + badge `xN`.<br>**Opsi B2**: Cluster 2–3 sprite per regu + badge `xN`.<br>**Opsi B3**: 1 sprite per prajurit. | **B1**: Bebas sesak (3 regu = 3 sprite, `+10 px` gap kanvas `32×32`, §6.1), performa paling ringan.<br>**B2**: Terasa seperti "pasukan" saat hanya 1 regu di zona. | **B3 tidak layak** (puluhan prajurit menghancurkan keterbacaan zona `128×64`). **B2** penuh sesak bila ≥2–3 regu berkumpul bersama 3 Hero. | **Adaptif B1/B2**: 1 regu sendirian boleh 2–3 sprite mikro + `xN`; jika ≥2 regu di zona yang sama, otomatis **1 sprite representatif/regu + badge `xN`**. |
-| **C. Basic Monsters** *(hingga 3.600 di W99)* | **Opsi C1**: 1–3 sprite representatif per `EnemyGroup` (skala visual bertingkat: 1 sprite jika `qty < 10`, 2 sprite `10–99`, 3 sprite `≥100`) + badge `xN`.<br>**Opsi C2**: 1 sprite tunggal + stacked silhouette + badge `xN`.<br>**Opsi C3**: Render massal puluhan/ratusan sprite. | **C1**: Memperlihatkan skala "gerombolan" tanpa merusak FPS atau batas zona; identitas 1 family per wave sangat jelas.<br>**C2**: Paling bersih secara visual di layar HP 6". | **C3 tidak layak** di laptop 4 GB RAM & mobile (menghancurkan FPS & menutupi 6 zona). **C1** perlu kalibrasi offset mikro (`±5 px`) agar tidak bertabrakan dengan Elite/Boss. | **Kandidat Utama: Opsi C1 (cluster 1–3 sprite + badge `xN`)** dengan fallback ke **C2** jika profiling/QA mobile menunjukkan zona terlalu padat. |
-| **D. Elite Monsters** *(hingga 100 di W99 ≈ 33/lane)* | **Opsi D1**: 1 sprite representatif per Elite `EnemyGroup` + **Elite Crown badge** + badge `xN` (jika `qty > 1`) + aura/trait VFX.<br>**Opsi D2**: Sprite individual per unit Elite. | **D1**: Elite (`48×48`) tetap jauh lebih menonjol daripada Basic (`32×32`) meski Wave 99 menghasilkan 100 Goblin Warlord; konsisten 1:1 dengan `EnemyGroup`. | **D2 hanya layak di early game** (`1–5` Elite di Wave 1), tetapi **gagal total di late game** (`33+` Elite per lane di Wave 99). | **Kandidat Utama: Opsi D1 (1 sprite `48×48` per grup + Elite Crown + `xN`)** agar konsisten dari Wave 1 hingga Wave 100. |
-| **E. Boss (`Dullahan`)** | **1 Entitas Visual Individual Eksklusif** pada `boss_lane` otoritatif + Boss Center Reservation + Top HUD Boss Bar. | Kehadiran Boss tak tertandingi; mekanik Phase 2, Resurrection, dan Skeleton Aura terbaca jelas. | Membutuhkan keputusan final ukuran kanvas (`64×64` vs `96×96`) dan validasi bounding box (§4.1). | **Individual Eksklusif** (ukuran final `64×64` vs `96×96` menunggu keputusan developer). |
-| **F. Monster Belum Masuk Arena (Antrean Kedatangan)** | Grup dengan `arrival_delay_ticks > 0` atau `pending_boss` (`PENDING`) **tidak dirender sebagai sprite di papan**, melainkan ditampilkan lewat **Lane Arrival Queue Badge** di tepi atas Northern Approach / Battle Header (`Incoming: L/C/R`, `Boss: PENDING ≤50%`). | Mengurangi clutter & draw calls; memberi info antisipasi taktis ke player tanpa memaksa sprite menumpuk di luar layar. | Harus dipastikan antrean visual bersifat **read-only** terhadap `arrival_delay_ticks` & `boss_status` — **tidak pernah mengubah waktu kedatangan atau tick simulasi**. | **Read-Only Lane Arrival Queue Indicator** di tepi utara / Battle Header. |
+**Prinsip Dasar**: Angka **`3.700`** (Wave 99 Goblin) maupun **`2.467`** (Wave 100 Skeleton Boss) adalah **Generated Entities** sepanjang satu wave — **bukan** bukti bahwa seluruh monster tersebut hidup bersamaan di arena atau seluruhnya terlihat pada layar di saat yang sama.
 
-**Ringkasan Rekomendasi Strategi Paling Layak**: **Domain-Aligned Aggregate Representative Rendering** (A Individual ≤3 Hero + B Adaptif 1–3 Soldier + C Cluster 1–3 Basic + `xN` + D 1 Elite + Crown + `xN` + E Individual Boss + F Read-Only Arrival Queue). Strategi ini menerapkan ***bounded enemy-group rendering*** terhadap pertumbuhan kuantitas monster di dalam satu `EnemyGroup` (karena generator saat ini membatasi maksimal **6 `EnemyGroup` reguler** per wave + 1 Boss), sementara total biaya visual keseluruhan medan laga tetap bergantung pada jumlah `EnemyGroup` aktif, jumlah `DeploymentComposition` (`K`), jumlah sprite representatif per regu, serta jumlah VFX dan elemen UI aktif (tidak diklaim `O(1)` untuk seluruh battlefield sebelum batasan squad dan efek diverifikasi).
-
----
-
-### 12.4 Delapan Skenario Pengujian Kepadatan Late-Game (`LG-1` s/d `LG-8`)
-
-*(Seluruh skenario mematuhi aturan 1 family per wave — tanpa mencampur family.)*
-
-| ID | Kategori | Skenario Spesifik (Terverifikasi Kode) | Fokus Evaluasi Keterbacaan & Performa |
-| :---: | :--- | :--- | :--- |
-| **LG-1** | **Early Game** | **Wave 1** (`TB 200`): `goblin` (`180 Goblin + 5 Goblin Warlord = 185`) dan `golem` (`30 Golem + 1 Crystal Golem = 31`). | Baseline visual bersih; kontras ukuran Basic vs Elite; tidak terasa kosong maupun sesak. |
-| **LG-2** | **Mid Game** | **Wave 25** (`TB 1.000`, `goblin`: `900 + 25 = 925`) & **Wave 50 Boss** (`TB 2.000`, `skeleton`: `1.200 + 33 + 1 Dullahan = 1.234`). | Transisi angka badge `xN` 3 digit (`x300+`/lane), kemunculan Boss tertunda pada `≤1.000 TB`, stabilitas frame time. |
-| **LG-3** | **Late Game Peak** | **Wave 75** (`TB 3.000`, `goblin`: `2.775` / `bat` Air: `1.860`), **Wave 99 Goblin** (`TB 4.000`, **`3.600 Goblin + 100 Warlord = 3.700`** — puncak entitas reguler), & **Wave 100 Boss** (`TB 4.000`, **`2.400 Skeleton + 66 Skeleton Knight + 1 Dullahan = 2.467`**). | Memvalidasi *bounded enemy-group rendering* saat `quantity` per grup mencapai `x1.200+`/lane; memastikan tidak ada overflow teks badge 4 digit (`x1200`) serta mengukur biaya aktual squad & VFX. |
-| **LG-4** | **Boss Wave Presence** | **Wave 100** saat remaining regular threat menyentuh `≤ 2.000 TB`: `Skeleton` (Basic) + `Skeleton Knight` (Elite + revive) + `Dullahan` (Boss + Phase 2 + Skeleton Aura) aktif bersamaan pada `boss_lane` otoritatif. | Boss tidak terpotong HUD, Boss Center Reservation memisahkan pengiring, Skeleton Aura & Phase 2 VFX tetap terbaca. |
-| **LG-5** | **High-Density Backlog** | Grup Basic masih bertempur di Front/Rear zones ketika grup Elite (`arrival_delay_ticks = 1–2`) dan/atau `Dullahan` memasuki Northern Approach (`FAR → MID → NEAR`) di lane yang sama. | Antrean kedatangan terbaca jelas, tidak ada tumpukan sprite tak terbaca di perbatasan Approach → Front Row. |
-| **LG-6** | **Multi-Lane Activity** | Ketiga lane (`LEFT`, `CENTER`, `RIGHT`) aktif bertempur simultan di Front Row, Rear Row, dan kontak Wall (`at_wall = true`). | Tiga centerline vertikal tetap jelas tanpa kebingungan lane, Wall HP & dampak Wall tetap terlihat. |
-| **LG-7** | **Full Unit Density** | Kapasitas aktual **3 Hero** (`Party 1`) + **2–3 Soldier Squads** + Basic & Elite + Boss (plus uji opsional stress test 4 Hero non-domain). | Hero tetap mudah dikenali, evaluasi oklusi 3H+3S (`R8`) dan containment kanvas Hero (`R2`). |
-| **LG-8** | **UI Overlay Readability** | Seluruh elemen UI aktif di atas medan padat Wave 99/100: Compact Battle Header, Boss HP Bar, tempo `1x/2x/4x`, 7 perintah komandan, Focus Target reticle, badge `xN`, micro HP bar, dan modal `[VIEW BATTLE LOG]`. | Tidak ada tombol `< 44×44` px, teks angka 4 digit tidak terpotong, UI tidak menutupi Approach/Zone 1–6/Wall. |
-
----
-
-### 12.5 Rendering, Performa & Rencana Profiling
-
-#### Pemisahan 5 Konsep Performa & Rendering (Kesimpulan Arsitektural Sementara)
-1. **Simulation Entity Limit**: Kapasitas entitas logis pada `CombatEngine` / `EnemyGroup`. Pada generator saat ini, model agregat `EnemyGroup` mengurangi jumlah objek simulasi dibandingkan pendekatan satu objek per monster (maksimal `6` `EnemyGroup` reguler + `1` Boss per wave meski `sum(quantity) = 3.700`), di mana `quantity` dan `current_hp_pool` dikelola secara agregat. Secara arsitektural hal tersebut **berpotensi mengurangi overhead simulasi**, **namun FPS, frame time, penggunaan RAM, dan biaya CPU aktual belum terbukti dan tetap harus diverifikasi melalui profiling runtime**.
-2. **Visible Entity Count**: Jumlah entitas/grup logis yang saat ini berada di area medan tempur aktif (di luar grup yang masih `arrival_delay_ticks > 0` atau `pending_boss` berstatus `PENDING`).
-3. **Rendered Sprite Count**: Jumlah aktual node sprite karakter (`Sprite2D`/`AnimatedSprite2D`), yang diukur **terpisah** dari jumlah VFX aktif, badge `xN`, micro HP bar, dan elemen UI overlay.
-4. **Visual Grouping / Aggregation**: Pemetaan 1 `EnemyGroup` (atau 1 `DeploymentComposition`) menjadi kandidat sprite representatif + badge `xN` sehingga menghasilkan ***bounded enemy-group rendering*** terhadap pertumbuhan kuantitas monster di dalam satu grup; biaya visual keseluruhan tetap dipengaruhi oleh jumlah `EnemyGroup` aktif, jumlah `DeploymentComposition`, strategi representasi squad, serta jumlah VFX dan elemen UI aktif.
-5. **Culling & Visual Simplification**: Tidak merender sprite untuk grup yang masih dalam antrean kedatangan (`arrival_delay_ticks > 0` atau `pending_boss`), menyederhanakan micro-HP bar untuk Basic yang belum terluka, serta mengevaluasi pooling node VFX setelah profiling — tanpa pernah memengaruhi logika atau kecepatan simulasi.
-
-> [!IMPORTANT]
-> **Pemisahan Mutlak Simulasi vs Rendering (Jaminan Integritas Gameplay)**:
-> - **Visual grouping tidak menggabungkan atau mengurangi unit gameplay.**
-> - `quantity`, `current_hp_pool`, `ATK`, `DEF`/`MDEF`, targeting, perhitungan kematian individual, `Monster Core` (`1 defeated monster = 1 Monster Core`: `BASIC`/`ELITE`/`BOSS`), dan `Monster Materials` per-ID tetap mengikuti domain model secara eksak.
-> - **Satu sprite representatif tidak berarti satu monster gameplay**; badge `xN` hanya menampilkan kuantitas logis (`EnemyGroup.quantity` / `DeploymentComposition.count`).
-> - **Culling visual tidak boleh menghentikan atau memperlambat simulasi.**
-> - Monster yang belum memasuki arena (`arrival_delay_ticks > 0` dan `pending_boss`) tetap mengikuti *arrival timing* otoritatif `WaveGenerator` / `CombatEngine`.
-> - Tidak ada usulan optimasi visual pada dokumen ini yang mengubah aturan gameplay Phase 1–8.
-
-#### Rencana Profiling & Pengujian Performa (Tanpa Menetapkan Hard Cap Sprite Sebelum Profiling)
-Batas maksimum (*hard cap*) sprite maupun VFX **tidak ditetapkan sebelum ada hasil profiling runtime** pada Phase 9C. Pengujian wajib mencatat **8 metrik berikut secara terpisah** pada kedua target perangkat:
-1. Jumlah `EnemyGroup` aktif.
-2. Total `quantity` monster yang masih hidup (*Alive Entities*).
-3. Jumlah `DeploymentComposition` aktif.
-4. Jumlah sprite karakter aktif (`Sprite2D` / `AnimatedSprite2D`).
-5. Jumlah VFX aktif (efek serangan, proyektil, aura, partikel — terpisah dari sprite karakter).
-6. Draw calls.
-7. FPS (rata-rata & 1% low) dan frame time (ms).
-8. Penggunaan RAM proses game (MB) — **catatan kritis: RAM 4 GB pada laptop pengembangan adalah total kapasitas RAM sistem (dipakai bersama OS, layanan latar, dan proses lain), BUKAN alokasi RAM yang boleh digunakan penuh oleh game**.
-
-| Target Perangkat | Lingkungan Uji | Skenario Profiling Wajib | Fokus Pencatatan Metrik |
+| Jenis Jumlah Entitas | Definisi Eksak (Target Individual Architecture) | Otoritas Sumber | Catatan Skala |
 | :--- | :--- | :--- | :--- |
-| **1. Laptop Pengembangan** *(Total RAM sistem 4 GB — bukan budget game; CPU Intel Celeron/Pentium, iGPU)* | Godot 4 windowed (`1152×648` & `1280×720`, renderer `gl_compatibility`) pada `1x`, `2x`, dan `4x` speed | `LG-1` (W1), `LG-3` (W99 Goblin `3.700` & W100 Boss `2.467`), `LG-6` (3-lane siege), `LG-8` (full HUD + VFX) | Catat seluruh **8 metrik terpisah** di atas + penggunaan VRAM tekstur + spike alokasi/GC saat spawn, death, dan tick `4x`; evaluasi headroom terhadap total RAM sistem 4 GB. |
-| **2. Perangkat Mobile Android Target** *(mid/low-end landscape `16:9`, `19.5:9`, `20:9`)* | Android debug/profile build (landscape `sensor_landscape`, renderer `gl_compatibility` / `mobile`) | Skenario identik (`LG-1`, `LG-3`, `LG-6`, `LG-8`) + uji sentuh `44×44` px & stabilitas termal 10 menit | Catat seluruh **8 metrik terpisah** di atas + uji *safe-area/notch* + stabilitas frame time di kecepatan `4x` tanpa *thermal frame drop*. |
+| **1. Generated Entities** | Total seluruh entitas monster individual yang dijadwalkan `WaveGenerator` untuk satu wave penuh (termasuk antrean belum spawn & `pending_boss`). | `WaveContentData` / Spawn Manifest | W1 Goblin `185`; W50 Boss `1.234`; W99 Goblin `3.700`; W100 Boss `2.467`. |
+| **2. Alive Entities** | Total entitas `MonsterEntity` yang sudah masuk arena dan berstatus `is_alive == true` pada tick simulasi tertentu. | `CombatEngine` | Dinamis setiap tick; bergantung ritme kedatangan (*arrival cadence*), DPS/kill rate player, durasi battle, distribusi 3 lane, serta antrean spawn & pemicu Boss `≤50%`. **Tidak ditetapkan angka puncak tanpa data simulasi/profiling.** |
+| **3. Rendered Entities** | Jumlah entitas individual yang sedang berada di dalam viewport aktif (`in_viewport == true`) sehingga sprite/animasinya benar-benar dirender oleh Godot. | Layer Presentasi (`BattlefieldIsoView`) | `Rendered ≤ Alive ≤ Generated`. Dapat lebih kecil dari `Alive` saat *viewport culling* aktif, tanpa pernah mengurangi atau menggabungkan entitas simulasi. |
 
 ---
 
-### 12.6 Keputusan Late-Game yang Masih Memerlukan Persetujuan Developer
-1. Memilih kebijakan representasi **Basic Monster** (Opsi **C1** 1–3 sprite representatif bertingkat + `xN` vs Opsi **C2** 1 sprite + `xN`) dan **Elite Monster** (Opsi **D1** 1 sprite `48×48` + Elite Crown + `xN`).
-2. Menyetujui kebijakan **Soldier Squad** adaptif (`2–3` sprite jika 1 regu sendirian; otomatis `1` sprite + `xN` jika ≥2 regu berbagi zona).
-3. Menyetujui **Read-Only Lane Arrival Queue Indicator** untuk monster yang belum masuk arena (`arrival_delay_ticks > 0` & `pending_boss`).
-4. Mengonfirmasi rencana migrasi target viewport dari default `1152×648` (yang tidak memadai untuk `zoom = 2.0`) ke kandidat `1280×720` (`canvas_items`, `expand`) saat Phase 9C dibuka.
+### 12.4 Strategi Visual: Optimasi Tanpa Menggabungkan Gameplay
+
+> [!CAUTION]
+> **ATURAN KERAS PRESENTASI MONSTER (LOCKED)**:
+> - **DILARANG menggunakan *visual grouping* sebagai pengganti entitas gameplay individual.**
+> - **Count indicator** (mis. jumlah musuh tersisa pada header/lane) **hanya boleh digunakan sebagai informasi HUD tambahan**, dan **tidak boleh menggantikan sprite maupun state monster individual**.
+> - Seluruh teknik optimasi di bawah **hanya memengaruhi efisiensi dan keterbacaan visual**, tidak pernah mengubah logika simulasi, jumlah entitas, HP, damage, targeting, kematian, maupun reward.
+
+| Teknik Optimasi | Strategi Evaluasi & Penerapan Target | Batasan & Jaminan Integritas Gameplay |
+| :--- | :--- | :--- |
+| **A. Sprite Scaling** | • **Basic Monsters**: Ukuran sprite dapat dibuat lebih ringkas dibanding ukuran default jika diperlukan saat kepadatan tinggi.<br>• **Elite Monsters**: Ukuran dan siluet tetap lebih besar & menonjol daripada Basic agar prioritas ancaman langsung terbaca.<br>• **Boss (`Dullahan`)**: Tetap menjadi entitas individual terbesar dan paling dominan pada lane-nya.<br>• **Ukuran final** ditentukan melalui pengujian keterbacaan visual di layar `1280×720` & perangkat Android, bukan dikunci secara arbitrer di atas kertas. | Skala visual **tidak mengubah** stats, hitbox logis lane/zona, atau perilaku combat. |
+| **B. Level of Detail (LOD)** | • **LOD Tinggi (Detail Penuh)**: Monster dekat garis tempur (Front/Rear Row), Elite, Boss, atau target `FOCUS_TARGET`.<br>• **LOD Sederhana**: Monster yang masih berada lebih jauh (Northern Approach) atau ketika kepadatan entitas individual di layar tinggi.<br>• Pengurangan detail animasi / efek sekunder saat kepadatan tinggi. | **LOD hanya mengubah kualitas representasi visual** — state HP, posisi, target, dan animasi logis gameplay tidak disatukan. |
+| **C. Animation Optimization** | • Animasi lebih sederhana untuk monster yang masih jauh.<br>• Pengaturan/penjadwalan jumlah animasi kompleks yang aktif bersamaan.<br>• Pengurangan jumlah frame animasi (*frame stepping*) jika diperlukan saat kepadatan tinggi.<br>• Penggunaan animasi *idle* yang ringan. | **DILARANG membuat monster yang berbeda berbagi state animasi gameplay** (mis. fase ayunan serangan, hit-flash, atau kematian tetap milik masing-masing entitas individual). |
+| **D. Viewport Culling** | • Mengurangi atau menonaktifkan rendering (`visible = false` / skip draw) untuk entitas yang berada di luar viewport aktif kamera (mis. entitas di luar area pandang saat layar/kamera fokus). | **Culling TIDAK BOLEH**: (1) menghentikan simulasi, (2) menghentikan pergerakan, (3) menghentikan serangan, (4) menghentikan damage, (5) mengubah target, atau (6) mengubah waktu kematian maupun reward. |
+| **E. Sprite Size & Battlefield Density** | • Menguji secara visual kemampuan menampilkan banyak monster individual dengan ukuran sprite lebih ringkas di koridor 3 lane (`128 px` world/lane).<br>• **Tidak langsung memutuskan semua monster harus berukuran sangat kecil** — identitas monster (family, Basic vs Elite vs Boss) dan keterbacaan pertempuran tetap menjadi prioritas utama. | **Dilarang mengganti entitas individual dengan *visual grouping*.** Count indicator hanya info HUD tambahan. |
+| **F. Antrean Kedatangan (Belum Spawn)** | • Monster individual yang masih berada dalam antrean `arrival_delay_ticks > 0` atau `pending_boss` belum ditempatkan sebagai sprite di papan; info antrean ditampilkan secara *read-only* pada Battle Header / tepi Approach. | Jadwal spawn individual tetap 100% mengikuti *arrival timing* otoritatif `WaveGenerator` / `CombatEngine`. |
+
+---
+
+### 12.5 Evaluasi Performa, Skenario Pengujian & Optimasi Simulasi Individual
+
+> [!WARNING]
+> **Kejujuran Performa (Pre-Profiling)**:
+> - Dokumen ini **TIDAK mengklaim** performa entitas individual sudah lolos sebelum **profiling runtime aktual** dijalankan.
+> - Dokumen ini **TIDAK menetapkan batas maksimum monster aktif secara sembarangan** sebelum pengujian dilakukan.
+> - Catatan RAM kritis: **RAM 4 GB pada laptop pengembangan adalah total kapasitas RAM sistem** (digunakan bersama OS Windows, editor/driver, dan proses latar), **BUKAN alokasi RAM yang boleh digunakan penuh oleh proses game**.
+
+#### A. Skenario Pengujian Performa Wajib *(Skenario Uji — Bukan Batas Aktif yang Dipaksakan)*
+1. **100 monster individual** aktif bersamaan.
+2. **300 monster individual** aktif bersamaan.
+3. **500 monster individual** aktif bersamaan.
+4. **1.000 monster individual** aktif bersamaan.
+5. **Stress Test Wave 99 & Wave 100** (berdasarkan kode aktual Phase 8D):
+   - **Wave 99 (`goblin`)**: `3.600` Goblin + `100` Goblin Warlord = **`3.700` generated entities**.
+   - **Wave 100 (`skeleton` Boss)**: `2.400` Skeleton + `66` Skeleton Knight + `1` Dullahan = **`2.467` generated entities**.
+
+#### B. 10 Metrik Profiling Wajib (Diukur Terpisah pada Setiap Skenario)
+1. **Jumlah entitas monster aktif** (*Alive Entities*).
+2. **Jumlah sprite aktif** (*Rendered Sprites*).
+3. **Jumlah animasi aktif**.
+4. **Jumlah VFX** aktif (serta *draw calls* terkait).
+5. **FPS** (rata-rata & 1% low).
+6. **Frame time** (ms — rata-rata & p99 spike).
+7. **CPU usage** (%).
+8. **RAM usage** proses game (MB, beserta headroom terhadap total RAM sistem 4 GB).
+9. **Biaya movement dan targeting** (ms/tick).
+10. **Biaya collision dan combat processing** (ms/tick).
+
+#### C. Target Perangkat Pengujian
+| Target Perangkat | Lingkungan Pengujian | Fokus Evaluasi |
+| :--- | :--- | :--- |
+| **1. Laptop Pengembangan** *(Total RAM sistem 4 GB — bukan budget game; Intel Celeron/Pentium, iGPU)* | Godot 4 (`1152×648` & `1280×720`, renderer `gl_compatibility`) pada kecepatan `1x`, `2x`, `4x` | Seluruh **10 metrik** di atas untuk `100 / 300 / 500 / 1.000` + stress test **Wave 99/100**; identifikasi bottleneck CPU tick vs draw calls vs lonjakan alokasi RAM/GC. |
+| **2. Perangkat Android Target** *(mid/low-end landscape `16:9`, `19.5:9`, `20:9`)* | Android profile/debug build (`sensor_landscape`, renderer `gl_compatibility` / `mobile`) | Seluruh **10 metrik** di atas + kestabilan termal 10 menit pada kecepatan `4x` + akurasi sentuh `44×44` px & safe-area. |
+
+#### D. Kandidat Optimasi Simulasi & Rendering Individual *(Wajib Menjaga Perilaku Gameplay Individual 100% Sama)*
+Apabila hasil profiling menunjukkan beban tinggi pada skenario 300–1.000+ monster individual, optimasi berikut dievaluasi secara bertahap **tanpa pernah menggabungkan entitas atau mengubah hasil simulasi**:
+1. **Spatial Partitioning**: Mengindeks `MonsterEntity` ke dalam bucket deterministik per `lane × tactical_zone` (dan segmen kedalaman di Northern Approach) sehingga pencarian tetangga/target tidak perlu memindai seluruh array monster (`O(N)` per bucket alih-alih `O(N²)`).
+2. **Efficient Target Lookup**: Menyimpan cache/indeks defender terdepan dan monster terdepan per lane/zona pada awal setiap tick simulasi sehingga ratusan monster di lane yang sama dapat menemukan targetnya dalam waktu konstan/minimal secara deterministik.
+3. **Reduced Update Frequency untuk Sistem Non-Kritis**: Memisahkan frekuensi update sistem non-kritis (mis. pembaruan HUD angka ringkasan, pemilihan LOD visual, telemetri debug) agar tidak berjalan setiap frame/tick penuh, sementara **tick combat, movement, damage, dan death tetap berjalan deterministik**.
+4. **Object Pooling**: Menerapkan *object pool* untuk instansiasi data `MonsterEntity`, objek visual/sprite, VFX, dan proyektil agar menghindari alokasi/dealokasi massal (*GC / memory fragmentation*) selama wave 99–100.
+5. **Optimasi Node & Rendering Godot**: Menghindari overhead ratusan–ribuan pohon `Node2D` kompleks (`Sprite2D + AnimationPlayer + Control HP Bar` per monster) dengan mengevaluasi arsitektur ringan di Godot 4 (mis. `CanvasItem` custom `_draw()` terbatch per layer/atlas, `RenderingServer` / `MultiMeshInstance2D` untuk sprite & bayangan bertekstur atlas, atau lightweight pooled sprite controller) — pilihan final ditetapkan berdasarkan data profiling nyata.
+
+---
+
+### 12.6 Individual Monster Architecture Migration Plan *(Rencana Migrasi — BELUM Diimplementasikan)*
+
+> [!NOTE]
+> Bagian ini adalah **rencana arsitektur migrasi**. **Tidak ada satu pun perubahan kode yang dieksekusi pada Phase 9B.** Implementasi hanya boleh dimulai setelah persetujuan eksplisit developer.
+
+#### 1. Komponen Lama yang Menggunakan `quantity` dan `current_hp_pool`
+- **Runtime Scripts (9 file)**:
+  1. `scripts/domain/model/enemy_group.gd` — definisi utama `quantity`, `initial_quantity`, `base_hp_per_unit`, `max_hp_pool`, `current_hp_pool`, `get_hp_ratio()`, `apply_damage()`, `apply_blood_drain()`, `evaluate_revive()`, `get_effective_combat_stats()`.
+  2. `scripts/simulation/wave_generator.gd` — `build_battle_runtime_context()` membangun maksimal `6` `EnemyGroup` reguler + `1` `pending_boss` `EnemyGroup`.
+  3. `scripts/simulation/combat_engine.gd` — seluruh loop `step_simulation_tick()`, movement, serangan agregat (`quantity * atk * aspd`), `_apply_tick_damage_to_group()`, `FOCUS_TARGET`, Blood Drain, Resurrection, Boss trigger (`sum(eg.get_remaining_threat_cost())`), dan reward tally (`initial_quantity - eg.quantity`).
+  4. `scripts/application/coordinators/game_coordinator.gd` — menyimpan `_enemy_groups`, `_pending_boss_group`, serialisasi snapshot, dan meneruskan `EnemyGroup` ke `CombatEngine`.
+  5. `scripts/domain/state/game_state_snapshot.gd` — field `enemy_groups_data` & helper telemetri grup.
+  6. `scripts/presentation/views/prototype_debug_view.gd` — menampilkan daftar `enemy_groups_data` (`quantity`, `current_hp_pool`) & tombol `FOCUS_TARGET` berbasis `group_id`.
+  7. `scripts/domain/model/enemy_archetype.gd` — mapper legacy wave → `EnemyGroup` (kompatibilitas test lama).
+  8. `scripts/domain/content/wave_content_data.gd` — metadata agregat komposisi wave.
+  9. `scripts/application/controllers/game_controller.gd` — command wrapper yang meneruskan target ID ke coordinator.
+- **Test Suites (10 file, 362 referensi)**: `test_phase8e_content_integration.gd` (92), `test_phase8b_enemy_boss_content.gd` (44), `test_phase8f_balance_verification.gd` (44), `test_phase8d_wave_hidden_stage.gd` (40), `test_phase6a_battlefield_enemy_foundation.gd` (39), `test_battle_flow_correction.gd` (25), `test_phase6e_fortress_damage_casualty.gd` (21), `test_phase6b_simulation_tick_pacing.gd` (6), `test_phase6f_tactical_battle_ui.gd` (6), `test_phase8c_hero_content.gd` (5).
+
+#### 2. Komponen yang Masih Dapat Digunakan (Zero Rewrite)
+- **Seluruh Data Statis & Katalog Phase 8A–8C**: `ContentId`, `MonsterTaxonomy`, `EnemyContentData`, `BossContentData`, `HeroContentData`, `WaveContentData`, `ProgressionStageData`, `ContentRegistry`, `Phase8BMonsterCatalog`, `Phase8CHeroCatalog`.
+- **Formula & Aturan Wave Phase 8D**: `ThreatBudget = ceil(wave / 5) * 200`, alokasi `90% Basic / 10% Elite`, `1 family per wave`, Boss setiap kelipatan 10 di luar TB (`≤50%` trigger), Hidden Stage `Stage 1..10`, `Day != Wave`, dan `WaveGenerator.generate_phase8_wave()`.
+- **Sistem Ekonomi, Benteng, Hero & Defender**: `ResourceLedger` (termasuk `settle_classified_battle_loot()`), `FortressModel` (Wall-only HP), `PartyModel` (`MAX_MEMBERS = 3`), `HeroModel`, `DeploymentComposition`, `CommanderCommand`, `GameplayStateMachine`, `BattlefieldZone`, dan `MerchantModel`.
+
+#### 3. Komponen yang Harus Diganti atau Direfaktor
+- **Baru**: `scripts/domain/model/monster_entity.gd` (`MonsterEntity` — entitas monster individual murni tanpa dependensi Node/SceneTree).
+- **Direfaktor**: `wave_generator.gd` (menghasilkan spawn manifest/antrean `MonsterEntity`), `combat_engine.gd` (loop simulasi per-entitas individual + spatial partitioning + tally kematian aktual), `game_coordinator.gd` (menyimpan daftar/pool `MonsterEntity` aktif & antrean spawn + `pending_boss_entity`), `game_state_snapshot.gd` (menyediakan ringkasan agregat read-only untuk UI + data entitas individual untuk view), `prototype_debug_view.gd` (dan kelak `BattlefieldIsoView`), serta `game_controller.gd` (`FOCUS_TARGET` mendukung target entitas individual).
+- **Dipertahankan Sementara Sebagai Adapter Kompatibilitas**: `enemy_group.gd` & `enemy_archetype.gd` tidak dihapus mendadak agar test legacy Phase 6 tidak rusak secara tiba-tiba selama fase transisi; runtime default beralih ke `MonsterEntity`.
+
+#### 4. Model Data Monster Individual yang Dibutuhkan (`MonsterEntity`)
+Dirancang sebagai `RefCounted` ringan (tanpa node Godot, serializable ke `Dictionary`, mendukung *object pooling* & kloning deterministik):
+```text
+MonsterEntity (Pure Domain Model):
+  # Identitas & Katalog
+  - entity_id: String               # Unik deterministik, mis. "w10_skeleton_0001", "w10_boss_dullahan_001"
+  - content_id: String              # "enemy.goblin", "enemy.orc_berserker", "boss.dullahan", dll.
+  - family_id: String               # "goblin" | "skeleton" | "orc" | "golem" | "bat"
+  - enemy_class: String             # "BASIC" | "ELITE" | "BOSS"
+  - movement_type: String           # "GROUND" | "AIR"
+  - threat_cost: float              # TC individual otoritatif (1.0 .. 12.0; Boss = 0.0 terhadap TB reguler)
+
+  # Stats & Combat State Individual
+  - max_hp: float
+  - current_hp: float
+  - base_atk: float
+  - base_def: float
+  - base_mdef: float
+  - base_aspd: float
+  - attack_range: int
+  - attack_cooldown: float          # Timer/akumulator serangan individual
+  - combat_state: String            # "APPROACHING" | "ENGAGED" | "ATTACKING_WALL" | "DEAD"
+  - target_kind: String             # "NONE" | "HERO" | "SOLDIER" | "WALL"
+  - target_id: String               # ID defender spesifik atau "WALL"
+
+  # Posisi & Pergerakan Individual
+  - lane: String                    # "LEFT" | "CENTER" | "RIGHT"
+  - tactical_zone: int              # 0 (OUTER_FIELD) atau 1..6
+  - approach_distance: int          # 2 (FAR) -> 1 (MID) -> 0 (NEAR)
+  - position_in_lane: float         # Progres kontinu/sub-sel individual (NORTH -> SOUTH)
+  - lateral_offset: float           # Offset mikro deterministik dalam koridor lane (presentasi)
+  - arrival_delay_ticks: int        # Jadwal masuk arena (antrean spawn)
+  - move_speed_ticks: int           # Kecepatan gerak dari katalog Phase 8B
+  - move_progress_ticks: int        # Progres tick gerak individual
+  - movement_state: String          # "QUEUED" | "ADVANCING" | "HOLDING" | "AT_WALL"
+  - at_wall: bool
+
+  # Lifecycle, Trait & Reward Individual
+  - is_alive: bool
+  - spawned_tick: int
+  - death_tick: int                 # -1 jika belum mati
+  - revive_count: int               # Skeleton Knight (maks 2 revive / 3 kills), Dullahan (maks 1 revive)
+  - phase_2_active: bool            # Dullahan (HP < 50%)
+  - core_category: String           # "BASIC" | "ELITE" | "BOSS"
+  - material_id: String             # Material ID per monster/family dari Phase 8B
+  - reward_settled: bool            # Guard mutlak agar 1 kematian hanya memberi reward tepat 1x
+```
+
+#### 5. Hubungan dengan `WaveGenerator`
+- `WaveGenerator.generate_phase8_wave(wave_number, seed)` **tetap tidak berubah** (menghasilkan `WaveContentData` dengan TB, family, basic_count, elite_count, boss_id, dan lane counts).
+- Fungsi baru/refaktor `WaveGenerator.build_individual_spawn_manifest(wave_content, seed)` memecah jumlah Basic & Elite per lane menjadi daftar/antrean entitas individual deterministik (`entity_id` berurutan, `lane`, `arrival_delay_ticks` bertahap/staggered agar tidak seluruh 3.600 Goblin menumpuk di satu piksel pada tick 0, serta `lateral_offset` deterministik dari seed), plus 1 entitas `pending_boss` (`Dullahan`) bila `is_boss_wave == true`.
+
+#### 6. Integrasi dengan `CombatEngine`
+- Menggantikan iterasi `_enemy_groups` dengan iterasi entitas aktif pada `CombatEngine` (memanfaatkan *spatial partitioning* per `lane × tactical_zone`).
+- **Damage & Mitigasi Individual**: Serangan defender (Hero/Soldier) memilih 1 target `MonsterEntity` (atau beberapa target jika skill AoE eksplisit), menghitung mitigasi `DEF`/`MDEF` milik entitas tersebut, dan mengurangi `target.current_hp` saja. Tidak ada pengurangan HP monster lain akibat serangan single-target.
+- **Evaluasi Trait Individual**:
+  - `Goblin Warlord` Aura: mengecek keberadaan minimal 1 `Goblin Warlord` `is_alive == true` di zona/lane terkait untuk memberi `+10% ATK / +10% ASPD` ke entitas `Goblin` Basic.
+  - `Orc Berserker`: aktif per individu saat `entity.current_hp / entity.max_hp <= 0.50` (`+50% ATK/DEF/ASPD`).
+  - `Crystal Golem`: aktif per individu saat `entity.current_hp / entity.max_hp >= 0.75` (`+50% DEF/MDEF`).
+  - `Skeleton Knight`: saat `entity.current_hp <= 0` individual, resurrect 100% (revive ke-1) dan 70% (revive ke-2), benar-benar mati pada kill ke-3.
+  - `Bloodwing Bat`: menyembuhkan `entity.current_hp` sebesar 100% dari *actual post-mitigation damage* yang diberikan **oleh entitas Bloodwing Bat itu sendiri** (termasuk ke Wall).
+  - `Dullahan`: spawn tertunda saat `sum(threat_cost entitas reguler alive + queued) <= 50% * initial_regular_tb`; Phase 2 saat HP `< 50%`; resurrect 1× ke `50% Max HP`; Skeleton Aura `+10% DEF` ke entitas family `skeleton`.
+
+#### 7. Integrasi dengan Targeting dan Movement
+- Setiap `MonsterEntity` yang `is_alive == true` dan `arrival_delay_ticks == 0` menjalankan langkah gerak `NORTH → SOUTH` sesuai `move_speed_ticks` miliknya pada `lane`-nya sendiri.
+- Pemilihan target menggunakan *efficient target lookup* per lane (`LEFT / CENTER / RIGHT`): cari defender di zona monster saat ini → bila kosong lanjut ke selatan (Front → Rear → Wall) mengikuti aturan Phase 8B/6E.
+- `FOCUS_TARGET` diarahkan ke `entity_id` tertentu (atau fallback prioritas deterministik ke entitas aktif terdepan pada kelas/lane yang dipilih bila target sudah mati).
+
+#### 8. Integrasi dengan Death, Reward, Monster Core, dan Monster Materials
+- Saat `entity.current_hp <= 0` dan entitas tidak memicu resurrect:
+  1. Set `entity.is_alive = false`, `entity.combat_state = "DEAD"`, `entity.death_tick = current_tick`.
+  2. Jika `not entity.reward_settled`: set `entity.reward_settled = true`, tambahkan `+1` ke `defeated_cores_by_class[entity.core_category]` (`BASIC`/`ELITE`/`BOSS`), dan tambahkan drop aktual ke `defeated_materials_by_id[entity.material_id]`.
+  3. Kurangi `remaining_regular_threat -= entity.threat_cost` (untuk non-Boss) sehingga pemicu Boss `≤50%` tetap eksak berbasis TC.
+- Di akhir pertempuran (`VICTORY`), akumulasi kematian individual diselesaikan secara atomik melalui **`ResourceLedger.settle_classified_battle_loot()`** yang sudah ada (zero duplikasi sistem ekonomi; `DEFEAT` tetap 0 reward per Phase 7B).
+
+#### 9. Risiko Regresi & Strategi Pengujian
+- **Risiko Regresi Utama**:
+  1. **Kompatibilitas 10 Test Suites Existing (362 referensi `EnemyGroup`)**: Perubahan tanda tangan fungsi `CombatEngine`/`GameCoordinator` dapat mematahkan test Phase 6 & Phase 8 bila tidak dijaga adapter atau dimigrasi terstruktur.
+  2. **Pergeseran Efektivitas DPS (*Overkill Loss*)**: Pada model agregat lama, 100 damage ke Goblin ber-HP 30 langsung membunuh 3 Goblin + melukai Goblin ke-4; pada model individual, serangan single-target 100 damage hanya membunuh **1 Goblin** (70 *overkill* tidak melimpah ke Goblin lain). Ini adalah perilaku individual yang benar secara desain, tetapi dapat memperpanjang durasi battle dan memengaruhi keseimbangan wave/survival yang perlu diukur ulang.
+  3. **Beban Memori & CPU di Simulasi 100-Wave / Stress Test**: Loop 3.700 entitas individual tanpa spatial partitioning atau pooling dapat memperlambat test `4x` dan melampaui batas kenyamanan laptop 4 GB RAM.
+  4. **Desync Snapshot / UI**: Menyalin ribuan `Dictionary` setiap tick ke `GameStateSnapshot` akan memicu spike RAM/GC jika tidak memakai struktur ringkas atau pembaruan inkremental.
+- **Strategi Pengujian Wajib Saat Migrasi**:
+  1. Unit test murni `MonsterEntity` (identitas unik, HP, mitigasi, trait, resurrect, guard `reward_settled` 1×).
+  2. Test isolasi combat individual: serangan single-target besar ke 1 monster **tidak** mengurangi HP monster tetangga; kematian 1 monster **tidak** membunuh monster lain.
+  3. Test paritas wave & Boss: TB `ceil(wave/5)*200`, 90/10, 1 family/wave, Boss trigger `≤50%` berbasis TC entitas individual, deterministic seed.
+  4. Test paritas reward & ekonomi: `1 actual dead monster = 1 Monster Core` terklasifikasi + `Monster Material` per-ID, `DEFEAT = 0 reward`, proteksi duplikasi settlement.
+  5. Full regression seluruh `40+` test suites (`0 FAILED`, `0 LEAKS`) + `test_playtest_smoke.gd` + benchmark profiling `100 / 300 / 500 / 1.000` + Wave 99/100 pada laptop 4 GB RAM & Android.
+
+#### 10. Tahapan Implementasi yang Disarankan *(Baru Dimulai Setelah Approval Eksplisit Developer)*
+1. **Tahap M1 — Pure-Domain `MonsterEntity` & Unit Tests**: Tambah `monster_entity.gd` + unit test terisolasi (zero perubahan pada runtime eksisting).
+2. **Tahap M2 — `WaveGenerator` Individual Spawn Manifest**: Tambah builder antrean spawn individual deterministik (verifikasi TB, 90/10, lane, seed, Wave 1–100 tetap 100% konsisten).
+3. **Tahap M3 — `CombatEngine` & `GameCoordinator` Individual Loop**: Refaktor movement, spatial partitioning, efficient target lookup, individual HP/damage/traits/resurrection, Boss `≤50%` trigger, dan reward tally per kematian aktual (sambil menjaga adapter/summary read-only sementara).
+4. **Tahap M4 — Snapshot, Debug View & Full Regression Migration**: Perbarui `GameStateSnapshot` & `PrototypeDebugView` untuk menampilkan entitas individual + ringkasan HUD tambahan; migrasikan & perluas test suites hingga `100% PASS, 0 FAILED, 0 LEAKS`.
+5. **Tahap M5 — Runtime Profiling & Visual Integration Readiness**: Jalankan benchmark `100 / 300 / 500 / 1.000` + Wave 99/100 di laptop 4 GB RAM & perangkat Android untuk menentukan parameter Sprite Scaling, LOD, Animation Optimization, Viewport Culling, dan pooling sebelum produksi penuh aset Phase 9C.
+
+---
+
+### 12.7 Keputusan yang Masih Memerlukan Persetujuan Developer
+1. **Persetujuan atas Individual Monster Architecture Migration Plan (§12.6, Tahap M1–M5)** dan penentuan apakah migrasi kode dieksekusi sebagai gerbang pra-Phase 9C sebelum membangun scene visual `BattlefieldIsoView`.
+2. **Konfirmasi arah optimasi visual tanpa menggabungkan gameplay (§12.4)**: Sprite Scaling (Basic vs Elite vs Boss via uji keterbacaan), LOD, Animation Optimization, Viewport Culling, dan penggunaan count indicator hanya sebagai informasi HUD tambahan.
+3. **Konfirmasi status Soldier (`DeploymentComposition`)**: Tetap menggunakan model regu agregat untuk saat ini (terpisah dari keputusan monster individual) atau akan direview secara terpisah.
+4. **Konfirmasi rencana migrasi target viewport** dari default `1152×648` (yang tidak memadai untuk `zoom = 2.0`) ke kandidat `1280×720` (`canvas_items`, `expand`) saat Phase 9C dibuka.
