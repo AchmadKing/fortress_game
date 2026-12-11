@@ -491,7 +491,22 @@ Diaudit langsung dari:
 | :--- | :--- | :--- | :--- |
 | **1. Generated Entities** | Total seluruh unit monster logis yang dihasilkan `WaveGenerator` untuk 1 wave (termasuk yang masih antre & `pending_boss`). | `WaveContentData` | Wave 99 Goblin: `3.700`; Wave 100 Boss: `2.467`. |
 | **2. Alive Entities** | Total unit logis yang sedang hidup (`sum(eg.quantity)` untuk grup `is_defeated() == false`) pada tick tertentu selama pertempuran. | `CombatEngine` / `EnemyGroup.quantity` | Dinamis per tick; **belum ditetapkan angka puncak maksimumnya** karena bergantung hasil simulasi/profiling aktual. |
-| **3. Rendered Entities (Visual Sprites)** | Jumlah node visual (`Sprite2D` / `AnimatedSprite2D`) yang benar-benar digambar di layar oleh `BattlefieldIsoView`. | Layer Presentasi (Phase 9C+) | Terkendali & konstan per grup agregat (kandidat representatif: **~10–28 sprite karakter**, bukan ribuan). |
+| **3. Rendered Entities (Visual Sprites & Overlays)** | Jumlah aktual node visual (`Sprite2D` / `AnimatedSprite2D` karakter, plus VFX, badge, HP bar, dan elemen UI yang dihitung terpisah) yang benar-benar digambar di layar oleh `BattlefieldIsoView`. | Layer Presentasi (Phase 9C+) | Mengikuti formula estimasi di bawah (bukan hard cap dan belum hasil profiling); jumlah sprite musuh per grup terikat pada strategi representatif, sementara total node visual bergantung jumlah squad, VFX, dan elemen UI aktif. |
+
+#### Formula Estimasi Rendered Sprite Count (Estimasi Awal — Bukan Hard Cap / Belum Hasil Profiling)
+Komponen visual dipisahkan secara eksplisit agar tidak mencampurkan sprite karakter dengan efek atau elemen UI:
+```text
+Rendered_Character_Sprites = H + sum(B_i) + sum(E_j) + Boss + sum(S_k)
+Total_Visual_Nodes         = Rendered_Character_Sprites + N_vfx + N_badges + N_hp_bars + N_ui_overlays
+```
+Rincian komponen:
+- **`H` (Hero)**: Maksimum **`3` sprite** individual (kapasitas aktual `PartyModel.MAX_MEMBERS = 3`; 4 Hero hanya visual stress test).
+- **`B_i` & `E_j` (Basic & Elite Monsters)**: Berdasarkan `WaveGenerator` saat ini, maksimal **`6` `EnemyGroup` reguler per wave** (`≤ 3` Basic + `≤ 3` Elite lintas 3 lane), masing-masing kandidat **`1–3` sprite representatif** (sehingga `0..9` Basic pada Opsi C1 atau `0..3` pada Opsi C2; `0..3` Elite pada Opsi D1 atau `0..9` bila memakai cluster `1–3`).
+- **`Boss` (`Dullahan`)**: Maksimum **`1` sprite** individual ketika sudah muncul (`boss_status == ACTIVE`).
+- **`S_k` (Soldier Squads)**: Bergantung pada jumlah `DeploymentComposition` aktif (`K`) dan strategi representasinya (mis. `1` sprite/regu saat ≥2 regu berbagi zona, atau `2–3` sprite saat 1 regu sendirian). **Jumlah `K` tidak dikunci sebagai hard cap di sini.**
+- **`N_vfx`, `N_badges`, `N_hp_bars`, `N_ui_overlays`**: VFX serangan/aura/proyektil, badge `xN`, micro HP bar, dan elemen UI overlay dihitung **terpisah** dari sprite karakter dan **belum memiliki hard cap terverifikasi** sebelum profiling runtime.
+
+*Contoh Ilustratif Estimasi Awal (bukan batas maksimum & bukan hasil profiling)*: Pada skenario contoh dengan asumsi `H = 3` Hero, `3` Basic `EnemyGroup` × `3` sprite (`9`, Opsi C1), `3` Elite `EnemyGroup` × `1` sprite (`3`, Opsi D1), `Boss = 1`, dan asumsi `K = 3` Soldier `DeploymentComposition` × `1` sprite (`3`), estimasi awal menghasilkan **`19` sprite karakter** (atau `25` bila 3 Elite memakai cluster `3` sprite), **di luar** `N_vfx`, badge `xN`, micro HP bar, dan elemen UI yang dihitung terpisah.
 
 #### Faktor yang Memengaruhi Jumlah Alive Entities Bersamaan
 1. **Jadwal & Kecepatan Kedatangan**: `arrival_delay_ticks` (Basic `0–1`, Elite `1–2`), `approach_distance` (`FAR → MID → NEAR`), dan `move_speed_ticks` per family (`Goblin/Bat = 1`, `Skeleton = 2`, `Orc = 3`, `Golem = 4`).
@@ -515,7 +530,7 @@ Diaudit langsung dari:
 | **E. Boss (`Dullahan`)** | **1 Entitas Visual Individual Eksklusif** pada `boss_lane` otoritatif + Boss Center Reservation + Top HUD Boss Bar. | Kehadiran Boss tak tertandingi; mekanik Phase 2, Resurrection, dan Skeleton Aura terbaca jelas. | Membutuhkan keputusan final ukuran kanvas (`64×64` vs `96×96`) dan validasi bounding box (§4.1). | **Individual Eksklusif** (ukuran final `64×64` vs `96×96` menunggu keputusan developer). |
 | **F. Monster Belum Masuk Arena (Antrean Kedatangan)** | Grup dengan `arrival_delay_ticks > 0` atau `pending_boss` (`PENDING`) **tidak dirender sebagai sprite di papan**, melainkan ditampilkan lewat **Lane Arrival Queue Badge** di tepi atas Northern Approach / Battle Header (`Incoming: L/C/R`, `Boss: PENDING ≤50%`). | Mengurangi clutter & draw calls; memberi info antisipasi taktis ke player tanpa memaksa sprite menumpuk di luar layar. | Harus dipastikan antrean visual bersifat **read-only** terhadap `arrival_delay_ticks` & `boss_status` — **tidak pernah mengubah waktu kedatangan atau tick simulasi**. | **Read-Only Lane Arrival Queue Indicator** di tepi utara / Battle Header. |
 
-**Ringkasan Rekomendasi Strategi Paling Layak**: **Domain-Aligned Aggregate Representative Rendering** (A Individual ≤3 Hero + B Adaptif 1–3 Soldier + C Cluster 1–3 Basic + `xN` + D 1 Elite + Crown + `xN` + E Individual Boss + F Read-Only Arrival Queue). Strategi ini selaras 1:1 dengan arsitektur `EnemyGroup` & `DeploymentComposition` eksisting sehingga kompleksitas visual **O(1)** terhadap pertumbuhan Wave 1 → Wave 100!
+**Ringkasan Rekomendasi Strategi Paling Layak**: **Domain-Aligned Aggregate Representative Rendering** (A Individual ≤3 Hero + B Adaptif 1–3 Soldier + C Cluster 1–3 Basic + `xN` + D 1 Elite + Crown + `xN` + E Individual Boss + F Read-Only Arrival Queue). Strategi ini menerapkan ***bounded enemy-group rendering*** terhadap pertumbuhan kuantitas monster di dalam satu `EnemyGroup` (karena generator saat ini membatasi maksimal **6 `EnemyGroup` reguler** per wave + 1 Boss), sementara total biaya visual keseluruhan medan laga tetap bergantung pada jumlah `EnemyGroup` aktif, jumlah `DeploymentComposition` (`K`), jumlah sprite representatif per regu, serta jumlah VFX dan elemen UI aktif (tidak diklaim `O(1)` untuk seluruh battlefield sebelum batasan squad dan efek diverifikasi).
 
 ---
 
@@ -527,7 +542,7 @@ Diaudit langsung dari:
 | :---: | :--- | :--- | :--- |
 | **LG-1** | **Early Game** | **Wave 1** (`TB 200`): `goblin` (`180 Goblin + 5 Goblin Warlord = 185`) dan `golem` (`30 Golem + 1 Crystal Golem = 31`). | Baseline visual bersih; kontras ukuran Basic vs Elite; tidak terasa kosong maupun sesak. |
 | **LG-2** | **Mid Game** | **Wave 25** (`TB 1.000`, `goblin`: `900 + 25 = 925`) & **Wave 50 Boss** (`TB 2.000`, `skeleton`: `1.200 + 33 + 1 Dullahan = 1.234`). | Transisi angka badge `xN` 3 digit (`x300+`/lane), kemunculan Boss tertunda pada `≤1.000 TB`, stabilitas frame time. |
-| **LG-3** | **Late Game Peak** | **Wave 75** (`TB 3.000`, `goblin`: `2.775` / `bat` Air: `1.860`), **Wave 99 Goblin** (`TB 4.000`, **`3.600 Goblin + 100 Warlord = 3.700`** — puncak entitas reguler), & **Wave 100 Boss** (`TB 4.000`, **`2.400 Skeleton + 66 Skeleton Knight + 1 Dullahan = 2.467`**). | Membuktikan jumlah sprite terender tetap terkendali (`O(1)`) walau angka `xN` mencapai `x1.200+`/lane; tidak ada overflow teks badge 4 digit (`x1200`). |
+| **LG-3** | **Late Game Peak** | **Wave 75** (`TB 3.000`, `goblin`: `2.775` / `bat` Air: `1.860`), **Wave 99 Goblin** (`TB 4.000`, **`3.600 Goblin + 100 Warlord = 3.700`** — puncak entitas reguler), & **Wave 100 Boss** (`TB 4.000`, **`2.400 Skeleton + 66 Skeleton Knight + 1 Dullahan = 2.467`**). | Memvalidasi *bounded enemy-group rendering* saat `quantity` per grup mencapai `x1.200+`/lane; memastikan tidak ada overflow teks badge 4 digit (`x1200`) serta mengukur biaya aktual squad & VFX. |
 | **LG-4** | **Boss Wave Presence** | **Wave 100** saat remaining regular threat menyentuh `≤ 2.000 TB`: `Skeleton` (Basic) + `Skeleton Knight` (Elite + revive) + `Dullahan` (Boss + Phase 2 + Skeleton Aura) aktif bersamaan pada `boss_lane` otoritatif. | Boss tidak terpotong HUD, Boss Center Reservation memisahkan pengiring, Skeleton Aura & Phase 2 VFX tetap terbaca. |
 | **LG-5** | **High-Density Backlog** | Grup Basic masih bertempur di Front/Rear zones ketika grup Elite (`arrival_delay_ticks = 1–2`) dan/atau `Dullahan` memasuki Northern Approach (`FAR → MID → NEAR`) di lane yang sama. | Antrean kedatangan terbaca jelas, tidak ada tumpukan sprite tak terbaca di perbatasan Approach → Front Row. |
 | **LG-6** | **Multi-Lane Activity** | Ketiga lane (`LEFT`, `CENTER`, `RIGHT`) aktif bertempur simultan di Front Row, Rear Row, dan kontak Wall (`at_wall = true`). | Tiga centerline vertikal tetap jelas tanpa kebingungan lane, Wall HP & dampak Wall tetap terlihat. |
@@ -538,23 +553,37 @@ Diaudit langsung dari:
 
 ### 12.5 Rendering, Performa & Rencana Profiling
 
-#### Pemisahan 5 Konsep Performa & Rendering
-1. **Simulation Entity Limit**: Kapasitas entitas logis pada `CombatEngine` / `EnemyGroup` (saat ini agregat per grup — maks `6–7` `EnemyGroup` per wave meski `sum(quantity) = 3.700`, sehingga biaya CPU simulasi sangat ringan).
+#### Pemisahan 5 Konsep Performa & Rendering (Kesimpulan Arsitektural Sementara)
+1. **Simulation Entity Limit**: Kapasitas entitas logis pada `CombatEngine` / `EnemyGroup`. Pada generator saat ini, model agregat `EnemyGroup` mengurangi jumlah objek simulasi dibandingkan pendekatan satu objek per monster (maksimal `6` `EnemyGroup` reguler + `1` Boss per wave meski `sum(quantity) = 3.700`), di mana `quantity` dan `current_hp_pool` dikelola secara agregat. Secara arsitektural hal tersebut **berpotensi mengurangi overhead simulasi**, **namun FPS, frame time, penggunaan RAM, dan biaya CPU aktual belum terbukti dan tetap harus diverifikasi melalui profiling runtime**.
 2. **Visible Entity Count**: Jumlah entitas/grup logis yang saat ini berada di area medan tempur aktif (di luar grup yang masih `arrival_delay_ticks > 0` atau `pending_boss` berstatus `PENDING`).
-3. **Rendered Sprite Count**: Jumlah aktual node `Sprite2D`/`AnimatedSprite2D` + VFX + badge yang digambar GPU pada frame tersebut.
-4. **Visual Grouping / Aggregation**: Pemetaan 1 `EnemyGroup` (atau 1 `DeploymentComposition`) menjadi `1–3` sprite representatif + badge `xN` agar `Rendered Sprite Count` tetap kecil walau `Alive Entities` berjumlah ribuan.
-5. **Culling & Visual Simplification**: Tidak merender grup yang masih dalam antrean kedatangan (`arrival_delay_ticks > 0`), menyembunyikan micro-HP bar penuh untuk Basic yang belum terluka, serta membatasi jumlah partikel/VFX simultan per zona (pooling node, zero `queue_free()`/`new()` berulang tiap tick).
+3. **Rendered Sprite Count**: Jumlah aktual node sprite karakter (`Sprite2D`/`AnimatedSprite2D`), yang diukur **terpisah** dari jumlah VFX aktif, badge `xN`, micro HP bar, dan elemen UI overlay.
+4. **Visual Grouping / Aggregation**: Pemetaan 1 `EnemyGroup` (atau 1 `DeploymentComposition`) menjadi kandidat sprite representatif + badge `xN` sehingga menghasilkan ***bounded enemy-group rendering*** terhadap pertumbuhan kuantitas monster di dalam satu grup; biaya visual keseluruhan tetap dipengaruhi oleh jumlah `EnemyGroup` aktif, jumlah `DeploymentComposition`, strategi representasi squad, serta jumlah VFX dan elemen UI aktif.
+5. **Culling & Visual Simplification**: Tidak merender sprite untuk grup yang masih dalam antrean kedatangan (`arrival_delay_ticks > 0` atau `pending_boss`), menyederhanakan micro-HP bar untuk Basic yang belum terluka, serta mengevaluasi pooling node VFX setelah profiling — tanpa pernah memengaruhi logika atau kecepatan simulasi.
 
 > [!IMPORTANT]
-> **Jaminan Integritas Gameplay Mutlak**: Visual grouping, clustering, dan penyederhanaan tampilan **HANYA** memengaruhi lapisan presentasi (`BattlefieldIsoView`). Seluruh perhitungan gameplay — `EnemyGroup.quantity`, `current_hp_pool`, `ATK`, `DEF`/`MDEF`, targeting, kematian individual, `1 defeated monster = 1 Monster Core` (`BASIC`/`ELITE`/`BOSS`), per-ID `monster_materials_by_id`, dan Threat Cost — **tetap 100% akurat dan tidak berubah**.
+> **Pemisahan Mutlak Simulasi vs Rendering (Jaminan Integritas Gameplay)**:
+> - **Visual grouping tidak menggabungkan atau mengurangi unit gameplay.**
+> - `quantity`, `current_hp_pool`, `ATK`, `DEF`/`MDEF`, targeting, perhitungan kematian individual, `Monster Core` (`1 defeated monster = 1 Monster Core`: `BASIC`/`ELITE`/`BOSS`), dan `Monster Materials` per-ID tetap mengikuti domain model secara eksak.
+> - **Satu sprite representatif tidak berarti satu monster gameplay**; badge `xN` hanya menampilkan kuantitas logis (`EnemyGroup.quantity` / `DeploymentComposition.count`).
+> - **Culling visual tidak boleh menghentikan atau memperlambat simulasi.**
+> - Monster yang belum memasuki arena (`arrival_delay_ticks > 0` dan `pending_boss`) tetap mengikuti *arrival timing* otoritatif `WaveGenerator` / `CombatEngine`.
+> - Tidak ada usulan optimasi visual pada dokumen ini yang mengubah aturan gameplay Phase 1–8.
 
-#### Rencana Profiling & Pengujian Performa (Tanpa Menebak Batas Maksimum Sprite Sebelum Uji)
-Batas maksimum sprite/VFX final **tidak ditetapkan berdasarkan tebakan** pada Phase 9B; batas akan ditetapkan berdasarkan data empiris hasil profiling Phase 9C pada dua target hardware:
+#### Rencana Profiling & Pengujian Performa (Tanpa Menetapkan Hard Cap Sprite Sebelum Profiling)
+Batas maksimum (*hard cap*) sprite maupun VFX **tidak ditetapkan sebelum ada hasil profiling runtime** pada Phase 9C. Pengujian wajib mencatat **8 metrik berikut secara terpisah** pada kedua target perangkat:
+1. Jumlah `EnemyGroup` aktif.
+2. Total `quantity` monster yang masih hidup (*Alive Entities*).
+3. Jumlah `DeploymentComposition` aktif.
+4. Jumlah sprite karakter aktif (`Sprite2D` / `AnimatedSprite2D`).
+5. Jumlah VFX aktif (efek serangan, proyektil, aura, partikel — terpisah dari sprite karakter).
+6. Draw calls.
+7. FPS (rata-rata & 1% low) dan frame time (ms).
+8. Penggunaan RAM proses game (MB) — **catatan kritis: RAM 4 GB pada laptop pengembangan adalah total kapasitas RAM sistem (dipakai bersama OS, layanan latar, dan proses lain), BUKAN alokasi RAM yang boleh digunakan penuh oleh game**.
 
-| Target Perangkat | Lingkungan Uji | Skenario Profiling Wajib | Metrik yang Dicatat |
+| Target Perangkat | Lingkungan Uji | Skenario Profiling Wajib | Fokus Pencatatan Metrik |
 | :--- | :--- | :--- | :--- |
-| **1. Laptop Pengembangan** *(RAM 4 GB, CPU Intel Celeron/Pentium, iGPU)* | Godot 4 windowed (`1152×648` & `1280×720`, renderer `gl_compatibility`) pada `1x`, `2x`, dan `4x` speed | `LG-1` (W1), `LG-3` (W99 Goblin `3.700` & W100 Boss `2.467`), `LG-6` (3-lane siege), `LG-8` (full HUD + VFX) | - FPS rata-rata & 1% low FPS<br>- Frame time (ms; target `< 16.6 ms` @ 60 FPS / `< 33.3 ms` @ 30 FPS)<br>- Penggunaan RAM proses & VRAM tekstur (MB)<br>- Jumlah `Sprite2D`/`AnimatedSprite2D` aktif & Draw Calls<br>- Jumlah entitas simulasi (`EnemyGroup` & total `quantity`)<br>- Spike alokasi / GC saat spawn, death, dan tick `4x` |
-| **2. Perangkat Mobile Android Target** *(mid/low-end landscape `16:9`, `19.5:9`, `20:9`)* | Android debug/profile build (landscape `sensor_landscape`, renderer `gl_compatibility` / `mobile`) | Skenario identik (`LG-1`, `LG-3`, `LG-6`, `LG-8`) + uji sentuh `44×44` px & suhu/throttling 10 menit | Metrik identik di atas + uji *safe-area/notch* + stabilitas frame time di kecepatan `4x` tanpa *thermal frame drop* |
+| **1. Laptop Pengembangan** *(Total RAM sistem 4 GB — bukan budget game; CPU Intel Celeron/Pentium, iGPU)* | Godot 4 windowed (`1152×648` & `1280×720`, renderer `gl_compatibility`) pada `1x`, `2x`, dan `4x` speed | `LG-1` (W1), `LG-3` (W99 Goblin `3.700` & W100 Boss `2.467`), `LG-6` (3-lane siege), `LG-8` (full HUD + VFX) | Catat seluruh **8 metrik terpisah** di atas + penggunaan VRAM tekstur + spike alokasi/GC saat spawn, death, dan tick `4x`; evaluasi headroom terhadap total RAM sistem 4 GB. |
+| **2. Perangkat Mobile Android Target** *(mid/low-end landscape `16:9`, `19.5:9`, `20:9`)* | Android debug/profile build (landscape `sensor_landscape`, renderer `gl_compatibility` / `mobile`) | Skenario identik (`LG-1`, `LG-3`, `LG-6`, `LG-8`) + uji sentuh `44×44` px & stabilitas termal 10 menit | Catat seluruh **8 metrik terpisah** di atas + uji *safe-area/notch* + stabilitas frame time di kecepatan `4x` tanpa *thermal frame drop*. |
 
 ---
 
