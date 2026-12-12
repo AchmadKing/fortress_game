@@ -272,7 +272,8 @@ func _test_f06_boss_delayed_spawn_50pct_once_outside_budget() -> bool:
 	# Drop remaining threat below 50% -> boss spawns at North Approach (tactical_zone == 0)
 	for g in coord.get_battle_enemy_groups():
 		var eg: EnemyGroup = g as EnemyGroup
-		eg.apply_damage(eg.current_hp_pool)
+		while not eg.is_defeated():
+			eg.apply_damage(eg.base_hp_per_unit)
 	coord.step_simulation()
 
 	var boss_count: int = 0
@@ -627,7 +628,9 @@ func _test_f16_soldier_equipment_durability_repair_and_single_roll() -> bool:
 	coord._battle_casualties["dead_soldiers"] = 4
 	coord._population.apply_casualties({"SWORDSMAN": 4})
 	for g in coord.get_battle_enemy_groups():
-		(g as EnemyGroup).apply_damage((g as EnemyGroup).current_hp_pool)
+		var eg_f16: EnemyGroup = g as EnemyGroup
+		while not eg_f16.is_defeated():
+			eg_f16.apply_damage(eg_f16.base_hp_per_unit)
 	coord.step_simulation()
 
 	var res := coord.get_last_battle_result()
@@ -734,7 +737,9 @@ func _test_f19_tactical_reward_parity_and_no_duplicate_settlement() -> bool:
 	coord.inspect_wave()
 	coord.start_battle(true)
 	for g in coord.get_battle_enemy_groups():
-		(g as EnemyGroup).apply_damage((g as EnemyGroup).current_hp_pool)
+		var eg_f19: EnemyGroup = g as EnemyGroup
+		while not eg_f19.is_defeated():
+			eg_f19.apply_damage(eg_f19.base_hp_per_unit)
 	coord.step_simulation()
 
 	var res := coord.get_last_battle_result()

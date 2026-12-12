@@ -1190,14 +1190,15 @@ func compute_effective_pressure_fast(aura_sources: Array) -> int:
 				atk_mult += float(buff.get("atk_bonus", 0.0))
 				aspd_mult += float(buff.get("aspd_bonus", 0.0))
 	if not aura_sources.is_empty():
-		var applied_single_id: String = ""
+		var applied_id_1: String = ""
+		var applied_id_2: String = ""
 		for other in aura_sources:
 			var src: MonsterEntity = other as MonsterEntity
-			if src == null or not src.is_alive or src.current_hp <= 0 or src.aura_config.is_empty():
+			if src == null or not src.has_active_aura():
 				continue
 			var ac: Dictionary = src.aura_config
 			var aura_id: String = str(ac.get("trait_id", src._entity_id))
-			if aura_id == applied_single_id:
+			if aura_id == applied_id_1 or aura_id == applied_id_2:
 				continue
 			if bool(ac.get("exclude_self", true)) and src == self:
 				continue
@@ -1208,7 +1209,10 @@ func compute_effective_pressure_fast(aura_sources: Array) -> int:
 				continue
 			if src.tactical_zone != tactical_zone and not (src.lane == lane and src.tactical_zone > 0 and tactical_zone > 0):
 				continue
-			applied_single_id = aura_id
+			if applied_id_1.is_empty():
+				applied_id_1 = aura_id
+			else:
+				applied_id_2 = aura_id
 			atk_mult += float(ac.get("atk_bonus", 0.0))
 			aspd_mult += float(ac.get("aspd_bonus", 0.0))
 	var eff_atk: int = int(round(float(_atk) * atk_mult))

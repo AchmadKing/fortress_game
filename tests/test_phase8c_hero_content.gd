@@ -1181,7 +1181,8 @@ func _test_c28_phase8d_wave10_skeleton_and_delayed_dullahan_unchanged() -> bool:
 	for g in coord.get_battle_enemy_groups():
 		var eg: EnemyGroup = g as EnemyGroup
 		if eg != null and not eg.is_boss:
-			eg.apply_damage(eg.current_hp_pool)
+			while not eg.is_defeated():
+				eg.apply_damage(eg.base_hp_per_unit)
 	coord.step_simulation()
 	var boss_found: bool = false
 	for g in coord.get_battle_enemy_groups():

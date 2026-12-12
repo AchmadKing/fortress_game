@@ -2095,7 +2095,7 @@ func step_individual_simulation_tick(current_tick: int, battle_context: Dictiona
 		if not dedup_aura_sources.is_empty():
 			for a_src in dedup_aura_sources:
 				var src_e: MonsterEntityScript = a_src as MonsterEntityScript
-				if src_e != null and src_e.is_alive and src_e.current_hp > 0 and (src_e.tactical_zone == tz or (src_e.lane == zone_lane and src_e.tactical_zone > 0)):
+				if src_e != null and src_e.has_active_aura() and (src_e.tactical_zone == tz or (src_e.lane == zone_lane and src_e.tactical_zone > 0)):
 					zone_auras.append(src_e)
 
 		var surviving_press: int = 0
@@ -2103,7 +2103,7 @@ func step_individual_simulation_tick(current_tick: int, battle_context: Dictiona
 		var has_zone_auras: bool = not zone_auras.is_empty()
 		for raw_e in living_in_tz:
 			var ent: MonsterEntityScript = raw_e as MonsterEntityScript
-			if not ent.is_alive or ent.current_hp <= 0:
+			if ent.is_dead():
 				continue
 			var e_press: int = 0
 			if not has_zone_auras and not ent.phase_2_activated and ent.hp_threshold_buffs.is_empty():

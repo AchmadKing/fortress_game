@@ -56,6 +56,14 @@ func _init() -> void:
 	_run_test("test_20_zero_duplicate_entity_id_and_zero_double_reward_full_wave", _test_20_zero_duplicate_entity_id_and_zero_double_reward_full_wave)
 	_run_test("test_21_orc_berserker_crystal_golem_bloodwing_bat_individual_mechanics", _test_21_orc_berserker_crystal_golem_bloodwing_bat_individual_mechanics)
 	_run_test("test_22_wave_1_10_99_100_performance_and_memory_benchmarks", _test_22_wave_1_10_99_100_performance_and_memory_benchmarks)
+	_run_test("test_23_adapter_overkill_kills_only_one_monster_option_a", _test_23_adapter_overkill_kills_only_one_monster_option_a)
+	_run_test("test_24_adapter_second_monster_hp_untouched_and_actual_damage_exact", _test_24_adapter_second_monster_hp_untouched_and_actual_damage_exact)
+	_run_test("test_25_adapter_excess_damage_never_spills_across_sequential_strikes", _test_25_adapter_excess_damage_never_spills_across_sequential_strikes)
+	_run_test("test_26_adapter_read_model_syncs_quantity_hp_pool_max_hp_pool", _test_26_adapter_read_model_syncs_quantity_hp_pool_max_hp_pool)
+	_run_test("test_27_adapter_dead_backing_entities_ignore_damage_and_never_revive", _test_27_adapter_dead_backing_entities_ignore_damage_and_never_revive)
+	_run_test("test_28_adapter_apply_damage_with_mechanics_no_spillover", _test_28_adapter_apply_damage_with_mechanics_no_spillover)
+	_run_test("test_29_adapter_blood_drain_and_read_model_never_create_dual_truth", _test_29_adapter_blood_drain_and_read_model_never_create_dual_truth)
+	_run_test("test_30_adapter_individual_reward_claimed_strictly_once", _test_30_adapter_individual_reward_claimed_strictly_once)
 
 	MonsterEntity.reset_id_registry_for_testing()
 	print("================================================================")
@@ -984,4 +992,222 @@ func _test_22_wave_1_10_99_100_performance_and_memory_benchmarks() -> bool:
 		manifest.release_identities()
 		if MonsterEntity.get_registered_id_count() != 0:
 			return false
+	return true
+
+
+# ==============================================================================
+# TEST 23–30: COMPATIBILITY ADAPTER OPTION A & SINGLE-SOURCE-OF-TRUTH REGRESSION
+# ==============================================================================
+
+func _test_23_adapter_overkill_kills_only_one_monster_option_a() -> bool:
+	var m1 := MonsterEntity.new("enemy.goblin", 30, 8, 2, 1, 1.0, 1, MonsterEntity.LANE_LEFT, "t23_m1")
+	var m2 := MonsterEntity.new("enemy.goblin", 30, 8, 2, 1, 1.0, 1, MonsterEntity.LANE_LEFT, "t23_m2")
+	var m3 := MonsterEntity.new("enemy.goblin", 30, 8, 2, 1, 1.0, 1, MonsterEntity.LANE_LEFT, "t23_m3")
+	var adapter := EnemyGroupEntityAdapter.new("ad_t23", [m1, m2, m3])
+
+	# Satu serangan overkill 100 damage ke adapter -> HANYA m1 yang mati, m2 & m3 utuh!
+	var dealt: int = adapter.apply_damage(100)
+	if dealt != 30:
+		return false
+	if not m1.is_dead() or m1.current_hp != 0:
+		return false
+	if not m2.is_entity_alive() or m2.current_hp != 30:
+		return false
+	if not m3.is_entity_alive() or m3.current_hp != 30:
+		return false
+	if adapter.is_defeated() or adapter.quantity != 2:
+		return false
+	return true
+
+
+func _test_24_adapter_second_monster_hp_untouched_and_actual_damage_exact() -> bool:
+	var m1 := MonsterEntity.new("enemy.goblin", 30, 8, 2, 1, 1.0, 1, MonsterEntity.LANE_CENTER, "t24_m1")
+	var m2 := MonsterEntity.new("enemy.goblin", 30, 8, 2, 1, 1.0, 1, MonsterEntity.LANE_CENTER, "t24_m2")
+	var adapter := EnemyGroupEntityAdapter.new("ad_t24", [m1, m2])
+
+	# Kurangi dulu m1 menjadi 12 HP, lalu serang 100 damage -> actual_damage wajib tepat 12, m2 tetap 30 HP!
+	var d1: int = adapter.apply_damage(18)
+	if d1 != 18 or m1.current_hp != 12 or m2.current_hp != 30:
+		return false
+	var d2: int = adapter.apply_damage(100)
+	if d2 != 12:
+		return false
+	if not m1.is_dead() or m1.current_hp != 0:
+		return false
+	if not m2.is_entity_alive() or m2.current_hp != 30:
+		return false
+	return true
+
+
+func _test_25_adapter_excess_damage_never_spills_across_sequential_strikes() -> bool:
+	var m1 := MonsterEntity.new("enemy.goblin", 30, 8, 2, 1, 1.0, 1, MonsterEntity.LANE_RIGHT, "t25_m1")
+	var m2 := MonsterEntity.new("enemy.goblin", 30, 8, 2, 1, 1.0, 1, MonsterEntity.LANE_RIGHT, "t25_m2")
+	var adapter := EnemyGroupEntityAdapter.new("ad_t25", [m1, m2])
+
+	# Serangan 1: 9999 damage -> bunuh m1 saja (actual 30), 9969 excess dibuang, m2 tetap 30 HP
+	if adapter.apply_damage(9999) != 30:
+		return false
+	if not m1.is_dead() or m2.current_hp != 30 or not m2.is_entity_alive():
+		return false
+	# Serangan 2: 10 damage -> mengenai m2 sekarang (actual 10, sisa 20 HP)
+	if adapter.apply_damage(10) != 10:
+		return false
+	if m2.current_hp != 20 or not m2.is_entity_alive():
+		return false
+	# Serangan 3: 500 damage -> bunuh m2 (actual 20), 480 excess dibuang
+	if adapter.apply_damage(500) != 20:
+		return false
+	if not m2.is_dead() or m2.current_hp != 0 or not adapter.is_defeated():
+		return false
+	return true
+
+
+func _test_26_adapter_read_model_syncs_quantity_hp_pool_max_hp_pool() -> bool:
+	var m1 := MonsterEntity.new("enemy.goblin", 30, 8, 2, 1, 1.0, 1, MonsterEntity.LANE_LEFT, "t26_m1")
+	var m2 := MonsterEntity.new("enemy.goblin", 30, 8, 2, 1, 1.0, 1, MonsterEntity.LANE_LEFT, "t26_m2")
+	var adapter := EnemyGroupEntityAdapter.new("ad_t26", [m1, m2])
+
+	if adapter.quantity != 2 or adapter.current_hp_pool != 60 or adapter.max_hp_pool != 60:
+		return false
+
+	# Serangan overkill ke m1 -> quantity=1, current_hp_pool=30, max_hp_pool tetap 60
+	adapter.apply_damage(100)
+	if adapter.quantity != 1 or adapter.current_hp_pool != 30 or adapter.max_hp_pool != 60:
+		return false
+
+	# Mutasi langsung pada m2 -> to_dictionary() & get_hp_ratio() wajib menyinkronkan dari backing entity
+	m2.apply_damage(15, 3)
+	var d: Dictionary = adapter.to_dictionary()
+	if int(d.get("quantity", -1)) != 1 or int(d.get("current_hp_pool", -1)) != 15 or int(d.get("max_hp_pool", -1)) != 60:
+		return false
+	if absf(adapter.get_hp_ratio() - 0.25) > 0.001:
+		return false
+
+	# Bunuh m2 -> quantity=0, current_hp_pool=0, max_hp_pool=60, is_defeated=true
+	adapter.apply_damage(999)
+	if adapter.quantity != 0 or adapter.current_hp_pool != 0 or adapter.max_hp_pool != 60 or not adapter.is_defeated():
+		return false
+	return true
+
+
+func _test_27_adapter_dead_backing_entities_ignore_damage_and_never_revive() -> bool:
+	var m1 := MonsterEntity.new("enemy.goblin", 30, 8, 2, 1, 1.0, 1, MonsterEntity.LANE_CENTER, "t27_m1")
+	var m2 := MonsterEntity.new("enemy.goblin", 30, 8, 2, 1, 1.0, 1, MonsterEntity.LANE_CENTER, "t27_m2")
+	m1.apply_damage(30, 1)
+	m2.apply_damage(30, 2)
+	var adapter := EnemyGroupEntityAdapter.new("ad_t27", [m1, m2])
+
+	if not adapter.is_defeated() or adapter.quantity != 0 or adapter.current_hp_pool != 0:
+		return false
+	# Serangan berulang & damage negatif/0 tidak boleh menghidupkan atau mengubah HP apa pun
+	if adapter.apply_damage(100) != 0 or adapter.apply_damage(0) != 0 or adapter.apply_damage(-50) != 0:
+		return false
+	var mech_res := adapter.apply_damage_with_mechanics(100, 42, 0)
+	if int(mech_res.get("actual_damage", -1)) != 0 or not bool(mech_res.get("defeated", false)):
+		return false
+	if adapter.apply_blood_drain(50) != 0:
+		return false
+	if not m1.is_dead() or m1.current_hp != 0 or not m2.is_dead() or m2.current_hp != 0:
+		return false
+	if not adapter.is_defeated() or adapter.quantity != 0 or adapter.current_hp_pool != 0:
+		return false
+	return true
+
+
+func _test_28_adapter_apply_damage_with_mechanics_no_spillover() -> bool:
+	var reg := _make_registry()
+	var sk_data = reg.get_enemy(Phase8BMonsterCatalog.ID_SKELETON_KNIGHT)
+	var sk1 := MonsterEntity.from_enemy_content(sk_data, MonsterEntity.LANE_CENTER, 1, "t28_sk1")
+	var sk2 := MonsterEntity.from_enemy_content(sk_data, MonsterEntity.LANE_CENTER, 1, "t28_sk2")
+	var adapter := EnemyGroupEntityAdapter.new("ad_t28", [sk1, sk2])
+
+	# Overkill 1000 damage melalui apply_damage_with_mechanics -> HANYA sk1 yang terkena & resurrect 1x, sk2 tetap full HP!
+	var r1: Dictionary = adapter.apply_damage_with_mechanics(1000, 42, 0)
+	if int(r1.get("actual_damage", 0)) != sk1.max_hp:
+		return false
+	if int(r1.get("discarded_excess", 0)) != (1000 - sk1.max_hp):
+		return false
+	if not bool(r1.get("resurrected", false)) or sk1.resurrection_count != 1:
+		return false
+	if sk2.current_hp != sk2.max_hp or sk2.resurrection_count != 0 or not sk2.is_entity_alive():
+		return false
+
+	# Non-resurrect monsters via apply_damage_with_mechanics -> excess dibuang, monster ke-2 tidak tersentuh
+	var g1 := MonsterEntity.new("enemy.goblin", 30, 8, 2, 1, 1.0, 1, MonsterEntity.LANE_LEFT, "t28_g1")
+	var g2 := MonsterEntity.new("enemy.goblin", 30, 8, 2, 1, 1.0, 1, MonsterEntity.LANE_LEFT, "t28_g2")
+	var ad_g := EnemyGroupEntityAdapter.new("ad_t28_g", [g1, g2])
+	var rg: Dictionary = ad_g.apply_damage_with_mechanics(100, 42, 1)
+	if int(rg.get("actual_damage", -1)) != 30 or int(rg.get("discarded_excess", -1)) != 70:
+		return false
+	if not g1.is_dead() or g1.current_hp != 0:
+		return false
+	if not g2.is_entity_alive() or g2.current_hp != 30:
+		return false
+	if ad_g.is_defeated() or ad_g.quantity != 1 or ad_g.current_hp_pool != 30:
+		return false
+	return true
+
+
+func _test_29_adapter_blood_drain_and_read_model_never_create_dual_truth() -> bool:
+	var reg := _make_registry()
+	var bat_data = reg.get_enemy(Phase8BMonsterCatalog.ID_BLOODWING_BAT)
+	var b1 := MonsterEntity.from_enemy_content(bat_data, MonsterEntity.LANE_RIGHT, 1, "t29_b1")
+	var b2 := MonsterEntity.from_enemy_content(bat_data, MonsterEntity.LANE_RIGHT, 1, "t29_b2")
+	b1.apply_damage(20, 1)
+	b2.apply_damage(20, 1)
+	var hp1_before: int = b1.current_hp
+	var hp2_before: int = b2.current_hp
+	var adapter := EnemyGroupEntityAdapter.new("ad_t29", [b1, b2])
+
+	# Blood drain via adapter HANYA menyembuhkan b1 (target tunggal), bukan b2, dan sinkron ke adapter
+	var healed: int = adapter.apply_blood_drain(15)
+	if healed != 15 or b1.current_hp != hp1_before + 15 or b2.current_hp != hp2_before:
+		return false
+	if adapter.current_hp_pool != (b1.current_hp + b2.current_hp):
+		return false
+
+	# Clone dari adapter tidak memutasi backing entity asli
+	var snap_clone: EnemyGroup = adapter.clone()
+	snap_clone.apply_damage(999)
+	if b1.current_hp != hp1_before + 15 or b2.current_hp != hp2_before:
+		return false
+	return true
+
+
+func _test_30_adapter_individual_reward_claimed_strictly_once() -> bool:
+	var reg := _make_registry()
+	var g_data = reg.get_enemy(Phase8BMonsterCatalog.ID_GOBLIN)
+	var g1 := MonsterEntity.from_enemy_content(g_data, MonsterEntity.LANE_LEFT, 1, "t30_g1")
+	var g2 := MonsterEntity.from_enemy_content(g_data, MonsterEntity.LANE_LEFT, 1, "t30_g2")
+	var adapter := EnemyGroupEntityAdapter.new("ad_t30", [g1, g2])
+
+	# Bunuh hanya g1 melalui adapter -> g2 masih hidup
+	if adapter.apply_damage(1000) != g1.max_hp:
+		return false
+	if not g1.is_dead() or not g2.is_entity_alive():
+		return false
+
+	# Reward pertama: hanya g1 yang diklaim (1 core, 1 material); g2 hidup = 0 reward
+	var rew1 := CombatEngine.calculate_individual_battle_rewards([g1, g2], true, false)
+	if int(rew1.get("total_monster_cores", -1)) != 1:
+		return false
+	if not g1.reward_settled or g2.reward_settled:
+		return false
+
+	# Panggilan kedua sebelum g2 mati -> 0 reward (g1 tidak diklaim ulang)
+	var rew2 := CombatEngine.calculate_individual_battle_rewards([g1, g2], true, false)
+	if int(rew2.get("total_monster_cores", -1)) != 0:
+		return false
+
+	# Bunuh g2 melalui adapter -> klaim berikutnya hanya untuk g2 (+1 core, bukan 2!)
+	if adapter.apply_damage(1000) != g2.max_hp:
+		return false
+	var rew3 := CombatEngine.calculate_individual_battle_rewards([g1, g2], true, false)
+	if int(rew3.get("total_monster_cores", -1)) != 1 or not g2.reward_settled:
+		return false
+
+	# Panggilan keempat -> 0 reward
+	var rew4 := CombatEngine.calculate_individual_battle_rewards([g1, g2], true, false)
+	if int(rew4.get("total_monster_cores", -1)) != 0:
+		return false
 	return true

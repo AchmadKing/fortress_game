@@ -578,7 +578,9 @@ func _test_f1_all_enemies_dead_triggers_victory_and_result_phase() -> bool:
 	ctrl.start_battle(true)
 
 	for eg in c.get_battle_enemy_groups():
-		(eg as EnemyGroup).apply_damage((eg as EnemyGroup).max_hp_pool)
+		var g_ref: EnemyGroup = eg as EnemyGroup
+		while not g_ref.is_defeated():
+			g_ref.apply_damage(g_ref.base_hp_per_unit)
 	c.step_simulation()
 
 	var snap = c.get_current_state()
@@ -632,7 +634,9 @@ func _test_f3_victory_settlement_and_recovery_execute_exactly_once() -> bool:
 	ctrl.start_battle(true)
 
 	for eg in c.get_battle_enemy_groups():
-		(eg as EnemyGroup).apply_damage((eg as EnemyGroup).max_hp_pool)
+		var g_ref: EnemyGroup = eg as EnemyGroup
+		while not g_ref.is_defeated():
+			g_ref.apply_damage(g_ref.base_hp_per_unit)
 	c.step_simulation()
 
 	var result_data: Dictionary = c.get_last_battle_result()
@@ -662,7 +666,9 @@ func _test_f4_same_tick_wall_zero_and_all_enemies_dead_resolves_game_over() -> b
 
 	c._fortress.current_hp = 0
 	for eg in c.get_battle_enemy_groups():
-		(eg as EnemyGroup).apply_damage((eg as EnemyGroup).max_hp_pool)
+		var g_ref: EnemyGroup = eg as EnemyGroup
+		while not g_ref.is_defeated():
+			g_ref.apply_damage(g_ref.base_hp_per_unit)
 	c.step_simulation()
 
 	var snap = c.get_current_state()
@@ -775,8 +781,8 @@ func _test_g2_full_31_step_playtest_checklist_passes_end_to_end() -> bool:
 	# Steps 25-27: Eliminate remaining enemies -> automatic VICTORY (no stuck)
 	for g in c.get_battle_enemy_groups():
 		var eg: EnemyGroup = g as EnemyGroup
-		if not eg.is_defeated():
-			eg.apply_damage(eg.current_hp_pool)
+		while not eg.is_defeated():
+			eg.apply_damage(eg.base_hp_per_unit)
 	if c.get_current_state().game_phase == "BATTLE":
 		c.step_simulation()
 	if c.get_current_state().game_phase != "RESULT" or not c.is_battle_victory():

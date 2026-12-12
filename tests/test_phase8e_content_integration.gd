@@ -598,7 +598,8 @@ func _test_e10_classified_core_settlement_and_aggregate_parity() -> bool:
 	# Defeat all regular skeletons + Dullahan (past resurrection)
 	for g in coord.get_battle_enemy_groups():
 		var eg: EnemyGroup = g as EnemyGroup
-		eg.apply_damage(eg.current_hp_pool)
+		while not eg.is_defeated():
+			eg.apply_damage(eg.base_hp_per_unit)
 	coord.step_simulation() # Spawns Dullahan
 	for g in coord.get_battle_enemy_groups():
 		var eg: EnemyGroup = g as EnemyGroup
@@ -634,7 +635,9 @@ func _test_e11_material_by_id_settlement_separate_from_core() -> bool:
 	coord.start_battle(true)
 
 	for g in coord.get_battle_enemy_groups():
-		(g as EnemyGroup).apply_damage((g as EnemyGroup).current_hp_pool)
+		var eg_e11: EnemyGroup = g as EnemyGroup
+		while not eg_e11.is_defeated():
+			eg_e11.apply_damage(eg_e11.base_hp_per_unit)
 	coord.step_simulation()
 	for g in coord.get_battle_enemy_groups():
 		var eg: EnemyGroup = g as EnemyGroup
@@ -874,7 +877,9 @@ func _test_e18_battle_result_classified_loot_and_tactical_gear_loss() -> bool:
 	coord._population.apply_casualties({"SWORDSMAN": 2})
 
 	for g in coord.get_battle_enemy_groups():
-		(g as EnemyGroup).apply_damage((g as EnemyGroup).current_hp_pool)
+		var eg_e18: EnemyGroup = g as EnemyGroup
+		while not eg_e18.is_defeated():
+			eg_e18.apply_damage(eg_e18.base_hp_per_unit)
 	coord.step_simulation()
 	for g in coord.get_battle_enemy_groups():
 		var eg: EnemyGroup = g as EnemyGroup

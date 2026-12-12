@@ -817,7 +817,8 @@ func _test_g3_coordinator_phase8d_boss_battle_end_to_end_and_classified_rewards(
 	# Simulasikan seluruh regular monster dikalahkan pada runtime -> memicu Dullahan spawn!
 	for g in coord.get_battle_enemy_groups():
 		var eg: EnemyGroup = g as EnemyGroup
-		eg.apply_damage(eg.current_hp_pool)
+		while not eg.is_defeated():
+			eg.apply_damage(eg.base_hp_per_unit)
 
 	# Step 1: Boss Dullahan spawn (battle belum selesai karena Boss baru muncul!)
 	coord.step_simulation()
@@ -889,7 +890,9 @@ func _test_g4_wave_100_boundary_does_not_generate_wave_101() -> bool:
 	coord.start_battle(false)
 	coord.init_phase8d_battlefield(100, 100)
 	for g in coord.get_battle_enemy_groups():
-		(g as EnemyGroup).apply_damage((g as EnemyGroup).current_hp_pool)
+		var eg_w100: EnemyGroup = g as EnemyGroup
+		while not eg_w100.is_defeated():
+			eg_w100.apply_damage(eg_w100.base_hp_per_unit)
 	coord.step_simulation() # Spawn Boss
 	for g in coord.get_battle_enemy_groups():
 		var eg: EnemyGroup = g as EnemyGroup
@@ -1106,7 +1109,8 @@ func _test_h5_default_wave_10_dullahan_delayed_spawn_triggers_once_at_lte_200() 
 		if CombatEngine.calculate_remaining_threat(coord.get_battle_enemy_groups()) > 200.0:
 			var rem_over: float = CombatEngine.calculate_remaining_threat(coord.get_battle_enemy_groups()) - 195.0
 			var to_kill: int = mini(eg.quantity, int(ceil(rem_over / maxf(0.1, eg.threat_cost_per_unit))))
-			eg.apply_damage(to_kill * eg.base_hp_per_unit)
+			for _k in range(to_kill):
+				eg.apply_damage(eg.base_hp_per_unit)
 
 	coord.step_simulation()
 	var tel := coord.get_wave_debug_telemetry()
@@ -1127,7 +1131,8 @@ func _test_h5_default_wave_10_dullahan_delayed_spawn_triggers_once_at_lte_200() 
 	for g in coord.get_battle_enemy_groups():
 		var eg: EnemyGroup = g as EnemyGroup
 		if not eg.is_boss:
-			eg.apply_damage(eg.current_hp_pool)
+			while not eg.is_defeated():
+				eg.apply_damage(eg.base_hp_per_unit)
 	coord.step_simulation()
 
 	var boss_count_after: int = 0
@@ -1185,7 +1190,8 @@ func _test_h7_debug_telemetry_strictly_matches_active_default_battle() -> bool:
 
 	# Kurangi sebagian musuh di active battle -> Remaining Threat pada Debug Telemetry WAJIB ikut turun!
 	var first_eg: EnemyGroup = groups[0] as EnemyGroup
-	first_eg.apply_damage(first_eg.base_hp_per_unit * mini(first_eg.quantity, 5))
+	for _k in range(mini(first_eg.quantity, 5)):
+		first_eg.apply_damage(first_eg.base_hp_per_unit)
 	var live_rem_after: float = CombatEngine.calculate_remaining_threat(groups)
 	var tel_after: Dictionary = ctrl.get_wave_debug_telemetry()
 

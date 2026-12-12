@@ -7,10 +7,13 @@ extends EnemyGroup
 ##
 ## Prinsip:
 ## - TIDAK menyimpan HP pool independen sebagai kebenaran combat.
-## - Seluruh properti `quantity`, `current_hp_pool`, `tactical_zone`, `approach_distance`,
-##   `is_defeated()`, dan `get_remaining_threat()` diturunkan langsung dari `_backing_entities`.
-## - Jika pemanggil test legacy memanggil `apply_damage()` atau `apply_damage_with_mechanics()`,
-##   mutasi diteruskan langsung ke entitas `MonsterEntity` individual yang mendasarinya.
+## - Seluruh properti `quantity`, `current_hp_pool`, `max_hp_pool`, `tactical_zone`,
+##   `approach_distance`, `is_defeated()`, `get_hp_ratio()`, `has_active_aura()`,
+##   dan `get_remaining_threat()` selalu diturunkan langsung dari `_backing_entities`.
+## - OPTION A (LOCKED — EXCESS DAMAGE IS DISCARDED):
+##   Setiap pemanggilan `apply_damage()` maupun `apply_damage_with_mechanics()` HANYA mengenai
+##   SATU `MonsterEntity` hidup yang dipilih sebagai target adapter. Kelebihan damage dibuang
+##   dan TIDAK PERNAH diteruskan (no spillover) ke entitas berikutnya.
 
 const MonsterEntityScript = preload("res://scripts/domain/model/monster_entity.gd")
 const BattlefieldZoneScript = preload("res://scripts/domain/model/battlefield_zone.gd")
@@ -26,6 +29,16 @@ func _init(p_group_id: String = "", p_entities: Array = []) -> void:
 
 func get_backing_entities() -> Array:
 	return _backing_entities.duplicate()
+
+
+## Memilih tepat satu target MonsterEntity hidup pertama pada adapter secara deterministik.
+func _get_first_living_target() -> MonsterEntityScript:
+	for item in _backing_entities:
+		if item is MonsterEntityScript:
+			var e: MonsterEntityScript = item as MonsterEntityScript
+			if e.is_entity_alive():
+				return e
+	return null
 
 
 func sync_from_entities() -> void:
@@ -88,54 +101,67 @@ func sync_from_entities() -> void:
 	current_hp_pool = hp_sum
 
 
+## OPTION A (LOCKED): Satu pemanggilan hanya mengenai SATU MonsterEntity hidup.
+## Damage maksimum yang diterapkan adalah current_hp target tersebut; kelebihan damage DIBUANG
+## dan tidak pernah diteruskan ke monster berikutnya.
 func apply_damage(amount: int) -> int:
 	if amount <= 0:
+		sync_from_entities()
 		return 0
-	var remaining: int = amount
-	var total_dealt: int = 0
-	for item in _backing_entities:
-		if remaining <= 0:
-			break
-		if item is MonsterEntityScript:
-			var e: MonsterEntityScript = item as MonsterEntityScript
-			if e.is_entity_alive():
-				var dealt: int = e.apply_damage(mini(remaining, e.current_hp))
-				total_dealt += dealt
-				remaining -= dealt
+	var target: MonsterEntityScript = _get_first_living_target()
+	if target == null:
+		sync_from_entities()
+		return 0
+	var res: Dictionary = target.apply_damage_option_a(amount)
+	var actual_dealt: int = int(res.get("actual_damage", 0))
 	sync_from_entities()
-	return total_dealt
+	return actual_dealt
 
 
+## OPTION A (LOCKED): Satu pemanggilan hanya mengenai SATU MonsterEntity hidup dengan mekanik
+## individual (resurrection / Phase 2). Kelebihan damage dibuang; tidak ada spillover.
 func apply_damage_with_mechanics(amount: int, seed_val: int = 42, roll_index: int = 0) -> Dictionary:
 	if amount <= 0:
 		sync_from_entities()
 		return {
 			"actual_damage": 0,
+			"discarded_excess": 0,
 			"resurrected": false,
 			"resurrection_count": resurrection_count,
 			"phase_2_triggered_now": false,
 			"phase_2_activated": phase_2_activated,
 			"defeated": is_defeated()
 		}
-	var last_res: Dictionary = {}
-	for item in _backing_entities:
-		if item is MonsterEntityScript:
-			var e: MonsterEntityScript = item as MonsterEntityScript
-			if e.is_entity_alive():
-				last_res = e.apply_damage_with_mechanics(amount, seed_val, roll_index)
-				break
-	sync_from_entities()
-	if last_res.is_empty():
+	var target: MonsterEntityScript = _get_first_living_target()
+	if target == null:
+		sync_from_entities()
 		return {
 			"actual_damage": 0,
+			"discarded_excess": 0,
 			"resurrected": false,
 			"resurrection_count": resurrection_count,
 			"phase_2_triggered_now": false,
 			"phase_2_activated": phase_2_activated,
-			"defeated": is_defeated()
+			"defeated": true
 		}
-	last_res["defeated"] = is_defeated()
-	return last_res
+	var res: Dictionary = target.apply_damage_with_mechanics(amount, seed_val, roll_index)
+	sync_from_entities()
+	res["defeated"] = is_defeated()
+	return res
+
+
+## Blood Drain melalui adapter diteruskan hanya ke SATU entitas hidup tanpa memutasi pool agregat langsung.
+func apply_blood_drain(actual_post_mitigation_damage: int) -> int:
+	if actual_post_mitigation_damage <= 0:
+		sync_from_entities()
+		return 0
+	var target: MonsterEntityScript = _get_first_living_target()
+	if target == null:
+		sync_from_entities()
+		return 0
+	var healed: int = target.apply_blood_drain(actual_post_mitigation_damage)
+	sync_from_entities()
+	return healed
 
 
 func is_defeated() -> bool:
@@ -145,12 +171,36 @@ func is_defeated() -> bool:
 	return true
 
 
+func get_hp_ratio() -> float:
+	sync_from_entities()
+	if max_hp_pool <= 0:
+		return 0.0
+	return clampf(float(current_hp_pool) / float(max_hp_pool), 0.0, 1.0)
+
+
+func has_active_aura() -> bool:
+	for item in _backing_entities:
+		if item is MonsterEntityScript and (item as MonsterEntityScript).has_active_aura():
+			return true
+	return false
+
+
 func get_remaining_threat() -> float:
 	var total: float = 0.0
 	for item in _backing_entities:
 		if item is MonsterEntityScript:
 			total += (item as MonsterEntityScript).get_remaining_threat()
 	return total
+
+
+func to_dictionary() -> Dictionary:
+	sync_from_entities()
+	return super.to_dictionary()
+
+
+func clone() -> EnemyGroup:
+	sync_from_entities()
+	return super.clone()
 
 
 static func _tz_to_zone(tz: int) -> String:

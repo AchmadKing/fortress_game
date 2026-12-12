@@ -742,9 +742,10 @@ func _test_n3_battle_result_damage_matches_fortress_hp_delta() -> bool:
 
 func _test_o1_all_enemies_defeated_triggers_victory() -> bool:
 	var coord := _create_tactical_coord("p6e_o1")
-	# Bunuh seluruh musuh di medan perang
+	# Bunuh seluruh musuh di medan perang (single-target Option A)
 	for eg in coord.get_battle_enemy_groups():
-		eg.apply_damage(eg.max_hp_pool)
+		while not eg.is_defeated():
+			eg.apply_damage(eg.base_hp_per_unit)
 	coord.step_simulation()
 	return coord.is_battle_finished() and coord.is_battle_victory()
 
@@ -753,7 +754,8 @@ func _test_o2_victory_requires_living_fortress() -> bool:
 	var coord := _create_tactical_coord("p6e_o2")
 	coord._fortress.current_hp = 0
 	for eg in coord.get_battle_enemy_groups():
-		eg.apply_damage(eg.max_hp_pool)
+		while not eg.is_defeated():
+			eg.apply_damage(eg.base_hp_per_unit)
 	coord.step_simulation()
 	# Benteng hancur bukan kemenangan!
 	return coord.is_battle_victory() == false
@@ -762,7 +764,8 @@ func _test_o2_victory_requires_living_fortress() -> bool:
 func _test_o3_victory_telemetry_in_snapshot() -> bool:
 	var coord := _create_tactical_coord("p6e_o3")
 	for eg in coord.get_battle_enemy_groups():
-		eg.apply_damage(eg.max_hp_pool)
+		while not eg.is_defeated():
+			eg.apply_damage(eg.base_hp_per_unit)
 	coord.step_simulation()
 	var snap = coord.get_current_state()
 	return snap.battle_is_finished == true and snap.battle_victory == true
