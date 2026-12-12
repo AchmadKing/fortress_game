@@ -15,6 +15,7 @@ const HeroModelScript = preload("res://scripts/domain/model/hero_model.gd")
 const EquipmentModelScript = preload("res://scripts/domain/model/equipment_model.gd")
 const BattlefieldZoneScript = preload("res://scripts/domain/model/battlefield_zone.gd")
 const EnemyGroupScript = preload("res://scripts/domain/model/enemy_group.gd")
+const MonsterEntityScript = preload("res://scripts/domain/model/monster_entity.gd")
 const EnemyArchetypeScript = preload("res://scripts/domain/model/enemy_archetype.gd")
 const DeploymentCompositionScript = preload("res://scripts/domain/model/deployment_composition.gd")
 const CommanderCommandScript = preload("res://scripts/domain/command/commander_command.gd")
@@ -58,6 +59,10 @@ func step_simulation_tick(current_tick: int, battle_context: Dictionary = {}) ->
 			"tick": next_tick,
 			"events": []
 		}
+
+	# M3: Individual MonsterEntity sebagai Single Source of Truth combat
+	if battle_context.has("monster_entities"):
+		return step_individual_simulation_tick(current_tick, battle_context)
 
 	var enemy_groups: Array = battle_context.get("enemy_groups", [])
 	var deployments: Array = battle_context.get("deployments", [])
@@ -1665,6 +1670,693 @@ static func calculate_classified_battle_rewards(
 		var mat_id: String = eg.monster_material_id.strip_edges().to_lower()
 		if not mat_id.is_empty() and not MonsterTaxonomyScript.is_reserved_core_identifier(mat_id):
 			materials[mat_id] = int(materials.get(mat_id, 0)) + defeated_qty
+
+	return {
+		"reward_eligibility": true,
+		"monster_cores": cores,
+		"total_monster_cores": total_cores,
+		"monster_materials": materials
+	}
+
+
+# ==============================================================================
+# M3: INDIVIDUAL MONSTER ENTITY COMBAT ENGINE (OPTION A — EXCESS DAMAGE DISCARDED)
+# ==============================================================================
+
+## Aturan targeting tunggal untuk entitas MonsterEntity individual:
+## 1. Unit player terdekat yang masih hidup pada lane yang sama (front zone -> rear zone).
+## 2. Jika lane kosong -> Wall.
+## Musuh tidak pernah berpindah lane otomatis.
+func select_individual_monster_target(
+	entity: MonsterEntityScript,
+	deployments: Array,
+	party_heroes: Array,
+	party_tactical_zone: int
+) -> Dictionary:
+	if entity == null or entity.is_dead():
+		return {"target_type": "NONE", "target_kind": MonsterEntityScript.TARGET_NONE, "target_id": "", "tactical_zone": 0}
+	return _resolve_lane_target_info(entity.lane, entity.tactical_zone, deployments, party_heroes, party_tactical_zone)
+
+
+func _resolve_lane_target_info(
+	p_lane: String,
+	p_current_tz: int,
+	deployments: Array,
+	party_heroes: Array,
+	party_tactical_zone: int
+) -> Dictionary:
+	var front_tz: int = 2
+	var rear_tz: int = 5
+	match p_lane:
+		MonsterEntityScript.LANE_LEFT:
+			front_tz = 1
+			rear_tz = 4
+		MonsterEntityScript.LANE_RIGHT:
+			front_tz = 3
+			rear_tz = 6
+		_:
+			front_tz = 2
+			rear_tz = 5
+
+	var search_zones: Array[int] = []
+	if p_current_tz == rear_tz:
+		search_zones = [rear_tz, front_tz]
+	else:
+		search_zones = [front_tz, rear_tz]
+	for tz in search_zones:
+		var hero_id_found: String = ""
+		if party_tactical_zone == tz:
+			for h in party_heroes:
+				if h is HeroModel and (h as HeroModel).is_alive:
+					hero_id_found = (h as HeroModel).hero_id
+					break
+		var soldier_group_id: String = ""
+		for comp in deployments:
+			if comp is DeploymentComposition:
+				var dc: DeploymentComposition = comp as DeploymentComposition
+				if dc.count > 0 and dc.tactical_zone == tz:
+					soldier_group_id = dc.composition_id
+					break
+		if not soldier_group_id.is_empty():
+			return {
+				"target_type": "PLAYER_UNIT",
+				"target_kind": MonsterEntityScript.TARGET_SOLDIER,
+				"target_id": soldier_group_id,
+				"tactical_zone": tz,
+				"lane": p_lane,
+				"has_party_hero": not hero_id_found.is_empty(),
+				"soldier_group_id": soldier_group_id
+			}
+		if not hero_id_found.is_empty():
+			return {
+				"target_type": "PLAYER_UNIT",
+				"target_kind": MonsterEntityScript.TARGET_HERO,
+				"target_id": hero_id_found,
+				"tactical_zone": tz,
+				"lane": p_lane,
+				"has_party_hero": true,
+				"soldier_group_id": ""
+			}
+
+	return {
+		"target_type": "WALL",
+		"target_kind": MonsterEntityScript.TARGET_WALL,
+		"target_id": "WALL",
+		"tactical_zone": rear_tz,
+		"lane": p_lane,
+		"has_party_hero": false,
+		"soldier_group_id": ""
+	}
+
+
+## Remaining Threat aktual berdasarkan seluruh MonsterEntity reguler yang hidup.
+## Boss di luar Threat Budget tidak masuk hitungan (0.0).
+static func calculate_individual_remaining_threat(monster_entities: Array) -> float:
+	var total: float = 0.0
+	for item in monster_entities:
+		if item is MonsterEntityScript:
+			total += (item as MonsterEntityScript).get_remaining_threat()
+	return total
+
+
+## Menerapkan 1 serangan terhadap 1 target MonsterEntity individual dengan:
+## - OPTION A (LOCKED): actual_damage = min(effective_damage, target.current_hp); excess damage DIBUANG.
+## - Penolakan aman untuk damage <= 0, NaN, Infinity, atau target sudah mati.
+## - Mitigasi DEF/MDEF individual (opsional via apply_mitigation).
+## - Mekanik individual (Skeleton Knight resurrection, Dullahan resurrection & Phase 2).
+func apply_individual_attack_damage(
+	target: MonsterEntityScript,
+	raw_damage: Variant,
+	battle_seed: int = 42,
+	next_tick: int = 0,
+	roll_index: int = 0,
+	aura_sources: Array = [],
+	physical_ratio: float = 1.0,
+	magic_ratio: float = 0.0,
+	apply_mitigation: bool = true
+) -> Dictionary:
+	if target == null or target.is_dead():
+		return {
+			"actual_damage": 0,
+			"discarded_excess": 0,
+			"mitigated_damage": 0,
+			"resurrected": false,
+			"resurrection_count": target.resurrection_count if target != null else 0,
+			"phase_2_triggered_now": false,
+			"phase_2_activated": target.phase_2_activated if target != null else false,
+			"defeated": target == null or target.is_dead()
+		}
+
+	var t: int = typeof(raw_damage)
+	if t != TYPE_INT and t != TYPE_FLOAT:
+		return {
+			"actual_damage": 0,
+			"discarded_excess": 0,
+			"mitigated_damage": 0,
+			"resurrected": false,
+			"resurrection_count": target.resurrection_count,
+			"phase_2_triggered_now": false,
+			"phase_2_activated": target.phase_2_activated,
+			"defeated": false
+		}
+	var raw_f: float = float(raw_damage)
+	if is_nan(raw_f) or is_inf(raw_f) or raw_f <= 0.0:
+		return {
+			"actual_damage": 0,
+			"discarded_excess": 0,
+			"mitigated_damage": 0,
+			"resurrected": false,
+			"resurrection_count": target.resurrection_count,
+			"phase_2_triggered_now": false,
+			"phase_2_activated": target.phase_2_activated,
+			"defeated": false
+		}
+
+	var final_dmg: int = int(floor(raw_f))
+	if final_dmg <= 0:
+		return {
+			"actual_damage": 0,
+			"discarded_excess": 0,
+			"mitigated_damage": 0,
+			"resurrected": false,
+			"resurrection_count": target.resurrection_count,
+			"phase_2_triggered_now": false,
+			"phase_2_activated": target.phase_2_activated,
+			"defeated": false
+		}
+
+	if apply_mitigation:
+		var eff: Dictionary = target.get_effective_combat_stats(aura_sources)
+		var eff_def_f: float = float(target.def) * float(eff.get("def_multiplier", 1.0))
+		var eff_mdef_f: float = float(target.mdef) * float(eff.get("mdef_multiplier", 1.0))
+		var p_ratio: float = clampf(physical_ratio, 0.0, 1.0)
+		var m_ratio: float = clampf(magic_ratio, 0.0, 1.0)
+		if p_ratio + m_ratio <= 0.0001:
+			p_ratio = 1.0
+			m_ratio = 0.0
+		var raw_magic: int = int(round(float(final_dmg) * m_ratio))
+		var raw_phys: int = maxi(0, final_dmg - raw_magic)
+		var mitigated_total: int = 0
+		if raw_phys > 0:
+			mitigated_total += calculate_mitigated_damage(raw_phys, eff_def_f)
+		if raw_magic > 0:
+			mitigated_total += calculate_mitigated_damage(raw_magic, eff_mdef_f)
+		final_dmg = maxi(1, mitigated_total)
+
+	if target.has_combat_mechanics():
+		var m_res: Dictionary = target.apply_damage_with_mechanics(final_dmg, battle_seed, roll_index, next_tick)
+		m_res["mitigated_damage"] = final_dmg
+		return m_res
+
+	var a_res: Dictionary = target.apply_damage_option_a(final_dmg, next_tick)
+	return {
+		"actual_damage": int(a_res.get("actual_damage", 0)),
+		"discarded_excess": int(a_res.get("discarded_excess", 0)),
+		"mitigated_damage": final_dmg,
+		"resurrected": false,
+		"resurrection_count": target.resurrection_count,
+		"phase_2_triggered_now": false,
+		"phase_2_activated": target.phase_2_activated,
+		"defeated": bool(a_res.get("killed", false))
+	}
+
+
+## Menjalankan 1 tick simulasi taktis individual berbasis MonsterEntity (M3).
+## Menggunakan spatial partitioning 6 zona + cache aura terdeduplikasi agar efisien hingga Wave 99/100.
+func step_individual_simulation_tick(current_tick: int, battle_context: Dictionary) -> Dictionary:
+	assert(current_tick >= 0, "current_tick tidak boleh negatif")
+	var next_tick: int = current_tick + 1
+
+	var monster_entities: Array = battle_context.get("monster_entities", [])
+	var deployments: Array = battle_context.get("deployments", [])
+	var party_heroes: Array = battle_context.get("party_heroes", [])
+	var fortress: FortressModel = battle_context.get("fortress", null)
+	var commander_intents: Dictionary = battle_context.get("commander_intents", {})
+	var accumulated_pressure: Dictionary = battle_context.get("accumulated_pressure", {}).duplicate(true)
+	var battle_seed: int = int(battle_context.get("battle_seed", 42))
+	var party_zone: String = str(battle_context.get("party_zone", BattlefieldZoneScript.ZONE_GATE)).to_upper().strip_edges()
+	var party_tactical_zone: int = int(battle_context.get("party_tactical_zone", 0))
+	if party_tactical_zone < 1 or party_tactical_zone > 6:
+		party_tactical_zone = _canonical_zone_to_tactical_zone(party_zone)
+
+	var events: Array[Dictionary] = []
+	var zone_pressure: Dictionary = {}
+	var casualties: Dictionary = {}
+	var wall_damage_this_tick: int = 0
+	var total_discarded_excess_this_tick: int = 0
+
+	# Pre-index defender presence & lane targeting (O(1) per monster, bukan O(N * D))
+	var zone_has_defender: Array[bool] = [false, false, false, false, false, false, false]
+	for tz_i in range(1, 7):
+		zone_has_defender[tz_i] = _has_living_defender_in_tactical_zone(tz_i, deployments, party_heroes, party_tactical_zone)
+
+	var lane_target_front: Dictionary = {}
+	var lane_target_rear: Dictionary = {}
+	for lane_id in MonsterEntityScript.VALID_LANES:
+		lane_target_front[lane_id] = _resolve_lane_target_info(lane_id, 0, deployments, party_heroes, party_tactical_zone)
+		var r_tz: int = 4 if lane_id == MonsterEntityScript.LANE_LEFT else (6 if lane_id == MonsterEntityScript.LANE_RIGHT else 5)
+		lane_target_rear[lane_id] = _resolve_lane_target_info(lane_id, r_tz, deployments, party_heroes, party_tactical_zone)
+
+	# 1. Pergerakan & Penentuan Target Individual (Single O(N) Pass + Spatial Partitioning ke 6 Zona)
+	var zone_buckets: Array = [[], [], [], [], [], [], []]
+	var dedup_aura_sources: Array = []
+	var aura_key_counts: Dictionary = {} # "<trait_id>|<lane>|<tz>" -> int (maks 2 agar exclude_self akurat dlm O(1))
+
+	for item in monster_entities:
+		if not (item is MonsterEntityScript):
+			continue
+		var ent: MonsterEntityScript = item as MonsterEntityScript
+		if ent.is_dead():
+			continue
+
+		# Arrival timing individual di Northern Approach (tactical_zone == 0)
+		if ent.tactical_zone == 0 and ent.arrival_delay_ticks > 0:
+			ent.arrival_delay_ticks -= 1
+			ent.movement_state = MonsterEntityScript.MOVE_QUEUED
+			ent.combat_state = MonsterEntityScript.COMBAT_IDLE
+			continue
+
+		# Update target individual berdasarkan lane (unit terdekat di lane -> Wall) tanpa alokasi string ulang
+		var is_rear: bool = ent.tactical_zone >= 4 and ent.tactical_zone <= 6
+		var tgt_info: Dictionary = (lane_target_rear[ent.lane] if is_rear else lane_target_front[ent.lane]) as Dictionary
+		ent.target_kind = str(tgt_info["target_kind"])
+		ent.target_id = str(tgt_info["target_id"])
+
+		var engaged_in_zone: bool = ent.tactical_zone >= 1 and zone_has_defender[ent.tactical_zone]
+		if engaged_in_zone:
+			ent.movement_state = MonsterEntityScript.MOVE_HOLDING
+			ent.combat_state = MonsterEntityScript.COMBAT_ENGAGED
+		else:
+			ent.ticks_until_advance -= 1
+			if ent.ticks_until_advance <= 0:
+				ent.ticks_until_advance = maxi(1, ent.move_speed_ticks)
+				if ent.tactical_zone == 0:
+					if ent.approach_distance > 0:
+						ent.approach_distance -= 1
+						ent.movement_state = MonsterEntityScript.MOVE_ADVANCING
+						ent.combat_state = MonsterEntityScript.COMBAT_APPROACHING
+					else:
+						ent.tactical_zone = ent.get_front_tactical_zone_for_lane()
+						ent.at_wall = false
+						if zone_has_defender[ent.tactical_zone]:
+							ent.movement_state = MonsterEntityScript.MOVE_HOLDING
+							ent.combat_state = MonsterEntityScript.COMBAT_ENGAGED
+						else:
+							ent.movement_state = MonsterEntityScript.MOVE_ADVANCING
+							ent.combat_state = MonsterEntityScript.COMBAT_APPROACHING
+				elif ent.tactical_zone in [1, 2, 3]:
+					ent.tactical_zone = ent.get_rear_tactical_zone_for_lane()
+					ent.at_wall = true
+					if zone_has_defender[ent.tactical_zone]:
+						ent.movement_state = MonsterEntityScript.MOVE_HOLDING
+						ent.combat_state = MonsterEntityScript.COMBAT_ENGAGED
+					else:
+						ent.movement_state = MonsterEntityScript.MOVE_AT_WALL
+						ent.combat_state = MonsterEntityScript.COMBAT_ATTACKING_WALL
+				elif ent.tactical_zone in [4, 5, 6]:
+					ent.at_wall = true
+					ent.movement_state = MonsterEntityScript.MOVE_AT_WALL
+					ent.combat_state = MonsterEntityScript.COMBAT_ATTACKING_WALL
+			else:
+				if ent.tactical_zone in [4, 5, 6] and ent.at_wall:
+					ent.movement_state = MonsterEntityScript.MOVE_AT_WALL
+					ent.combat_state = MonsterEntityScript.COMBAT_ATTACKING_WALL
+				else:
+					ent.movement_state = MonsterEntityScript.MOVE_ADVANCING
+					ent.combat_state = MonsterEntityScript.COMBAT_APPROACHING
+
+		if ent.tactical_zone >= 1 and ent.tactical_zone <= 6:
+			(zone_buckets[ent.tactical_zone] as Array).append(ent)
+		if ent.has_active_aura():
+			var a_tid: String = str(ent.aura_config.get("trait_id", ent.monster_id))
+			var a_key: String = "%s|%s|%d" % [a_tid, ent.lane, ent.tactical_zone]
+			var a_cnt: int = int(aura_key_counts.get(a_key, 0))
+			if a_cnt < 2:
+				aura_key_counts[a_key] = a_cnt + 1
+				dedup_aura_sources.append(ent)
+
+	# Focus target intent (jika ada)
+	var focus_target: String = ""
+	for c_id in commander_intents:
+		var intent_data: Dictionary = commander_intents[c_id]
+		if intent_data.get("intent") in [CommanderCommandScript.TYPE_FOCUS_TARGET, "FOCUS"]:
+			focus_target = str(intent_data.get("focus_target", "")).to_upper().strip_edges()
+			break
+
+	# 2. Evaluasi Pertempuran, Intersepsi Defender, Option A Damage, Blood Drain & Wall per Zone (1..6)
+	var canonical_zone_press_acc: Dictionary = {}
+	for zid in BattlefieldZoneScript.VALID_ZONES:
+		canonical_zone_press_acc[zid] = 0
+
+	for tz in range(1, 7):
+		var canonical_z: String = _tactical_zone_to_canonical_zone(tz)
+		var living_in_tz: Array = zone_buckets[tz] as Array
+
+		var heroes_in_this_tz: Array = []
+		if party_tactical_zone == tz:
+			for h in party_heroes:
+				if h is HeroModel and (h as HeroModel).is_alive:
+					heroes_in_this_tz.append(h)
+
+		var deps_in_this_tz: Array = []
+		for comp in deployments:
+			if comp is DeploymentComposition:
+				var dc: DeploymentComposition = comp as DeploymentComposition
+				if dc.count > 0 and dc.tactical_zone == tz:
+					deps_in_this_tz.append(dc)
+
+		var def_power: Dictionary = _calculate_tactical_zone_defender_power(deps_in_this_tz, heroes_in_this_tz, canonical_z, commander_intents)
+		var total_atk: float = float(def_power.get("total_atk", 0.0))
+		var physical_atk: float = float(def_power.get("physical_atk", total_atk))
+		var magic_atk: float = float(def_power.get("magic_atk", 0.0))
+		var total_def: float = float(def_power.get("total_def", 0.0))
+		var total_soldiers: int = int(def_power.get("total_soldiers", 0))
+		var has_living_defenders: bool = (total_soldiers > 0) or (not heroes_in_this_tz.is_empty())
+
+		# A. Serangan Defender -> MonsterEntity Individual (OPTION A: Excess Damage Discarded!)
+		if total_atk > 0.0 and not living_in_tz.is_empty():
+			var phys_ratio: float = clampf(physical_atk / total_atk, 0.0, 1.0)
+			var magic_ratio: float = clampf(magic_atk / total_atk, 0.0, 1.0)
+			var dmg_pool: int = maxi(1, int(ceil(total_atk * 0.25)))
+			var striker_count: int = maxi(1, heroes_in_this_tz.size() + deps_in_this_tz.size())
+			var base_strike: int = dmg_pool / striker_count
+			var rem_strike: int = dmg_pool % striker_count
+
+			for s_idx in range(striker_count):
+				var strike_raw: int = base_strike + (1 if s_idx < rem_strike else 0)
+				if strike_raw <= 0:
+					continue
+				var target_ent: MonsterEntityScript = _select_defender_target_entity(living_in_tz, focus_target)
+				if target_ent == null:
+					break
+				var atk_res: Dictionary = apply_individual_attack_damage(
+					target_ent,
+					strike_raw,
+					battle_seed,
+					next_tick,
+					s_idx,
+					dedup_aura_sources,
+					phys_ratio,
+					magic_ratio,
+					true
+				)
+				total_discarded_excess_this_tick += int(atk_res.get("discarded_excess", 0))
+				if bool(atk_res.get("resurrected", false)):
+					events.append({
+						"type": "ENEMY_RESURRECTED",
+						"entity_id": target_ent.entity_id,
+						"content_id": target_ent.monster_id,
+						"resurrection_count": int(atk_res.get("resurrection_count", target_ent.resurrection_count)),
+						"restored_hp": target_ent.current_hp,
+						"tick": next_tick
+					})
+				if bool(atk_res.get("phase_2_triggered_now", false)):
+					events.append({
+						"type": "BOSS_PHASE_2",
+						"entity_id": target_ent.entity_id,
+						"content_id": target_ent.monster_id,
+						"tick": next_tick
+					})
+				if bool(atk_res.get("defeated", false)):
+					events.append({
+						"type": "ENEMY_DEFEATED",
+						"entity_id": target_ent.entity_id,
+						"content_id": target_ent.monster_id,
+						"zone": canonical_z,
+						"tactical_zone": tz,
+						"lane": target_ent.lane,
+						"discarded_excess": int(atk_res.get("discarded_excess", 0)),
+						"tick": next_tick
+					})
+
+		# Hitung tekanan serangan masing-masing MonsterEntity hidup pasca-volley defender (O(1) precomputed aura per zone)
+		var zone_lane: String = MonsterEntityScript.LANE_LEFT if (tz == 1 or tz == 4) else (MonsterEntityScript.LANE_RIGHT if (tz == 3 or tz == 6) else MonsterEntityScript.LANE_CENTER)
+		var zone_auras: Array = []
+		if not dedup_aura_sources.is_empty():
+			for a_src in dedup_aura_sources:
+				var src_e: MonsterEntityScript = a_src as MonsterEntityScript
+				if src_e != null and src_e.is_alive and src_e.current_hp > 0 and (src_e.tactical_zone == tz or (src_e.lane == zone_lane and src_e.tactical_zone > 0)):
+					zone_auras.append(src_e)
+
+		var surviving_press: int = 0
+		var blood_drain_entries: Array = [] # [{entity, press}] untuk atribusi individual Bloodwing Bat
+		var has_zone_auras: bool = not zone_auras.is_empty()
+		for raw_e in living_in_tz:
+			var ent: MonsterEntityScript = raw_e as MonsterEntityScript
+			if not ent.is_alive or ent.current_hp <= 0:
+				continue
+			var e_press: int = 0
+			if not has_zone_auras and not ent.phase_2_activated and ent.hp_threshold_buffs.is_empty():
+				e_press = maxi(1, int(ceil(float(ent._atk) * ent._attack_speed)))
+			else:
+				e_press = ent.compute_effective_pressure_fast(zone_auras)
+			surviving_press += e_press
+			if ent.blood_drain_ratio > 0.0:
+				blood_drain_entries.append({"entity": ent, "press": e_press})
+
+		canonical_zone_press_acc[canonical_z] = int(canonical_zone_press_acc.get(canonical_z, 0)) + surviving_press
+
+		# B. Tekanan musuh terhadap player unit (jika ada) atau langsung ke WALL (jika rear zone 4..6 kosong)
+		if surviving_press > 0:
+			var absorbed: int = mini(surviving_press, int(floor(total_def * 0.40)))
+			var net_press: int = maxi(0, surviving_press - absorbed)
+
+			if has_living_defenders:
+				if net_press > 0 and not blood_drain_entries.is_empty():
+					for bd in blood_drain_entries:
+						var bd_ent: MonsterEntityScript = bd["entity"] as MonsterEntityScript
+						var my_p: int = int(bd["press"])
+						var my_actual_dmg: int = net_press if my_p == surviving_press else int(floor(float(net_press) * (float(my_p) / float(maxi(1, surviving_press)))))
+						var healed: int = bd_ent.apply_blood_drain(my_actual_dmg)
+						if healed > 0:
+							events.append({
+								"type": "BLOOD_DRAIN_HEAL",
+								"entity_id": bd_ent.entity_id,
+								"target": "DEFENDER",
+								"healed": healed,
+								"actual_damage": my_actual_dmg,
+								"tick": next_tick
+							})
+
+				if total_soldiers > 0 and net_press > 0:
+					var acc_key: String = "ZONE_%d" % tz
+					var curr_acc: int = int(accumulated_pressure.get(acc_key, accumulated_pressure.get(canonical_z, 0))) + net_press
+					accumulated_pressure[acc_key] = curr_acc
+					accumulated_pressure[canonical_z] = curr_acc
+
+					for dep in deps_in_this_tz:
+						if dep.count > 0:
+							var cas_res: Dictionary = resolve_soldier_casualties(dep, int(accumulated_pressure.get(acc_key, 0)))
+							if cas_res["casualties"] > 0:
+								var r_type: String = str(cas_res["role"])
+								var deaths_count: int = int(cas_res["casualties"])
+								casualties[r_type] = int(casualties.get(r_type, 0)) + deaths_count
+								accumulated_pressure[acc_key] = int(cas_res["remaining_pressure"])
+								accumulated_pressure[canonical_z] = int(cas_res["remaining_pressure"])
+								dep.count = maxi(0, dep.count - deaths_count)
+								events.append({
+									"type": "SOLDIER_CASUALTY",
+									"role": r_type,
+									"count": deaths_count,
+									"zone": canonical_z,
+									"tactical_zone": tz,
+									"tick": next_tick
+								})
+
+				if not heroes_in_this_tz.is_empty() and net_press > 0:
+					for h in heroes_in_this_tz:
+						if h is HeroModel and (h as HeroModel).is_alive:
+							var hero_obj: HeroModel = h as HeroModel
+							hero_obj.add_fatigue(1)
+							var died: bool = resolve_hero_danger(
+								hero_obj,
+								net_press,
+								100,
+								fortress != null and fortress.is_destroyed(),
+								next_tick,
+								battle_seed
+							)
+							if died:
+								events.append({
+									"type": "HERO_DEATH",
+									"hero_id": hero_obj.hero_id,
+									"zone": canonical_z,
+									"tactical_zone": tz,
+									"tick": next_tick
+								})
+			elif tz in [4, 5, 6] and fortress != null:
+				var wall_raw: int = maxi(1, int(ceil(float(surviving_press) * 0.45)))
+				var actual_wall_dmg: int = fortress.take_damage(wall_raw)
+				if canonical_z == BattlefieldZoneScript.ZONE_WALL and fortress.wall_hp > 0:
+					fortress.damage_wall(mini(fortress.wall_hp, actual_wall_dmg))
+				elif canonical_z == BattlefieldZoneScript.ZONE_GATE and fortress.gate_hp > 0:
+					fortress.damage_gate(mini(fortress.gate_hp, actual_wall_dmg))
+
+				if actual_wall_dmg > 0:
+					wall_damage_this_tick += actual_wall_dmg
+					events.append({
+						"type": "WALL_DAMAGE",
+						"target": "WALL",
+						"damage": actual_wall_dmg,
+						"tactical_zone": tz,
+						"destroyed": fortress.is_destroyed(),
+						"tick": next_tick
+					})
+					if not blood_drain_entries.is_empty():
+						for bd in blood_drain_entries:
+							var bd_ent: MonsterEntityScript = bd["entity"] as MonsterEntityScript
+							var my_pw: int = int(bd["press"])
+							var my_wall_dmg: int = actual_wall_dmg if my_pw == surviving_press else int(floor(float(actual_wall_dmg) * (float(my_pw) / float(maxi(1, surviving_press)))))
+							var healed_w: int = bd_ent.apply_blood_drain(my_wall_dmg)
+							if healed_w > 0:
+								events.append({
+									"type": "BLOOD_DRAIN_HEAL",
+									"entity_id": bd_ent.entity_id,
+									"target": "WALL",
+									"healed": healed_w,
+									"actual_damage": my_wall_dmg,
+									"tick": next_tick
+								})
+
+	# 2B. Delayed Boss Spawn Individual (remaining_threat <= initial_tb * 50%, tepat 1x per battle)
+	var boss_spawned_now: bool = false
+	var boss_already_spawned: bool = bool(battle_context.get("boss_spawned", false))
+	var pending_boss_entity: MonsterEntityScript = battle_context.get("pending_boss_entity", null) as MonsterEntityScript
+	var initial_tb: float = float(battle_context.get("initial_threat_budget", 0.0))
+	var spawn_threshold: float = float(battle_context.get("boss_spawn_threshold_ratio", 0.50))
+	var remaining_threat: float = calculate_individual_remaining_threat(monster_entities)
+
+	if pending_boss_entity != null and should_trigger_boss_spawn(remaining_threat, initial_tb, spawn_threshold, boss_already_spawned):
+		var b_lane: String = str(battle_context.get("boss_lane", pending_boss_entity.lane)).strip_edges().to_upper()
+		if b_lane in MonsterEntityScript.VALID_LANES:
+			pending_boss_entity.lane = b_lane
+		pending_boss_entity.tactical_zone = 0
+		pending_boss_entity.approach_distance = maxi(1, int(battle_context.get("boss_approach_distance", pending_boss_entity.approach_distance)))
+		pending_boss_entity.arrival_delay_ticks = 0
+		pending_boss_entity.at_wall = false
+		pending_boss_entity.movement_state = MonsterEntityScript.MOVE_ADVANCING
+		pending_boss_entity.combat_state = MonsterEntityScript.COMBAT_APPROACHING
+		monster_entities.append(pending_boss_entity)
+		boss_spawned_now = true
+		boss_already_spawned = true
+		battle_context["boss_spawned"] = true
+		events.append({
+			"type": "BOSS_SPAWNED",
+			"entity_id": pending_boss_entity.entity_id,
+			"content_id": pending_boss_entity.monster_id,
+			"lane": pending_boss_entity.lane,
+			"tactical_zone": pending_boss_entity.tactical_zone,
+			"approach_distance": pending_boss_entity.approach_distance,
+			"remaining_threat": remaining_threat,
+			"threshold": initial_tb * spawn_threshold,
+			"tick": next_tick
+		})
+
+	zone_pressure = canonical_zone_press_acc
+
+	# 3. Penyelesaian Pertempuran (Wall HP <= 0 -> GAME OVER mengalahkan Victory)
+	var all_enemies_defeated: bool = true
+	var found_boss_entity: MonsterEntityScript = null
+	for item in monster_entities:
+		if item is MonsterEntityScript:
+			var e: MonsterEntityScript = item as MonsterEntityScript
+			if e.is_boss or e.monster_class == MonsterTaxonomyScript.CLASS_BOSS:
+				found_boss_entity = e
+			if e.is_entity_alive():
+				all_enemies_defeated = false
+	if pending_boss_entity != null and not boss_already_spawned:
+		all_enemies_defeated = false
+
+	var wall_destroyed: bool = fortress != null and fortress.is_destroyed()
+	var is_finished: bool = all_enemies_defeated or wall_destroyed
+	var is_victory: bool = all_enemies_defeated and not wall_destroyed
+	var is_game_over: bool = wall_destroyed
+
+	var boss_status: String = "NONE"
+	if found_boss_entity != null:
+		boss_status = "DEFEATED" if found_boss_entity.is_dead() else "ACTIVE"
+	elif pending_boss_entity != null:
+		boss_status = "DEFEATED" if boss_already_spawned else "PENDING"
+
+	return {
+		"tick": next_tick,
+		"events": events,
+		"zone_pressure": zone_pressure,
+		"accumulated_pressure": accumulated_pressure,
+		"casualties": casualties,
+		"wall_damage": wall_damage_this_tick,
+		"discarded_excess_damage": total_discarded_excess_this_tick,
+		"initial_threat_budget": initial_tb,
+		"remaining_threat": remaining_threat,
+		"boss_spawned_now": boss_spawned_now,
+		"boss_spawned": boss_already_spawned,
+		"boss_status": boss_status,
+		"all_enemies_defeated": all_enemies_defeated,
+		"is_finished": is_finished,
+		"victory": is_victory,
+		"game_over": is_game_over
+	}
+
+
+func _select_defender_target_entity(living_in_tz: Array, focus_target: String) -> MonsterEntityScript:
+	if not focus_target.is_empty():
+		for item in living_in_tz:
+			var e: MonsterEntityScript = item as MonsterEntityScript
+			if e.is_entity_alive():
+				if e.entity_id.to_upper() == focus_target or e.monster_id.to_upper() == focus_target \
+					or (focus_target == "BOSS" and (e.is_boss or e.monster_class == MonsterTaxonomyScript.CLASS_BOSS)):
+					return e
+	for item in living_in_tz:
+		var e: MonsterEntityScript = item as MonsterEntityScript
+		if e.is_entity_alive():
+			return e
+	return null
+
+
+## Menghitung hadiah Monster Core terklasifikasi (BASIC / ELITE / BOSS) dan Monster Material
+## dari entitas MonsterEntity individual yang BENAR-BENAR mati final (tepat 1x per kematian).
+## - Monster hidup = 0 reward.
+## - Monster resurrect (belum mati final) = 0 reward.
+## - Guard reward_settled mencegah double reward.
+static func calculate_individual_battle_rewards(
+	monster_entities: Array,
+	is_victory: bool,
+	is_game_over: bool
+) -> Dictionary:
+	var cores: Dictionary = {
+		MonsterTaxonomyScript.CORE_BASIC: 0,
+		MonsterTaxonomyScript.CORE_ELITE: 0,
+		MonsterTaxonomyScript.CORE_BOSS: 0
+	}
+	var materials: Dictionary = {}
+
+	if not is_victory or is_game_over:
+		return {
+			"reward_eligibility": false,
+			"monster_cores": cores,
+			"total_monster_cores": 0,
+			"monster_materials": materials
+		}
+
+	var total_cores: int = 0
+	for item in monster_entities:
+		if not (item is MonsterEntityScript):
+			continue
+		var e: MonsterEntityScript = item as MonsterEntityScript
+		var claim: Dictionary = e.claim_death_reward_once()
+		if not bool(claim.get("claimed", false)):
+			continue
+
+		var core_key: String = str(claim.get("core_type", ""))
+		if not MonsterTaxonomyScript.is_valid_monster_core_type(core_key):
+			core_key = MonsterTaxonomyScript.get_core_type_for_class(e.monster_class)
+		if MonsterTaxonomyScript.is_valid_monster_core_type(core_key):
+			cores[core_key] = int(cores.get(core_key, 0)) + 1
+			total_cores += 1
+
+		var mat_id: String = str(claim.get("material_id", "")).strip_edges().to_lower()
+		if not mat_id.is_empty() and not MonsterTaxonomyScript.is_reserved_core_identifier(mat_id):
+			materials[mat_id] = int(materials.get(mat_id, 0)) + 1
 
 	return {
 		"reward_eligibility": true,

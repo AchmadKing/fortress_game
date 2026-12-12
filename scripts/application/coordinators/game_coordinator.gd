@@ -30,6 +30,10 @@ const BuildingModel = preload("res://scripts/domain/model/building_model.gd")
 const BattlefieldZone = preload("res://scripts/domain/model/battlefield_zone.gd")
 const EnemyArchetype = preload("res://scripts/domain/model/enemy_archetype.gd")
 const EnemyGroup = preload("res://scripts/domain/model/enemy_group.gd")
+const MonsterEntity = preload("res://scripts/domain/model/monster_entity.gd")
+const IndividualSpawnEntry = preload("res://scripts/domain/model/individual_spawn_entry.gd")
+const IndividualSpawnManifest = preload("res://scripts/domain/model/individual_spawn_manifest.gd")
+const EnemyGroupEntityAdapter = preload("res://scripts/domain/model/enemy_group_entity_adapter.gd")
 const ResourceLedger = preload("res://scripts/domain/model/resource_ledger.gd")
 const MerchantModel = preload("res://scripts/domain/model/merchant_model.gd")
 const ProgressionRules = preload("res://scripts/domain/model/progression_rules.gd")
@@ -124,8 +128,20 @@ var _battle_boss_spawn_threshold_ratio: float = 0.50
 var _battle_wave_seed: int = 12345
 var _pending_tactical_equipment_resolution: Dictionary = {}
 
+# M3 Individual Monster Entity Combat Runtime (Single Source of Truth)
+static var _next_coordinator_instance_seq: int = 0
+var _coordinator_instance_seq: int = 0
+var _battle_spawn_manifest: IndividualSpawnManifest = null
+var _battle_monster_entities: Array = []          # Array[MonsterEntity]
+var _battle_pending_boss_entity: MonsterEntity = null
+var _battle_use_individual_combat: bool = false
+var _battle_enemy_group_adapters: Array = []      # Array[EnemyGroupEntityAdapter] (read-through compatibility)
+var _battle_last_discarded_excess: int = 0
+
 
 func _init(initial_state: GameStateSnapshot = null, runner: SimulationRunner = null) -> void:
+	_next_coordinator_instance_seq += 1
+	_coordinator_instance_seq = _next_coordinator_instance_seq
 	if initial_state != null:
 		_current_state = initial_state
 	else:
@@ -2385,6 +2401,7 @@ func start_battle(enable_tactical_sim: bool = false) -> bool:
 	if enable_tactical_sim:
 		init_battlefield()
 	else:
+		_release_battle_monster_identities()
 		_battlefield_active = false
 		_battle_enemy_groups = []
 		_battle_zone_pressure = {}
@@ -2754,37 +2771,61 @@ func step_simulation() -> bool:
 	_current_state.battle_tick = _battle_tick
 
 	if _combat_engine != null and _battlefield_active:
-		# Inisialisasi kelompok musuh Phase 8D jika belum ada saat berada dalam battle aktif
-		if _battle_enemy_groups.is_empty():
+		# Inisialisasi manifest & entitas individual Phase 8D/M3 jika belum ada saat battle aktif
+		if _battle_monster_entities.is_empty() and _battle_enemy_groups.is_empty():
 			init_phase8d_battlefield(_current_wave_num, _battle_wave_seed)
 
 		var p1 := get_party(PartyModel.PARTY_1_ID)
 		var p_zone: String = p1.current_zone if p1 != null else BattlefieldZone.ZONE_GATE
 		var p_tz: int = p1.tactical_zone if p1 != null else 5
 
-		var battle_ctx: Dictionary = {
-			"enemy_groups": _battle_enemy_groups,
-			"deployments": _active_deployments,
-			"party_heroes": get_active_battle_heroes(),
-			"fortress": _fortress,
-			"commander_intents": _active_commander_intents,
-			"accumulated_pressure": _accumulated_pressure,
-			"battle_seed": _session_seed + _current_wave_num + _battle_tick,
-			"party_zone": p_zone,
-			"party_tactical_zone": p_tz,
-			"pending_boss": _battle_pending_boss,
-			"boss_spawned": _battle_boss_spawned,
-			"boss_lane": _battle_boss_lane,
-			"boss_approach_distance": _battle_boss_approach_distance,
-			"initial_threat_budget": _battle_initial_threat_budget,
-			"boss_spawn_threshold_ratio": _battle_boss_spawn_threshold_ratio
-		}
+		var use_individual: bool = _is_individual_combat_active()
+		var battle_ctx: Dictionary = {}
+		if use_individual:
+			battle_ctx = {
+				"monster_entities": _battle_monster_entities,
+				"pending_boss_entity": _battle_pending_boss_entity,
+				"deployments": _active_deployments,
+				"party_heroes": get_active_battle_heroes(),
+				"fortress": _fortress,
+				"commander_intents": _active_commander_intents,
+				"accumulated_pressure": _accumulated_pressure,
+				"battle_seed": _session_seed + _current_wave_num + _battle_tick,
+				"party_zone": p_zone,
+				"party_tactical_zone": p_tz,
+				"boss_spawned": _battle_boss_spawned,
+				"boss_lane": _battle_boss_lane,
+				"boss_approach_distance": _battle_boss_approach_distance,
+				"initial_threat_budget": _battle_initial_threat_budget,
+				"boss_spawn_threshold_ratio": _battle_boss_spawn_threshold_ratio
+			}
+		else:
+			battle_ctx = {
+				"enemy_groups": _battle_enemy_groups,
+				"deployments": _active_deployments,
+				"party_heroes": get_active_battle_heroes(),
+				"fortress": _fortress,
+				"commander_intents": _active_commander_intents,
+				"accumulated_pressure": _accumulated_pressure,
+				"battle_seed": _session_seed + _current_wave_num + _battle_tick,
+				"party_zone": p_zone,
+				"party_tactical_zone": p_tz,
+				"pending_boss": _battle_pending_boss,
+				"boss_spawned": _battle_boss_spawned,
+				"boss_lane": _battle_boss_lane,
+				"boss_approach_distance": _battle_boss_approach_distance,
+				"initial_threat_budget": _battle_initial_threat_budget,
+				"boss_spawn_threshold_ratio": _battle_boss_spawn_threshold_ratio
+			}
 
 		var step_res: Dictionary = _combat_engine.step_simulation_tick(_battle_tick - 1, battle_ctx)
 		_battle_zone_pressure = step_res.get("zone_pressure", {})
 		_accumulated_pressure = step_res.get("accumulated_pressure", {})
 		_battle_boss_spawned = bool(step_res.get("boss_spawned", _battle_boss_spawned))
-		if bool(step_res.get("boss_spawned_now", false)):
+		_battle_last_discarded_excess = int(step_res.get("discarded_excess_damage", 0))
+		if use_individual:
+			_sync_enemy_group_adapters()
+		elif bool(step_res.get("boss_spawned_now", false)):
 			for g in _battle_enemy_groups:
 				if g is EnemyGroup:
 					var eg_b: EnemyGroup = g as EnemyGroup
@@ -2842,6 +2883,13 @@ func step_simulation() -> bool:
 
 
 func _are_all_battle_enemies_defeated() -> bool:
+	if _is_individual_combat_active():
+		if _battle_pending_boss_entity != null and not _battle_boss_spawned:
+			return false
+		for item in _battle_monster_entities:
+			if item is MonsterEntity and (item as MonsterEntity).is_entity_alive():
+				return false
+		return true
 	if _battle_pending_boss != null and not _battle_boss_spawned:
 		return false
 	for g in _battle_enemy_groups:
@@ -2874,19 +2922,35 @@ func _finalize_tactical_battle(is_victory: bool, is_wall_destroyed: bool) -> voi
 	var total_defeated_count: int = 0
 	var classified_group_records: Array = []
 	var has_content_groups: bool = false
-	for g in _battle_enemy_groups:
-		if g is EnemyGroup:
-			var eg: EnemyGroup = g as EnemyGroup
-			var init_qty: int = int(_battle_initial_enemy_counts.get(eg.group_id, -1))
-			if init_qty < 0:
-				init_qty = int(ceil(float(eg.max_hp_pool) / float(maxi(1, eg.base_hp_per_unit))))
-			var killed_qty: int = maxi(0, init_qty - eg.quantity)
-			if not eg.content_id.is_empty():
-				has_content_groups = true
-				classified_group_records.append({"group": eg, "initial_quantity": init_qty})
-			if killed_qty > 0:
-				defeated_enemies_map[eg.enemy_type] = int(defeated_enemies_map.get(eg.enemy_type, 0)) + killed_qty
-				total_defeated_count += killed_qty
+	var classified_rewards: Dictionary = {}
+	if _is_individual_combat_active():
+		has_content_groups = true
+		for item in _battle_monster_entities:
+			if item is MonsterEntity:
+				var ent: MonsterEntity = item as MonsterEntity
+				if ent.is_dead():
+					var e_key: String = ent.monster_id.to_upper()
+					defeated_enemies_map[e_key] = int(defeated_enemies_map.get(e_key, 0)) + 1
+					total_defeated_count += 1
+		classified_rewards = CombatEngine.calculate_individual_battle_rewards(
+			_battle_monster_entities,
+			is_victory,
+			is_wall_destroyed
+		)
+	else:
+		for g in _battle_enemy_groups:
+			if g is EnemyGroup:
+				var eg: EnemyGroup = g as EnemyGroup
+				var init_qty: int = int(_battle_initial_enemy_counts.get(eg.group_id, -1))
+				if init_qty < 0:
+					init_qty = int(ceil(float(eg.max_hp_pool) / float(maxi(1, eg.base_hp_per_unit))))
+				var killed_qty: int = maxi(0, init_qty - eg.quantity)
+				if not eg.content_id.is_empty():
+					has_content_groups = true
+					classified_group_records.append({"group": eg, "initial_quantity": init_qty})
+				if killed_qty > 0:
+					defeated_enemies_map[eg.enemy_type] = int(defeated_enemies_map.get(eg.enemy_type, 0)) + killed_qty
+					total_defeated_count += killed_qty
 
 	var rewards: Dictionary = _combat_engine.calculate_battle_rewards(
 		threat_budget,
@@ -2894,8 +2958,7 @@ func _finalize_tactical_battle(is_victory: bool, is_wall_destroyed: bool) -> voi
 		is_victory,
 		is_wall_destroyed
 	)
-	var classified_rewards: Dictionary = {}
-	if has_content_groups:
+	if not _is_individual_combat_active() and has_content_groups:
 		classified_rewards = CombatEngine.calculate_classified_battle_rewards(
 			classified_group_records,
 			is_victory,
@@ -3167,6 +3230,8 @@ func proceed_from_result() -> bool:
 		_days_until_wave = DEFAULT_DAYS_BETWEEN_WAVES
 		_current_wave_data = {}
 		_phase8d_wave_content = null
+		_release_battle_monster_identities()
+		_battle_enemy_groups = []
 		_battle_pending_boss = null
 		_battle_boss_spawned = false
 		_battle_initial_threat_budget = 0.0
@@ -3856,6 +3921,8 @@ func _init_default_domain_models() -> void:
 	Phase8CHeroCatalog.register_all(_content_registry)
 	ProgressionStageData.register_default_hidden_stages(_content_registry, false)
 	_phase8d_wave_content = null
+	_release_battle_monster_identities()
+	_battle_enemy_groups = []
 	_battle_pending_boss = null
 	_battle_boss_spawned = false
 	_battle_boss_lane = EnemyGroup.LANE_CENTER
@@ -4167,7 +4234,49 @@ func _update_snapshot() -> void:
 			}
 	_current_state.active_commander_intents = _active_commander_intents.duplicate(true)
 
-	# Phase 6E: Battlefield damage routing & casualty telemetry
+	# Phase 6E & M3: Battlefield damage routing, individual entities & casualty telemetry
+	if _is_individual_combat_active():
+		_sync_enemy_group_adapters()
+		_current_state.monster_entities_summary = get_battle_monster_entities_summary()
+		var ent_data: Array = []
+		var total_ents: int = _battle_monster_entities.size()
+		var include_all: bool = total_ents <= 512
+		for item in _battle_monster_entities:
+			if item is MonsterEntity:
+				var ent: MonsterEntity = item as MonsterEntity
+				if not include_all and (ent.tactical_zone < 1 or ent.is_dead()):
+					continue
+				ent_data.append({
+					"entity_id": ent.entity_id,
+					"monster_id": ent.monster_id,
+					"family_id": ent.family_id,
+					"monster_class": ent.monster_class,
+					"is_boss": ent.is_boss,
+					"current_hp": ent.current_hp,
+					"max_hp": ent.max_hp,
+					"is_alive": ent.is_entity_alive(),
+					"lane": ent.lane,
+					"tactical_zone": ent.tactical_zone,
+					"approach_distance": ent.approach_distance,
+					"position_in_lane": ent.position_in_lane,
+					"lateral_offset": ent.lateral_offset,
+					"movement_state": ent.movement_state,
+					"combat_state": ent.combat_state,
+					"target_kind": ent.target_kind,
+					"target_id": ent.target_id
+				})
+				if not include_all and ent_data.size() >= 512:
+					break
+		_current_state.monster_entities_data = ent_data
+	else:
+		_current_state.monster_entities_summary = {
+			"using_individual_combat": false,
+			"total": 0,
+			"alive": 0,
+			"dead": 0
+		}
+		_current_state.monster_entities_data = []
+
 	var eg_data: Array = []
 	for g in _battle_enemy_groups:
 		if g is EnemyGroup:
@@ -4199,6 +4308,7 @@ func init_battlefield(wave_data: Dictionary = {}) -> void:
 		return
 
 	# Explicit legacy test fixture fallback (mis. test_phase6e yang menyuntikkan {"enemies": {"MINION": 2}})
+	_release_battle_monster_identities()
 	_battlefield_active = true
 	_current_wave_data = wave_data.duplicate(true)
 	_battle_initial_wall_hp = _fortress.current_hp if _fortress != null else 1000
@@ -4385,8 +4495,8 @@ func get_hidden_stage_for_wave(wave_num: int = -1) -> ProgressionStageData:
 	return reg.get_stage_for_wave(target_w)
 
 
-## Menginisialisasi medan tempur taktis dengan gelombang otoritatif Phase 8D
-## (TC dari ContentRegistry, 90/10 Basic/Elite, 1 family/wave, Boss pending <= 50% remaining threat).
+## Menginisialisasi medan tempur taktis dengan gelombang otoritatif Phase 8D + M3 Individual MonsterEntity.
+## (Single Source of Truth: IndividualSpawnManifest -> Array[MonsterEntity], Option A excess damage discarded).
 func init_phase8d_battlefield(wave_num: int = -1, seed_val: int = -1, config: Dictionary = {}) -> Dictionary:
 	var target_w: int = wave_num if wave_num >= 1 else _current_wave_num
 	if not WaveGenerator.is_valid_mvp_wave(target_w):
@@ -4396,20 +4506,77 @@ func init_phase8d_battlefield(wave_num: int = -1, seed_val: int = -1, config: Di
 		return {"success": false, "reason": "INVALID_WAVE_NUMBER"}
 
 	var target_seed: int = _battle_wave_seed
-	var ctx: Dictionary = _wave_gen.build_battle_runtime_context(wave_content, _content_registry, target_seed, config)
-	if not bool(ctx.get("success", false)):
-		return ctx
+	_release_battle_monster_identities()
+
+	var manifest: IndividualSpawnManifest = IndividualSpawnManifest.from_wave_content(wave_content, _content_registry, target_seed)
+	if manifest == null or not manifest.is_valid():
+		# Jika gagal karena kolisi ownership dari instance GameCoordinator aktif lain pada sesi/frame sama
+		# (mis. perbandingan dua coordinator paralel atau UI controller yang sedang menunggu queue_free),
+		# gunakan namespace deterministik terisolasi per instance agar ZERO duplikat ID di memori.
+		var retry_errs: Array = manifest.get_validation_errors() if manifest != null else []
+		var is_id_collision: bool = false
+		for err_item in retry_errs:
+			if str(err_item).begins_with("ENTITY_CREATION_FAILED:") or str(err_item).begins_with("BOSS_ENTITY_CREATION_FAILED:"):
+				is_id_collision = true
+				break
+		if is_id_collision:
+			if manifest != null:
+				manifest.release_identities()
+			manifest = IndividualSpawnManifest.from_wave_content(
+				wave_content,
+				_content_registry,
+				target_seed,
+				"c%d" % _coordinator_instance_seq
+			)
+	if manifest == null or not manifest.is_valid():
+		var errs: Array = manifest.get_validation_errors() if manifest != null else ["MANIFEST_NULL"]
+		if manifest != null:
+			manifest.release_identities()
+		return {"success": false, "reason": "MANIFEST_GENERATION_FAILED", "errors": errs}
+
+	var regular_entities: Array = []
+	var boss_entity: MonsterEntity = null
+	for raw_entry in manifest.entries:
+		if raw_entry is IndividualSpawnEntry:
+			var se: IndividualSpawnEntry = raw_entry as IndividualSpawnEntry
+			if se.entity == null:
+				continue
+			if se.is_boss or se.entity.is_boss or se.entity.monster_class == MonsterTaxonomy.CLASS_BOSS:
+				if boss_entity == null:
+					boss_entity = se.entity
+			else:
+				regular_entities.append(se.entity)
+
+	var resolved_boss_lane: String = str(config.get("boss_lane", manifest.boss_lane if not manifest.boss_lane.is_empty() else EnemyGroup.LANE_CENTER)).strip_edges().to_upper()
+	if not (resolved_boss_lane in MonsterEntity.VALID_LANES):
+		resolved_boss_lane = EnemyGroup.LANE_CENTER
+	var resolved_boss_app: int = maxi(1, int(config.get("boss_approach_distance", boss_entity.approach_distance if boss_entity != null else WaveGenerator.DEFAULT_APPROACH_DISTANCE)))
+	var resolved_boss_thr: float = clampf(
+		float(config.get("boss_spawn_threshold_ratio", manifest.boss_spawn_threshold_ratio if manifest.boss_spawn_threshold_ratio > 0.0 else WaveGenerator.DEFAULT_BOSS_SPAWN_THRESHOLD_RATIO)),
+		0.05,
+		1.0
+	)
+	if boss_entity != null:
+		boss_entity.lane = resolved_boss_lane
+		boss_entity.approach_distance = resolved_boss_app
 
 	_phase8d_wave_content = wave_content
+	_battle_spawn_manifest = manifest
+	_battle_monster_entities = regular_entities
+	_battle_pending_boss_entity = boss_entity
+	_battle_use_individual_combat = true
+	_battle_last_discarded_excess = 0
+
 	_battlefield_active = true
 	_battle_wave_seed = target_seed
-	_battle_enemy_groups = ctx.get("enemy_groups", [])
-	_battle_pending_boss = ctx.get("pending_boss", null)
+	_battle_pending_boss = _content_registry.get_boss(wave_content.boss_ref) if (wave_content.has_boss() and boss_entity != null) else null
 	_battle_boss_spawned = false
-	_battle_boss_lane = str(ctx.get("boss_lane", EnemyGroup.LANE_CENTER))
-	_battle_boss_approach_distance = int(ctx.get("boss_approach_distance", 2))
-	_battle_initial_threat_budget = float(ctx.get("initial_threat_budget", wave_content.threat_budget))
-	_battle_boss_spawn_threshold_ratio = float(ctx.get("boss_spawn_threshold_ratio", WaveGenerator.DEFAULT_BOSS_SPAWN_THRESHOLD_RATIO))
+	_battle_boss_lane = resolved_boss_lane
+	_battle_boss_approach_distance = resolved_boss_app
+	_battle_initial_threat_budget = manifest.total_threat_budget
+	_battle_boss_spawn_threshold_ratio = resolved_boss_thr
+
+	_rebuild_enemy_group_adapters()
 
 	_current_wave_data = _build_phase8d_wave_dictionary(wave_content, target_seed)
 
@@ -4435,10 +4602,168 @@ func init_phase8d_battlefield(wave_num: int = -1, seed_val: int = -1, config: Di
 	_pending_tactical_equipment_resolution = {}
 	_update_snapshot()
 	state_changed.emit(_current_state.clone())
-	return ctx
+
+	return {
+		"success": true,
+		"wave_number": manifest.wave_number,
+		"family_id": manifest.monster_family_id,
+		"basic_count": manifest.total_basic_count,
+		"elite_count": manifest.total_elite_count,
+		"boss_count": manifest.boss_count,
+		"used_threat": manifest.used_threat_budget,
+		"lane_distribution": manifest.lane_distribution.duplicate(true),
+		"wave_content": wave_content,
+		"manifest": manifest,
+		"monster_entities": _battle_monster_entities.duplicate(),
+		"pending_boss_entity": _battle_pending_boss_entity,
+		"enemy_groups": _battle_enemy_groups.duplicate(),
+		"pending_boss": _battle_pending_boss,
+		"boss_lane": _battle_boss_lane,
+		"boss_approach_distance": _battle_boss_approach_distance,
+		"initial_threat_budget": _battle_initial_threat_budget,
+		"boss_spawn_threshold_ratio": _battle_boss_spawn_threshold_ratio,
+		"using_individual_combat": true
+	}
 
 
-## Read-model telemetry khusus halaman DEBUG (Section 20 Phase 8D).
+# ==============================================================================
+# M3: INDIVIDUAL MONSTER ENTITY RUNTIME ACCESSORS & ADAPTER HELPERS
+# ==============================================================================
+
+func _release_battle_monster_identities() -> void:
+	if _battle_spawn_manifest != null:
+		_battle_spawn_manifest.release_identities()
+		_battle_spawn_manifest = null
+	for item in _battle_monster_entities:
+		if item is MonsterEntity:
+			(item as MonsterEntity).release_identity()
+	_battle_monster_entities.clear()
+	if _battle_pending_boss_entity != null:
+		_battle_pending_boss_entity.release_identity()
+		_battle_pending_boss_entity = null
+	_battle_enemy_group_adapters.clear()
+	_battle_use_individual_combat = false
+
+
+func _is_individual_combat_active() -> bool:
+	if not _battle_use_individual_combat:
+		return false
+	if not _battle_enemy_groups.is_empty():
+		for g in _battle_enemy_groups:
+			if g is EnemyGroup and not (g is EnemyGroupEntityAdapter):
+				return false
+	return true
+
+
+func _rebuild_enemy_group_adapters() -> void:
+	_battle_enemy_group_adapters.clear()
+	var order: Array[String] = []
+	var buckets: Dictionary = {}
+	for item in _battle_monster_entities:
+		if item is MonsterEntity:
+			var ent: MonsterEntity = item as MonsterEntity
+			var key: String = "%s|%s" % [ent.monster_id, ent.lane]
+			if not buckets.has(key):
+				order.append(key)
+				buckets[key] = []
+			(buckets[key] as Array).append(ent)
+
+	var idx: int = 0
+	for key in order:
+		idx += 1
+		var ents: Array = buckets[key] as Array
+		var first: MonsterEntity = ents[0] as MonsterEntity
+		var prefix: String = "boss" if first.is_boss else ("elite" if first.monster_class == MonsterTaxonomy.CLASS_ELITE else "basic")
+		var gid: String = "p8m3_%s_%s_%s_%d" % [prefix, first.monster_id.replace(".", "_"), first.lane.to_lower(), idx]
+		var adapter := EnemyGroupEntityAdapter.new(gid, ents)
+		_battle_enemy_group_adapters.append(adapter)
+	_battle_enemy_groups = _battle_enemy_group_adapters.duplicate()
+
+
+func _sync_enemy_group_adapters() -> void:
+	if _battle_boss_spawned and _battle_pending_boss_entity != null:
+		var has_boss_adapter: bool = false
+		for ad in _battle_enemy_group_adapters:
+			if ad is EnemyGroupEntityAdapter and ((ad as EnemyGroupEntityAdapter).is_boss or (ad as EnemyGroupEntityAdapter).monster_class == MonsterTaxonomy.CLASS_BOSS):
+				has_boss_adapter = true
+				break
+		if not has_boss_adapter:
+			var b_gid: String = "p8m3_boss_%s_%s" % [_battle_pending_boss_entity.monster_id.replace(".", "_"), _battle_pending_boss_entity.lane.to_lower()]
+			var b_adapter := EnemyGroupEntityAdapter.new(b_gid, [_battle_pending_boss_entity])
+			_battle_enemy_group_adapters.append(b_adapter)
+			_battle_enemy_groups.append(b_adapter)
+			_battle_initial_enemy_counts[b_gid] = 1
+
+	for ad in _battle_enemy_group_adapters:
+		if ad is EnemyGroupEntityAdapter:
+			(ad as EnemyGroupEntityAdapter).sync_from_entities()
+
+
+func get_battle_monster_entities() -> Array:
+	return _battle_monster_entities.duplicate()
+
+
+func get_battle_spawn_manifest() -> IndividualSpawnManifest:
+	return _battle_spawn_manifest
+
+
+func get_battle_pending_boss_entity() -> MonsterEntity:
+	return _battle_pending_boss_entity
+
+
+func is_using_individual_combat() -> bool:
+	return _is_individual_combat_active()
+
+
+func get_battle_monster_entities_summary() -> Dictionary:
+	var total: int = _battle_monster_entities.size()
+	var alive: int = 0
+	var dead: int = 0
+	var basic_alive: int = 0
+	var elite_alive: int = 0
+	var by_lane: Dictionary = {"LEFT": 0, "CENTER": 0, "RIGHT": 0}
+	var found_boss: MonsterEntity = null
+
+	for item in _battle_monster_entities:
+		if item is MonsterEntity:
+			var e: MonsterEntity = item as MonsterEntity
+			if e.is_boss or e.monster_class == MonsterTaxonomy.CLASS_BOSS:
+				found_boss = e
+			if e.is_entity_alive():
+				alive += 1
+				if not e.is_boss and e.monster_class != MonsterTaxonomy.CLASS_BOSS:
+					if e.monster_class == MonsterTaxonomy.CLASS_ELITE:
+						elite_alive += 1
+					else:
+						basic_alive += 1
+				if by_lane.has(e.lane):
+					by_lane[e.lane] = int(by_lane[e.lane]) + 1
+			else:
+				dead += 1
+
+	var b_status: String = "NONE"
+	if found_boss != null:
+		b_status = "DEFEATED" if found_boss.is_dead() else "ACTIVE"
+	elif _battle_pending_boss_entity != null:
+		b_status = "DEFEATED" if _battle_boss_spawned else "PENDING"
+
+	return {
+		"using_individual_combat": _is_individual_combat_active(),
+		"wave": _current_wave_num,
+		"seed": _battle_wave_seed,
+		"total": total,
+		"alive": alive,
+		"dead": dead,
+		"basic_alive": basic_alive,
+		"elite_alive": elite_alive,
+		"boss_status": b_status,
+		"remaining_threat": CombatEngine.calculate_individual_remaining_threat(_battle_monster_entities),
+		"by_lane": by_lane,
+		"last_discarded_excess_damage": _battle_last_discarded_excess
+	}
+
+
+## Read-model telemetry khusus halaman DEBUG (Section 20 Phase 8D + M3 Individual Combat).
 ## Selalu sinkron dengan active wave / active battle (tidak mengekspos Stage sebagai player-facing UI).
 func get_wave_debug_telemetry() -> Dictionary:
 	var wave_content: WaveContentData = _ensure_active_phase8d_wave_content()
@@ -4453,12 +4778,51 @@ func get_wave_debug_telemetry() -> Dictionary:
 	var elite_c: int = int(wave_content.metadata.get("elite_count", 0)) if wave_content != null else 0
 	var boss_status: String = "PENDING" if (wave_content != null and wave_content.has_boss()) else "NONE"
 	var lane_dist: Dictionary = (wave_content.metadata.get("lane_distribution", {"LEFT": 0, "CENTER": 0, "RIGHT": 0}) as Dictionary).duplicate(true) if wave_content != null else {"LEFT": 0, "CENTER": 0, "RIGHT": 0}
+	var alive_entities_c: int = 0
+	var dead_entities_c: int = 0
+	var total_entities_c: int = 0
 
-	if _battlefield_active and not _battle_enemy_groups.is_empty():
-		var has_p8_groups: bool = false
+	if _battlefield_active and _is_individual_combat_active() and not _battle_monster_entities.is_empty():
 		var live_lanes: Dictionary = {"LEFT": 0, "CENTER": 0, "RIGHT": 0}
 		var live_basic: int = 0
 		var live_elite: int = 0
+		var found_boss_ent: MonsterEntity = null
+		for item in _battle_monster_entities:
+			if item is MonsterEntity:
+				var e: MonsterEntity = item as MonsterEntity
+				total_entities_c += 1
+				if e.is_entity_alive():
+					alive_entities_c += 1
+				else:
+					dead_entities_c += 1
+				if fam.is_empty() and not e.family_id.is_empty():
+					fam = e.family_id
+				if e.is_boss or e.monster_class == MonsterTaxonomy.CLASS_BOSS:
+					found_boss_ent = e
+				else:
+					if e.monster_class == MonsterTaxonomy.CLASS_ELITE:
+						live_elite += 1
+					else:
+						live_basic += 1
+					if live_lanes.has(e.lane):
+						live_lanes[e.lane] = int(live_lanes[e.lane]) + 1
+		if _battle_initial_threat_budget > 0.0:
+			tb = _battle_initial_threat_budget
+		rem_t = CombatEngine.calculate_individual_remaining_threat(_battle_monster_entities)
+		basic_c = live_basic
+		elite_c = live_elite
+		lane_dist = live_lanes
+		if found_boss_ent != null:
+			boss_status = "DEFEATED" if found_boss_ent.is_dead() else "ACTIVE"
+		elif _battle_pending_boss_entity != null:
+			boss_status = "DEFEATED" if _battle_boss_spawned else "PENDING"
+		else:
+			boss_status = "NONE"
+	elif _battlefield_active and not _battle_enemy_groups.is_empty():
+		var has_p8_groups: bool = false
+		var live_lanes_l: Dictionary = {"LEFT": 0, "CENTER": 0, "RIGHT": 0}
+		var live_basic_l: int = 0
+		var live_elite_l: int = 0
 		for g in _battle_enemy_groups:
 			if g is EnemyGroup:
 				var eg: EnemyGroup = g as EnemyGroup
@@ -4469,18 +4833,18 @@ func get_wave_debug_telemetry() -> Dictionary:
 				if not eg.is_boss and eg.monster_class != MonsterTaxonomy.CLASS_BOSS:
 					var init_q: int = int(_battle_initial_enemy_counts.get(eg.group_id, eg.quantity))
 					if eg.monster_class == MonsterTaxonomy.CLASS_ELITE:
-						live_elite += init_q
+						live_elite_l += init_q
 					else:
-						live_basic += init_q
+						live_basic_l += init_q
 					if EnemyGroup.is_valid_lane(eg.lane):
-						live_lanes[eg.lane] = int(live_lanes[eg.lane]) + init_q
+						live_lanes_l[eg.lane] = int(live_lanes_l[eg.lane]) + init_q
 		if has_p8_groups:
 			if _battle_initial_threat_budget > 0.0:
 				tb = _battle_initial_threat_budget
 			rem_t = CombatEngine.calculate_remaining_threat(_battle_enemy_groups)
-			basic_c = live_basic
-			elite_c = live_elite
-			lane_dist = live_lanes
+			basic_c = live_basic_l
+			elite_c = live_elite_l
+			lane_dist = live_lanes_l
 			var found_boss: EnemyGroup = null
 			for g in _battle_enemy_groups:
 				if g is EnemyGroup and ((g as EnemyGroup).is_boss or (g as EnemyGroup).monster_class == MonsterTaxonomy.CLASS_BOSS):
@@ -4506,7 +4870,12 @@ func get_wave_debug_telemetry() -> Dictionary:
 		"is_boss_wave": WaveGenerator.is_boss_wave(target_w),
 		"seed": target_seed,
 		"lane_distribution": lane_dist,
-		"days_until_wave": _days_until_wave
+		"days_until_wave": _days_until_wave,
+		"using_individual_combat": _is_individual_combat_active(),
+		"total_entities": total_entities_c,
+		"alive_entities": alive_entities_c,
+		"dead_entities": dead_entities_c,
+		"last_discarded_excess_damage": _battle_last_discarded_excess
 	}
 
 

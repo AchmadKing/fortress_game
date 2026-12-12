@@ -108,7 +108,8 @@ static func generate_for_wave(
 static func from_wave_content(
 	p_wave_content: WaveContentDataScript,
 	p_registry: ContentRegistryScript = null,
-	p_seed: int = 12345
+	p_seed: int = 12345,
+	p_id_namespace: String = ""
 ) -> IndividualSpawnManifest:
 	var manifest: IndividualSpawnManifest = new()
 	if p_wave_content == null:
@@ -176,7 +177,8 @@ static func from_wave_content(
 				content_id,
 				lane_id,
 				seq_counter,
-				false
+				false,
+				p_id_namespace
 			)
 			var ent: MonsterEntityScript = MonsterEntityScript.from_enemy_content(
 				enemy_data,
@@ -233,7 +235,8 @@ static func from_wave_content(
 					boss_data.id,
 					b_lane,
 					b_idx,
-					true
+					true,
+					p_id_namespace
 				)
 				var boss_ent: MonsterEntityScript = MonsterEntityScript.from_boss_content(
 					boss_data,
@@ -280,14 +283,19 @@ static func build_deterministic_entity_id(
 	p_content_id: String,
 	p_lane: String,
 	p_seq: int,
-	p_is_boss: bool = false
+	p_is_boss: bool = false,
+	p_id_namespace: String = ""
 ) -> String:
 	var slug: String = _extract_slug(p_content_id)
 	var lane_code: String = _lane_to_code(p_lane)
 	var seed_tag: String = ("n%d" % abs(p_seed)) if p_seed < 0 else ("%d" % p_seed)
+	var ns_prefix: String = ""
+	var clean_ns: String = _extract_slug(p_id_namespace) if not p_id_namespace.strip_edges().is_empty() else ""
+	if not clean_ns.is_empty():
+		ns_prefix = "%s_" % clean_ns
 	if p_is_boss:
-		return "w%03d_s%s_boss_%s_%s_%04d" % [p_wave_number, seed_tag, slug, lane_code, p_seq]
-	return "w%03d_s%s_%s_%s_%04d" % [p_wave_number, seed_tag, slug, lane_code, p_seq]
+		return "%sw%03d_s%s_boss_%s_%s_%04d" % [ns_prefix, p_wave_number, seed_tag, slug, lane_code, p_seq]
+	return "%sw%03d_s%s_%s_%s_%04d" % [ns_prefix, p_wave_number, seed_tag, slug, lane_code, p_seq]
 
 
 static func _make_local_rng(p_wave: int, p_seed: int, p_salt: String) -> RandomNumberGenerator:
@@ -339,14 +347,21 @@ func validate() -> Dictionary:
 	if not MonsterTaxonomyScript.is_active_family(monster_family_id):
 		errors.append("INVALID_MONSTER_FAMILY:%s" % monster_family_id)
 
-	# 3. Validasi setiap entry SATU PER SATU
+	# 3. Validasi setiap entry SATU PER SATU (spawn_index unik & konsisten, ID unik, family, lane, posisi, kelas, TC)
 	var seen_entity_ids: Dictionary = {}
+	var seen_spawn_indices: Dictionary = {}
 	var actual_basic_count: int = 0
 	var actual_elite_count: int = 0
 	var actual_boss_count: int = 0
 	var actual_basic_threat: float = 0.0
 	var actual_elite_threat: float = 0.0
 	var actual_regular_threat: float = 0.0
+	var actual_lane_dist: Dictionary = {
+		MonsterEntityScript.LANE_LEFT: 0,
+		MonsterEntityScript.LANE_CENTER: 0,
+		MonsterEntityScript.LANE_RIGHT: 0
+	}
+	var boss_entry_ref: IndividualSpawnEntryScript = null
 
 	for i in range(entries.size()):
 		var raw_entry = entries[i]
@@ -360,6 +375,13 @@ func validate() -> Dictionary:
 			errors.append("ENTRY_%d_INVALID:%s" % [i, ",".join(e_errs)])
 			continue
 
+		if seen_spawn_indices.has(entry.spawn_index):
+			errors.append("DUPLICATE_SPAWN_INDEX:%d" % entry.spawn_index)
+		else:
+			seen_spawn_indices[entry.spawn_index] = true
+		if entry.spawn_index != i:
+			errors.append("INCONSISTENT_SPAWN_INDEX:%d!=%d" % [entry.spawn_index, i])
+
 		var eid: String = entry.entity_id
 		if seen_entity_ids.has(eid):
 			errors.append("DUPLICATE_MANIFEST_ENTITY_ID:%s" % eid)
@@ -369,10 +391,13 @@ func validate() -> Dictionary:
 		# Validasi 1 family per wave (Boss Dullahan wajib family skeleton yang selaras Boss Wave)
 		if entry.is_boss:
 			actual_boss_count += 1
+			boss_entry_ref = entry
 			if entry.family_id != monster_family_id:
 				errors.append("BOSS_FAMILY_MISMATCH:%s!=%s" % [entry.family_id, monster_family_id])
 			if not entry.outside_threat_budget:
 				errors.append("BOSS_COUNTED_IN_THREAT_BUDGET:%s" % eid)
+			if not is_equal_approx(entry.spawn_lateral_offset, 0.0):
+				errors.append("BOSS_LATERAL_OFFSET_MUST_BE_CENTERED:%.3f" % entry.spawn_lateral_offset)
 		else:
 			if entry.family_id != monster_family_id:
 				errors.append("CROSS_FAMILY_MONSTER_FORBIDDEN:%s(%s!=%s)" % [eid, entry.family_id, monster_family_id])
@@ -385,6 +410,7 @@ func validate() -> Dictionary:
 			else:
 				errors.append("UNEXPECTED_NON_BOSS_CLASS:%s(%s)" % [eid, entry.monster_class])
 			actual_regular_threat += entry.threat_cost
+			actual_lane_dist[entry.lane] = int(actual_lane_dist.get(entry.lane, 0)) + 1
 
 	# 4. Validasi kesesuaian hitungan ringkasan terhadap jumlah entitas aktual
 	if actual_basic_count != total_basic_count:
@@ -393,6 +419,16 @@ func validate() -> Dictionary:
 		errors.append("ELITE_COUNT_MISMATCH:%d!=%d" % [actual_elite_count, total_elite_count])
 	if actual_boss_count != boss_count:
 		errors.append("BOSS_COUNT_MISMATCH:%d!=%d" % [actual_boss_count, boss_count])
+
+	# 4B. Validasi lane_distribution terhadap jumlah monster reguler aktual per lane
+	for lane_key in MonsterEntityScript.VALID_LANES:
+		if not lane_distribution.has(lane_key):
+			errors.append("MISSING_LANE_DISTRIBUTION_KEY:%s" % lane_key)
+		else:
+			var stored_cnt: int = int(lane_distribution.get(lane_key, -1))
+			var actual_cnt: int = int(actual_lane_dist.get(lane_key, 0))
+			if stored_cnt != actual_cnt:
+				errors.append("LANE_DISTRIBUTION_MISMATCH:%s(%d!=%d)" % [lane_key, stored_cnt, actual_cnt])
 
 	# 5. Validasi paritas 90/10 Basic/Elite & rounding terhadap allocator Phase 8B/8D otoritatif
 	if WaveGeneratorScript.is_valid_mvp_wave(wave_number) and MonsterTaxonomyScript.is_active_family(monster_family_id):
@@ -406,18 +442,33 @@ func validate() -> Dictionary:
 			if actual_elite_count != exp_elite:
 				errors.append("ALLOCATOR_ELITE_COUNT_MISMATCH:%d!=%d" % [actual_elite_count, exp_elite])
 
-	# 6. Validasi aturan Boss Wave kelipatan 10
+	# 6. Validasi aturan Boss Wave kelipatan 10, threshold & mekanik katalog
 	var should_have_boss: bool = WaveGeneratorScript.is_boss_wave(wave_number)
 	if should_have_boss:
 		if actual_boss_count != 1:
 			errors.append("BOSS_WAVE_MUST_HAVE_EXACTLY_ONE_BOSS:%d" % actual_boss_count)
 		if not (boss_lane in MonsterEntityScript.VALID_LANES):
 			errors.append("INVALID_BOSS_LANE:%s" % boss_lane)
+		if is_nan(boss_spawn_threshold_ratio) or is_inf(boss_spawn_threshold_ratio) or boss_spawn_threshold_ratio <= 0.0 or boss_spawn_threshold_ratio > 1.0:
+			errors.append("INVALID_MANIFEST_BOSS_THRESHOLD_RATIO")
+		if boss_entry_ref != null:
+			if boss_entry_ref.lane != boss_lane:
+				errors.append("BOSS_LANE_MISMATCH:%s!=%s" % [boss_entry_ref.lane, boss_lane])
+			if not is_equal_approx(boss_entry_ref.boss_spawn_threshold_ratio, boss_spawn_threshold_ratio):
+				errors.append("BOSS_THRESHOLD_RATIO_MISMATCH")
+			var mc: Dictionary = boss_entry_ref.entity.mechanics_config
+			if boss_entry_ref.monster_id == Phase8BMonsterCatalogScript.ID_BOSS_DULLAHAN:
+				if not mc.has("resurrection") or not mc.has("phase_2") or not mc.has("aura"):
+					errors.append("MISSING_DULLAHAN_MECHANICS_CONFIG")
 	else:
 		if actual_boss_count != 0:
 			errors.append("NON_BOSS_WAVE_CANNOT_HAVE_BOSS:%d" % actual_boss_count)
 
-	# 7. Validasi Threat Budget usage (Boss tidak dihitung dalam Threat Budget)
+	# 7. Validasi Threat Budget usage (Basic, Elite, Total & Remainder — Boss di luar Threat Budget)
+	if is_nan(basic_threat_used) or is_inf(basic_threat_used) or absf(basic_threat_used - actual_basic_threat) > THREAT_EPSILON:
+		errors.append("BASIC_THREAT_USED_MISMATCH:%.3f!=%.3f" % [basic_threat_used, actual_basic_threat])
+	if is_nan(elite_threat_used) or is_inf(elite_threat_used) or absf(elite_threat_used - actual_elite_threat) > THREAT_EPSILON:
+		errors.append("ELITE_THREAT_USED_MISMATCH:%.3f!=%.3f" % [elite_threat_used, actual_elite_threat])
 	if is_nan(used_threat_budget) or is_inf(used_threat_budget):
 		errors.append("INVALID_USED_THREAT_BUDGET")
 	else:
@@ -426,8 +477,12 @@ func validate() -> Dictionary:
 		if used_threat_budget > total_threat_budget + THREAT_EPSILON:
 			errors.append("USED_THREAT_EXCEEDS_BUDGET:%.3f>%.3f" % [used_threat_budget, total_threat_budget])
 		var expected_rem: float = maxf(0.0, total_threat_budget - actual_regular_threat)
-		if absf(remainder_threat_budget - expected_rem) > THREAT_EPSILON:
+		if is_nan(remainder_threat_budget) or is_inf(remainder_threat_budget) or absf(remainder_threat_budget - expected_rem) > THREAT_EPSILON:
 			errors.append("REMAINDER_THREAT_MISMATCH:%.3f!=%.3f" % [remainder_threat_budget, expected_rem])
+
+	# 8. Pastikan manifest tidak menggunakan model aggregate pool
+	if get("quantity") != null or get("current_hp_pool") != null or get("max_hp_pool") != null:
+		errors.append("AGGREGATE_POOL_FIELD_ON_MANIFEST")
 
 	validation_result = {
 		"valid": errors.is_empty(),
@@ -454,6 +509,10 @@ func get_entities() -> Array:
 		if raw_entry is IndividualSpawnEntryScript and (raw_entry as IndividualSpawnEntryScript).entity != null:
 			result.append((raw_entry as IndividualSpawnEntryScript).entity)
 	return result
+
+
+func get_validation_errors() -> Array:
+	return (validation_result.get("errors", []) as Array).duplicate()
 
 
 func get_regular_entries() -> Array:

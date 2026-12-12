@@ -59,6 +59,9 @@ var active_commander_intents: Dictionary = {}
 
 # Phase 6E Fortress Damage Routing & Casualty Resolution Fields
 var enemy_groups_data: Array = []
+# M3 Individual Monster Entity Combat Fields (Single Source of Truth)
+var monster_entities_summary: Dictionary = {}
+var monster_entities_data: Array = []
 var battle_zone_pressure: Dictionary = {}
 var accumulated_pressure: Dictionary = {}
 var battle_casualties: Dictionary = {}
@@ -118,6 +121,8 @@ func _init(p_tick: int = 0, p_session_id: String = "", p_state_name: String = "I
 	buildings_data = []
 	active_repair_data = {}
 	active_construction_data = {}
+	monster_entities_summary = {}
+	monster_entities_data = []
 	resources_data = {
 		"GOLD": 150,
 		"MONSTER_CORE": 0,
@@ -173,6 +178,8 @@ func clone() -> GameStateSnapshot:
 	copy.command_history = command_history.duplicate(true)
 	copy.active_commander_intents = active_commander_intents.duplicate(true)
 	copy.enemy_groups_data = enemy_groups_data.duplicate(true)
+	copy.monster_entities_summary = monster_entities_summary.duplicate(true)
+	copy.monster_entities_data = monster_entities_data.duplicate(true)
 	copy.battle_zone_pressure = battle_zone_pressure.duplicate(true)
 	copy.accumulated_pressure = accumulated_pressure.duplicate(true)
 	copy.battle_casualties = battle_casualties.duplicate(true)
@@ -232,6 +239,8 @@ func to_dictionary() -> Dictionary:
 		"command_history": command_history.duplicate(true),
 		"active_commander_intents": active_commander_intents.duplicate(true),
 		"enemy_groups_data": enemy_groups_data.duplicate(true),
+		"monster_entities_summary": monster_entities_summary.duplicate(true),
+		"monster_entities_data": monster_entities_data.duplicate(true),
 		"battle_zone_pressure": battle_zone_pressure.duplicate(true),
 		"accumulated_pressure": accumulated_pressure.duplicate(true),
 		"battle_casualties": battle_casualties.duplicate(true),
@@ -321,6 +330,10 @@ static func from_dictionary(data: Dictionary) -> GameStateSnapshot:
 	
 	if data.has("enemy_groups_data") and data["enemy_groups_data"] is Array:
 		snapshot.enemy_groups_data = (data["enemy_groups_data"] as Array).duplicate(true)
+	if data.has("monster_entities_summary") and data["monster_entities_summary"] is Dictionary:
+		snapshot.monster_entities_summary = (data["monster_entities_summary"] as Dictionary).duplicate(true)
+	if data.has("monster_entities_data") and data["monster_entities_data"] is Array:
+		snapshot.monster_entities_data = (data["monster_entities_data"] as Array).duplicate(true)
 	if data.has("battle_zone_pressure") and data["battle_zone_pressure"] is Dictionary:
 		snapshot.battle_zone_pressure = (data["battle_zone_pressure"] as Dictionary).duplicate(true)
 	if data.has("accumulated_pressure") and data["accumulated_pressure"] is Dictionary:

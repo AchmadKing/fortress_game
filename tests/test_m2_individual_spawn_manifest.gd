@@ -55,6 +55,11 @@ func _init() -> void:
 	_run_test("test_g2_wave_99_goblin_3700_entities_and_perf", _test_g2_wave_99_goblin_3700_entities_and_perf)
 	_run_test("test_g3_wave_100_skeleton_boss_2467_entities_and_perf", _test_g3_wave_100_skeleton_boss_2467_entities_and_perf)
 
+	# GROUP H: GATE 1 HARDENING (16-POINT VALIDATOR & OWNERSHIP LIFECYCLE)
+	_run_test("test_h1_validator_checks_spawn_index_threat_breakdown_lane_dist_and_corridor", _test_h1_validator_checks_spawn_index_threat_breakdown_lane_dist_and_corridor)
+	_run_test("test_h2_mid_generation_failure_rolls_back_all_partial_ids", _test_h2_mid_generation_failure_rolls_back_all_partial_ids)
+	_run_test("test_h3_double_release_and_discarded_manifest_leave_zero_id_leaks", _test_h3_double_release_and_discarded_manifest_leave_zero_id_leaks)
+
 	print("================================================================")
 	print("M2 MANIFEST TESTS SUMMARY: %d PASSED, %d FAILED (TOTAL %d)" % [_passed, _failed, _passed + _failed])
 	print("================================================================")
@@ -557,3 +562,117 @@ func _test_g3_wave_100_skeleton_boss_2467_entities_and_perf() -> bool:
 
 	var released: int = m.release_identities()
 	return released == 2467
+
+
+# ==============================================================================
+# GROUP H: GATE 1 HARDENING (16-POINT VALIDATOR & OWNERSHIP LIFECYCLE)
+# ==============================================================================
+
+func _test_h1_validator_checks_spawn_index_threat_breakdown_lane_dist_and_corridor() -> bool:
+	var reg: ContentRegistryScript = Phase8BMonsterCatalogScript.create_populated_registry()
+
+	# 1. Spawn index tidak konsisten / duplikat
+	var m1: IndividualSpawnManifestScript = IndividualSpawnManifestScript.generate_for_wave(1, 3001, reg, {"wave_family_overrides": {1: "golem"}})
+	(m1.entries[1] as IndividualSpawnEntryScript).spawn_index = 0
+	if bool(m1.validate().get("valid", true)):
+		return false
+	m1.release_identities()
+
+	# 2. Basic threat used tidak sesuai penjumlahan aktual
+	var m2: IndividualSpawnManifestScript = IndividualSpawnManifestScript.generate_for_wave(1, 3002, reg, {"wave_family_overrides": {1: "golem"}})
+	m2.basic_threat_used += 6.0
+	if bool(m2.validate().get("valid", true)):
+		return false
+	m2.release_identities()
+
+	# 3. Elite threat used tidak sesuai penjumlahan aktual
+	var m3: IndividualSpawnManifestScript = IndividualSpawnManifestScript.generate_for_wave(1, 3003, reg, {"wave_family_overrides": {1: "golem"}})
+	m3.elite_threat_used = 0.0
+	if bool(m3.validate().get("valid", true)):
+		return false
+	m3.release_identities()
+
+	# 4. Lane distribution tidak sesuai entitas aktual
+	var m4: IndividualSpawnManifestScript = IndividualSpawnManifestScript.generate_for_wave(1, 3004, reg, {"wave_family_overrides": {1: "golem"}})
+	m4.lane_distribution[MonsterEntityScript.LANE_LEFT] = int(m4.lane_distribution[MonsterEntityScript.LANE_LEFT]) + 1
+	if bool(m4.validate().get("valid", true)):
+		return false
+	m4.release_identities()
+
+	# 5. Lateral offset di luar koridor [-44, +44]
+	var m5: IndividualSpawnManifestScript = IndividualSpawnManifestScript.generate_for_wave(1, 3005, reg, {"wave_family_overrides": {1: "golem"}})
+	var e5: IndividualSpawnEntryScript = m5.entries[0] as IndividualSpawnEntryScript
+	e5.spawn_lateral_offset = 120.0
+	e5.entity.lateral_offset = 120.0
+	if bool(m5.validate().get("valid", true)):
+		return false
+	m5.release_identities()
+
+	# 6. Spawn position in lane di luar rentang approach [0.0, 0.90]
+	var m6: IndividualSpawnManifestScript = IndividualSpawnManifestScript.generate_for_wave(1, 3006, reg, {"wave_family_overrides": {1: "golem"}})
+	var e6: IndividualSpawnEntryScript = m6.entries[0] as IndividualSpawnEntryScript
+	e6.spawn_position_in_lane = 5.0
+	e6.entity.position_in_lane = 5.0
+	if bool(m6.validate().get("valid", true)):
+		return false
+	m6.release_identities()
+
+	# 7. Boss spawn threshold mismatch
+	var m7: IndividualSpawnManifestScript = IndividualSpawnManifestScript.generate_for_wave(10, 3007, reg)
+	m7.boss_spawn_threshold_ratio = 0.25
+	if bool(m7.validate().get("valid", true)):
+		return false
+	m7.release_identities()
+	return true
+
+
+func _test_h2_mid_generation_failure_rolls_back_all_partial_ids() -> bool:
+	var reg: ContentRegistryScript = Phase8BMonsterCatalogScript.create_populated_registry()
+	# Cari ID pasti entitas ke-5 pada Wave 1 Golem seed 4040
+	var probe: IndividualSpawnManifestScript = IndividualSpawnManifestScript.generate_for_wave(1, 4040, reg, {"wave_family_overrides": {1: "golem"}})
+	if not probe.is_valid() or probe.entries.size() < 5:
+		return false
+	var target_collision_id: String = (probe.entries[4] as IndividualSpawnEntryScript).entity_id
+	probe.release_identities()
+
+	# Pre-claim ID entitas ke-5 sehingga pembuatan manifest berikutnya gagal di tengah jalan
+	var blocker: MonsterEntityScript = MonsterEntityScript.from_registry(reg, Phase8BMonsterCatalogScript.ID_GOLEM, MonsterEntityScript.LANE_LEFT, 2, target_collision_id)
+	if blocker == null or MonsterEntityScript.get_registered_id_count() != 1:
+		return false
+
+	var failed_m: IndividualSpawnManifestScript = IndividualSpawnManifestScript.generate_for_wave(1, 4040, reg, {"wave_family_overrides": {1: "golem"}})
+	if failed_m.is_valid() or failed_m.get_total_monster_count() != 0:
+		return false
+	# Seluruh 4 entitas parsial sebelumnya wajib di-rollback; hanya blocker yang boleh tetap terdaftar
+	if MonsterEntityScript.get_registered_id_count() != 1:
+		return false
+	if not blocker.is_active_owner():
+		return false
+	blocker.release_identity()
+	return MonsterEntityScript.get_registered_id_count() == 0
+
+
+func _create_and_discard_manifest(reg: ContentRegistryScript) -> int:
+	var temp_m: IndividualSpawnManifestScript = IndividualSpawnManifestScript.generate_for_wave(1, 5050, reg, {"wave_family_overrides": {1: "golem"}})
+	return temp_m.get_total_monster_count() if temp_m.is_valid() else -1
+
+
+func _test_h3_double_release_and_discarded_manifest_leave_zero_id_leaks() -> bool:
+	var reg: ContentRegistryScript = Phase8BMonsterCatalogScript.create_populated_registry()
+
+	# 1. Double release tidak menyebabkan error atau angka negatif
+	var m: IndividualSpawnManifestScript = IndividualSpawnManifestScript.generate_for_wave(1, 5051, reg, {"wave_family_overrides": {1: "golem"}})
+	var total: int = m.get_total_monster_count()
+	if not m.is_valid() or total != 31:
+		return false
+	if m.release_identities() != 31:
+		return false
+	if m.release_identities() != 0: # Double release aman = 0
+		return false
+	if MonsterEntityScript.get_registered_id_count() != 0:
+		return false
+
+	# 2. Manifest yang dibuang keluar scope (RefCounted freed tanpa explicit release) tidak membocorkan active owner ID
+	if _create_and_discard_manifest(reg) != 31:
+		return false
+	return MonsterEntityScript.get_registered_id_count() == 0

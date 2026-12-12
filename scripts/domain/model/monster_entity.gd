@@ -75,6 +75,7 @@ const VALID_COMBAT_STATES: Array[String] = [
 # Session-scoped monotonic counters + ownership registry berbasis ObjectID & token (hanya int, zero ObjectDB leak)
 static var _next_instance_seq: int = 0
 static var _next_ownership_token: int = 0
+static var _registry_generation: int = 1
 # entity_id (String) -> {"owner_instance_id": int, "token": int}
 static var _active_entity_owners: Dictionary = {}
 # entity_id (String) -> true (mencegah auto-ID mengulang ID yang pernah dipakai/dideserialisasi pada sesi ini)
@@ -83,6 +84,7 @@ static var _issued_session_ids: Dictionary = {}
 # Internal construction / ownership lifecycle flags
 var _initialized_valid: bool = false
 var _ownership_token: int = 0
+var _owner_generation: int = 0
 var _identity_released: bool = false
 
 # ==============================================================================
@@ -233,6 +235,20 @@ var target_id: String = ""
 var combat_state: String = COMBAT_APPROACHING
 var attack_cooldown: float = 0.0
 
+# M3 Individual Mechanics & Reward Settlement Runtime State (eksklusif per entitas)
+var resurrection_count: int = 0
+var max_resurrections: int = 0
+var resurrection_restore_ratio: float = 0.50
+var resurrection_chances: Array = []
+var phase_2_activated: bool = false
+var phase_2_hp_threshold: float = 0.50
+var phase_2_atk_bonus: float = 0.0
+var phase_2_aspd_bonus: float = 0.0
+var aura_config: Dictionary = {}
+var blood_drain_ratio: float = 0.0
+var hp_threshold_buffs: Array = []
+var reward_settled: bool = false
+
 
 func _init(
 	p_monster_id: String = "",
@@ -380,6 +396,7 @@ static func register_entity_id(p_id: String, p_owner: MonsterEntity = null) -> b
 	var tok: int = _next_ownership_token
 	p_owner._entity_id = p_id
 	p_owner._ownership_token = tok
+	p_owner._owner_generation = _registry_generation
 	p_owner._identity_released = false
 	_active_entity_owners[p_id] = {
 		"owner_instance_id": p_owner.get_instance_id(),
@@ -430,6 +447,7 @@ static func generate_unique_id(p_prefix: String = "monster") -> String:
 static func reset_id_registry_for_testing() -> void:
 	_next_instance_seq = 0
 	_next_ownership_token = 0
+	_registry_generation += 1
 	_active_entity_owners.clear()
 	_issued_session_ids.clear()
 
@@ -458,6 +476,7 @@ static func _acquire_entity_id(p_explicit_id: String, p_auto_prefix: String, p_o
 
 func _revoke_ownership() -> void:
 	_ownership_token = 0
+	_owner_generation = 0
 	_identity_released = true
 	_initialized_valid = false
 	current_hp = 0
@@ -469,10 +488,9 @@ func _revoke_ownership() -> void:
 
 
 ## Mengecek apakah instance ini masih merupakan pemilik sah dan satu-satunya atas entity_id-nya.
+## O(1) generation-checked ownership (ekivalen penuh dengan registry aktif tanpa lookup Dictionary per tick).
 func is_active_owner() -> bool:
-	if _identity_released or _ownership_token <= 0 or _entity_id.is_empty():
-		return false
-	return _get_live_owner(_entity_id) == self
+	return (not _identity_released) and _ownership_token > 0 and _owner_generation == _registry_generation and (not _entity_id.is_empty())
 
 
 ## Melepaskan kepemilikan ID secara atomik dan menonaktifkan instance ini sehingga
@@ -691,6 +709,7 @@ func initialize_from_enemy_content(
 	_traits = _copy_string_array(data.traits)
 	_trait_definitions = _copy_dict_array(data.trait_definitions)
 	_mechanics_config = {}
+	_configure_enemy_mechanics_from_traits(_trait_definitions)
 
 	_reset_runtime_state(clean_lane, int(approach_raw), p_arrival_delay_ticks)
 	_initialized_valid = true
@@ -773,6 +792,7 @@ func initialize_from_boss_content(
 	_traits = _copy_string_array(data.traits)
 	_trait_definitions = []
 	_mechanics_config = data.mechanics_config.duplicate(true)
+	_configure_boss_mechanics(_mechanics_config)
 
 	_reset_runtime_state(clean_lane, int(approach_raw), p_arrival_delay_ticks)
 	_initialized_valid = true
@@ -799,6 +819,61 @@ func _reset_runtime_state(p_lane: String, p_approach_distance: int, p_arrival_de
 	target_id = ""
 	combat_state = COMBAT_IDLE if arrival_delay_ticks > 0 else COMBAT_APPROACHING
 	attack_cooldown = 0.0
+	resurrection_count = 0
+	phase_2_activated = false
+	reward_settled = false
+
+
+func _configure_enemy_mechanics_from_traits(p_defs: Array) -> void:
+	aura_config = {}
+	blood_drain_ratio = 0.0
+	hp_threshold_buffs = []
+	max_resurrections = 0
+	resurrection_restore_ratio = 0.50
+	resurrection_chances = []
+	phase_2_hp_threshold = 0.50
+	phase_2_atk_bonus = 0.0
+	phase_2_aspd_bonus = 0.0
+	for item in p_defs:
+		if not (item is Dictionary):
+			continue
+		var td: Dictionary = item as Dictionary
+		var kind: String = str(td.get("kind", "")).strip_edges().to_upper()
+		match kind:
+			"AURA":
+				aura_config = td.duplicate(true)
+			"RESURRECTION":
+				max_resurrections = int(td.get("max_resurrections", 0))
+				resurrection_restore_ratio = float(td.get("restore_hp_ratio", 0.50))
+				resurrection_chances = (td.get("chances", [1.0]) as Array).duplicate(true)
+			"ON_HIT_LIFESTEAL":
+				blood_drain_ratio = float(td.get("heal_ratio_of_actual_damage", 0.0))
+			"HP_THRESHOLD_BUFF":
+				hp_threshold_buffs.append(td.duplicate(true))
+
+
+func _configure_boss_mechanics(p_mc: Dictionary) -> void:
+	aura_config = {}
+	blood_drain_ratio = 0.0
+	hp_threshold_buffs = []
+	max_resurrections = 0
+	resurrection_restore_ratio = 0.50
+	resurrection_chances = []
+	phase_2_hp_threshold = 0.50
+	phase_2_atk_bonus = 0.0
+	phase_2_aspd_bonus = 0.0
+	if p_mc.has("resurrection") and p_mc["resurrection"] is Dictionary:
+		var r_cfg: Dictionary = p_mc["resurrection"] as Dictionary
+		max_resurrections = int(r_cfg.get("max_resurrections", 0))
+		resurrection_restore_ratio = float(r_cfg.get("restore_hp_ratio", 0.50))
+		resurrection_chances = (r_cfg.get("chances", [1.0]) as Array).duplicate(true)
+	if p_mc.has("phase_2") and p_mc["phase_2"] is Dictionary:
+		var p2_cfg: Dictionary = p_mc["phase_2"] as Dictionary
+		phase_2_hp_threshold = float(p2_cfg.get("hp_threshold_ratio", 0.50))
+		phase_2_atk_bonus = float(p2_cfg.get("atk_bonus", 0.0))
+		phase_2_aspd_bonus = float(p2_cfg.get("aspd_bonus", 0.0))
+	if p_mc.has("aura") and p_mc["aura"] is Dictionary:
+		aura_config = (p_mc["aura"] as Dictionary).duplicate(true)
 
 
 # ==============================================================================
@@ -850,7 +925,10 @@ func get_runtime_state_snapshot() -> Dictionary:
 		"target_kind": target_kind,
 		"target_id": target_id,
 		"combat_state": combat_state,
-		"attack_cooldown": attack_cooldown
+		"attack_cooldown": attack_cooldown,
+		"resurrection_count": resurrection_count,
+		"phase_2_activated": phase_2_activated,
+		"reward_settled": reward_settled
 	}
 
 
@@ -877,6 +955,320 @@ func apply_damage(amount: int, p_tick: int = -1) -> int:
 	if current_hp == 0:
 		mark_dead(p_tick)
 	return actual_damage
+
+
+## OPTION A (LOCKED): Menerapkan damage individual di mana excess damage DIBUANG.
+## Menolak damage non-finite (NaN/Inf), <= 0, atau saat entitas sudah mati/non-owner.
+func apply_damage_option_a(incoming_damage: Variant, p_tick: int = -1) -> Dictionary:
+	if not _initialized_valid or not is_active_owner() or is_dead():
+		return {
+			"actual_damage": 0,
+			"discarded_excess": 0,
+			"killed": is_dead()
+		}
+	if not _is_finite_number(incoming_damage):
+		return {
+			"actual_damage": 0,
+			"discarded_excess": 0,
+			"killed": false
+		}
+	var dmg_int: int = int(floor(float(incoming_damage)))
+	if dmg_int <= 0:
+		return {
+			"actual_damage": 0,
+			"discarded_excess": 0,
+			"killed": false
+		}
+	var actual_damage: int = mini(dmg_int, current_hp)
+	var discarded_excess: int = maxi(0, dmg_int - actual_damage)
+	current_hp = maxi(0, current_hp - actual_damage)
+	if current_hp == 0:
+		mark_dead(p_tick)
+	return {
+		"actual_damage": actual_damage,
+		"discarded_excess": discarded_excess,
+		"killed": is_dead()
+	}
+
+
+## Menerapkan damage dengan OPTION A (excess damage dibuang) sekaligus memproses
+## mekanik individual (Skeleton Knight resurrection, Dullahan resurrection & Phase 2).
+## Resurrection TIDAK menandai final death dan TIDAK mengklaim reward.
+func apply_damage_with_mechanics(
+	incoming_damage: Variant,
+	seed_val: int = 42,
+	roll_index: int = 0,
+	p_tick: int = -1
+) -> Dictionary:
+	if not _initialized_valid or not is_active_owner() or is_dead():
+		return {
+			"actual_damage": 0,
+			"discarded_excess": 0,
+			"resurrected": false,
+			"resurrection_count": resurrection_count,
+			"phase_2_triggered_now": false,
+			"phase_2_activated": phase_2_activated,
+			"defeated": is_dead()
+		}
+	if not _is_finite_number(incoming_damage):
+		return {
+			"actual_damage": 0,
+			"discarded_excess": 0,
+			"resurrected": false,
+			"resurrection_count": resurrection_count,
+			"phase_2_triggered_now": false,
+			"phase_2_activated": phase_2_activated,
+			"defeated": false
+		}
+	var dmg_int: int = int(floor(float(incoming_damage)))
+	if dmg_int <= 0:
+		return {
+			"actual_damage": 0,
+			"discarded_excess": 0,
+			"resurrected": false,
+			"resurrection_count": resurrection_count,
+			"phase_2_triggered_now": false,
+			"phase_2_activated": phase_2_activated,
+			"defeated": false
+		}
+
+	var actual_damage: int = mini(dmg_int, current_hp)
+	var discarded_excess: int = maxi(0, dmg_int - actual_damage)
+	current_hp = maxi(0, current_hp - actual_damage)
+
+	var resurrected: bool = false
+	var phase_2_now: bool = false
+
+	if current_hp <= 0:
+		current_hp = 0
+		if resurrection_count < max_resurrections:
+			var chance: float = 1.0
+			if resurrection_count < resurrection_chances.size():
+				chance = clampf(float(resurrection_chances[resurrection_count]), 0.0, 1.0)
+			var roll: float = _deterministic_roll(seed_val, _entity_id + "_revive", resurrection_count * 31 + roll_index)
+			if chance >= 1.0 or roll < chance:
+				resurrection_count += 1
+				current_hp = maxi(1, int(floor(float(_max_hp) * resurrection_restore_ratio)))
+				is_alive = true
+				death_tick = -1
+				resurrected = true
+			else:
+				mark_dead(p_tick)
+		else:
+			mark_dead(p_tick)
+
+	# Evaluasi Dullahan Phase 2 (sekali aktif saat HP < 50% Max HP & masih hidup, tidak pernah stack)
+	if is_entity_alive() and (not phase_2_activated) and (phase_2_atk_bonus > 0.0 or phase_2_aspd_bonus > 0.0):
+		if get_hp_ratio() < phase_2_hp_threshold:
+			phase_2_activated = true
+			phase_2_now = true
+
+	return {
+		"actual_damage": actual_damage,
+		"discarded_excess": discarded_excess,
+		"resurrected": resurrected,
+		"resurrection_count": resurrection_count,
+		"phase_2_triggered_now": phase_2_now,
+		"phase_2_activated": phase_2_activated,
+		"defeated": is_dead()
+	}
+
+
+## Blood Drain individual (Bloodwing Bat): heal hanya HP entitas ini sendiri
+## sebesar 100% actual post-mitigation damage yang dihasilkan entitas ini sendiri.
+func apply_blood_drain(actual_post_mitigation_damage: int) -> int:
+	if blood_drain_ratio <= 0.0 or actual_post_mitigation_damage <= 0 or is_dead():
+		return 0
+	var heal_raw: int = int(floor(float(actual_post_mitigation_damage) * blood_drain_ratio))
+	if heal_raw <= 0:
+		return 0
+	var before_hp: int = current_hp
+	current_hp = mini(_max_hp, current_hp + heal_raw)
+	return current_hp - before_hp
+
+
+## Menghitung stat tempur efektif entitas individual secara deterministik:
+## - Orc Berserker (HP <= 50%: +50% ATK/DEF/ASPD)
+## - Crystal Golem (HP >= 75%: +50% DEF/MDEF)
+## - Dullahan Phase 2 (HP < 50%: +25% ATK, +15% ASPD)
+## - Family Auras (Goblin Warlord & Dullahan) dari sumber aura hidup pada area/lane sama.
+func get_effective_combat_stats(aura_sources: Array = []) -> Dictionary:
+	var atk_mult: float = 1.0
+	var def_mult: float = 1.0
+	var mdef_mult: float = 1.0
+	var aspd_mult: float = 1.0
+
+	var hp_ratio: float = get_hp_ratio()
+	var alive_now: bool = is_entity_alive()
+
+	for buff in hp_threshold_buffs:
+		if not (buff is Dictionary):
+			continue
+		var b: Dictionary = buff as Dictionary
+		var cond: String = str(b.get("condition", "")).to_upper()
+		var thresh: float = float(b.get("hp_threshold_ratio", 0.50))
+		var active: bool = false
+		match cond:
+			"HP_LTE":
+				active = alive_now and (hp_ratio <= thresh + 0.0001)
+			"HP_LT":
+				active = alive_now and (hp_ratio < thresh)
+			"HP_GTE":
+				active = alive_now and (hp_ratio >= thresh - 0.0001)
+			"HP_GT":
+				active = alive_now and (hp_ratio > thresh)
+		if active:
+			atk_mult += float(b.get("atk_bonus", 0.0))
+			def_mult += float(b.get("def_bonus", 0.0))
+			mdef_mult += float(b.get("mdef_bonus", 0.0))
+			aspd_mult += float(b.get("aspd_bonus", 0.0))
+
+	if phase_2_activated:
+		atk_mult += phase_2_atk_bonus
+		aspd_mult += phase_2_aspd_bonus
+
+	var applied_aura_ids: Dictionary = {}
+	for other in aura_sources:
+		if not (other is MonsterEntity):
+			continue
+		var src: MonsterEntity = other as MonsterEntity
+		if not src.has_active_aura():
+			continue
+		var ac: Dictionary = src.aura_config
+		var aura_id: String = str(ac.get("trait_id", src.entity_id))
+		if applied_aura_ids.has(aura_id):
+			continue
+		if bool(ac.get("exclude_self", true)) and src == self:
+			continue
+		var target_fam: String = str(ac.get("target_family", "")).strip_edges().to_lower()
+		if target_fam.is_empty() or _family_id != target_fam:
+			continue
+		var target_classes: Array = ac.get("target_classes", [])
+		if not target_classes.is_empty() and not (_monster_class in target_classes):
+			continue
+		var same_area: bool = (src.tactical_zone == tactical_zone) or (src.lane == lane and src.tactical_zone > 0 and tactical_zone > 0)
+		if not same_area:
+			continue
+		applied_aura_ids[aura_id] = true
+		atk_mult += float(ac.get("atk_bonus", 0.0))
+		def_mult += float(ac.get("def_bonus", 0.0))
+		mdef_mult += float(ac.get("mdef_bonus", 0.0))
+		aspd_mult += float(ac.get("aspd_bonus", 0.0))
+
+	return {
+		"atk": int(round(float(_atk) * atk_mult)),
+		"def": int(round(float(_def) * def_mult)),
+		"mdef": int(round(float(_mdef) * mdef_mult)),
+		"aspd": snappedf(_attack_speed * aspd_mult, 0.001),
+		"atk_multiplier": atk_mult,
+		"def_multiplier": def_mult,
+		"mdef_multiplier": mdef_mult,
+		"aspd_multiplier": aspd_mult,
+		"active_auras": applied_aura_ids.keys()
+	}
+
+
+func has_active_aura() -> bool:
+	return is_entity_alive() and (not aura_config.is_empty())
+
+
+## Jalur zero-allocation untuk menghitung attack pressure efektif per entitas pada hot loop Wave 99/100.
+## Identik secara matematis dengan get_effective_combat_stats(aura_sources) untuk atk & aspd.
+func compute_effective_pressure_fast(aura_sources: Array) -> int:
+	var atk_mult: float = 1.0
+	var aspd_mult: float = 1.0
+	if phase_2_activated:
+		atk_mult += phase_2_atk_bonus
+		aspd_mult += phase_2_aspd_bonus
+	if not hp_threshold_buffs.is_empty():
+		var ratio: float = float(current_hp) / float(_max_hp) if _max_hp > 0 else 0.0
+		for buff in hp_threshold_buffs:
+			var cond: String = str(buff.get("condition", ""))
+			var thr: float = float(buff.get("hp_threshold_ratio", 0.0))
+			var active: bool = (ratio <= thr + 0.0001) if cond == "HP_LTE" else ((ratio >= thr - 0.0001) if cond == "HP_GTE" else false)
+			if active:
+				atk_mult += float(buff.get("atk_bonus", 0.0))
+				aspd_mult += float(buff.get("aspd_bonus", 0.0))
+	if not aura_sources.is_empty():
+		var applied_single_id: String = ""
+		for other in aura_sources:
+			var src: MonsterEntity = other as MonsterEntity
+			if src == null or not src.is_alive or src.current_hp <= 0 or src.aura_config.is_empty():
+				continue
+			var ac: Dictionary = src.aura_config
+			var aura_id: String = str(ac.get("trait_id", src._entity_id))
+			if aura_id == applied_single_id:
+				continue
+			if bool(ac.get("exclude_self", true)) and src == self:
+				continue
+			if _family_id != str(ac.get("target_family", "")):
+				continue
+			var target_classes: Array = ac.get("target_classes", [])
+			if not target_classes.is_empty() and not (_monster_class in target_classes):
+				continue
+			if src.tactical_zone != tactical_zone and not (src.lane == lane and src.tactical_zone > 0 and tactical_zone > 0):
+				continue
+			applied_single_id = aura_id
+			atk_mult += float(ac.get("atk_bonus", 0.0))
+			aspd_mult += float(ac.get("aspd_bonus", 0.0))
+	var eff_atk: int = int(round(float(_atk) * atk_mult))
+	var eff_aspd: float = snappedf(_attack_speed * aspd_mult, 0.001)
+	return maxi(1, int(ceil(float(eff_atk) * eff_aspd)))
+
+
+func has_combat_mechanics() -> bool:
+	return max_resurrections > 0 or phase_2_atk_bonus > 0.0 or phase_2_aspd_bonus > 0.0
+
+
+## Remaining Threat aktual entitas individual ini (Boss luar Threat Budget = 0.0).
+func get_remaining_threat() -> float:
+	if _outside_threat_budget or is_dead():
+		return 0.0
+	return _threat_cost
+
+
+## Mengklaim reward kematian TEPAT SATU KALI setelah entitas benar-benar mati final.
+## Tidak pernah memberi reward saat hidup, saat resurrect, atau lebih dari sekali.
+func claim_death_reward_once() -> Dictionary:
+	if not _initialized_valid or not is_active_owner():
+		return {"claimed": false}
+	if is_entity_alive() or reward_settled:
+		return {"claimed": false}
+	reward_settled = true
+	return {
+		"claimed": true,
+		"entity_id": _entity_id,
+		"monster_id": _monster_id,
+		"monster_class": _monster_class,
+		"is_boss": _is_boss,
+		"core_type": _monster_core_type,
+		"material_id": _monster_material_id
+	}
+
+
+func get_front_tactical_zone_for_lane() -> int:
+	match lane:
+		LANE_LEFT:
+			return 1
+		LANE_RIGHT:
+			return 3
+		_:
+			return 2
+
+
+func get_rear_tactical_zone_for_lane() -> int:
+	match lane:
+		LANE_LEFT:
+			return 4
+		LANE_RIGHT:
+			return 6
+		_:
+			return 5
+
+
+static func _deterministic_roll(seed_val: int, salt: String, index_val: int) -> float:
+	var h: int = abs(("%d|%s|%d" % [seed_val, salt, index_val]).hash())
+	return float(h % 10000) / 10000.0
 
 
 func get_remaining_hp() -> int:
@@ -1106,6 +1498,18 @@ func _copy_fields_to(copy: MonsterEntity) -> void:
 	copy.target_id = target_id
 	copy.combat_state = combat_state
 	copy.attack_cooldown = attack_cooldown
+	copy.resurrection_count = resurrection_count
+	copy.max_resurrections = max_resurrections
+	copy.resurrection_restore_ratio = resurrection_restore_ratio
+	copy.resurrection_chances = resurrection_chances.duplicate(true)
+	copy.phase_2_activated = phase_2_activated
+	copy.phase_2_hp_threshold = phase_2_hp_threshold
+	copy.phase_2_atk_bonus = phase_2_atk_bonus
+	copy.phase_2_aspd_bonus = phase_2_aspd_bonus
+	copy.aura_config = aura_config.duplicate(true)
+	copy.blood_drain_ratio = blood_drain_ratio
+	copy.hp_threshold_buffs = hp_threshold_buffs.duplicate(true)
+	copy.reward_settled = reward_settled
 
 
 func to_dictionary() -> Dictionary:
@@ -1148,7 +1552,10 @@ func to_dictionary() -> Dictionary:
 		"target_kind": target_kind,
 		"target_id": target_id,
 		"combat_state": combat_state,
-		"attack_cooldown": attack_cooldown
+		"attack_cooldown": attack_cooldown,
+		"resurrection_count": resurrection_count,
+		"phase_2_activated": phase_2_activated,
+		"reward_settled": reward_settled
 	}
 
 
@@ -1385,6 +1792,13 @@ static func from_dictionary_validated(dict: Dictionary) -> Dictionary:
 	ent.target_id = "" if ent.target_kind == TARGET_NONE else str(dict.get("target_id", "")).strip_edges()
 	ent.combat_state = str(dict["combat_state"])
 	ent.attack_cooldown = float(dict.get("attack_cooldown", 0.0))
+	if ent._is_boss:
+		ent._configure_boss_mechanics(ent._mechanics_config)
+	else:
+		ent._configure_enemy_mechanics_from_traits(ent._trait_definitions)
+	ent.resurrection_count = maxi(0, int(dict.get("resurrection_count", 0)))
+	ent.phase_2_activated = bool(dict.get("phase_2_activated", false))
+	ent.reward_settled = bool(dict.get("reward_settled", false))
 	ent._initialized_valid = true
 
 	if not ent.validate_invariants():

@@ -12,6 +12,10 @@ extends RefCounted
 const MonsterEntityScript = preload("res://scripts/domain/model/monster_entity.gd")
 const MonsterTaxonomyScript = preload("res://scripts/domain/content/monster_taxonomy.gd")
 
+const LANE_CORRIDOR_HALF_WIDTH: float = 44.0
+const APPROACH_POSITION_MIN: float = 0.0
+const APPROACH_POSITION_MAX: float = 0.90
+
 var spawn_index: int = 0
 var entity: MonsterEntityScript = null
 
@@ -91,8 +95,18 @@ func validate() -> Dictionary:
 		errors.append("INVALID_ARRIVAL_DELAY_TICKS")
 	if is_nan(spawn_position_in_lane) or is_inf(spawn_position_in_lane):
 		errors.append("INVALID_SPAWN_POSITION_IN_LANE")
+	elif spawn_position_in_lane < APPROACH_POSITION_MIN - 0.0001 or spawn_position_in_lane > APPROACH_POSITION_MAX + 0.0001:
+		errors.append("OUT_OF_BOUNDS_SPAWN_POSITION_IN_LANE:%.3f" % spawn_position_in_lane)
+	elif not is_equal_approx(spawn_position_in_lane, entity.position_in_lane):
+		errors.append("SPAWN_POSITION_IN_LANE_MISMATCH")
+
 	if is_nan(spawn_lateral_offset) or is_inf(spawn_lateral_offset):
 		errors.append("INVALID_SPAWN_LATERAL_OFFSET")
+	elif spawn_lateral_offset < -LANE_CORRIDOR_HALF_WIDTH - 0.0001 or spawn_lateral_offset > LANE_CORRIDOR_HALF_WIDTH + 0.0001:
+		errors.append("OUT_OF_BOUNDS_SPAWN_LATERAL_OFFSET:%.3f" % spawn_lateral_offset)
+	elif not is_equal_approx(spawn_lateral_offset, entity.lateral_offset):
+		errors.append("SPAWN_LATERAL_OFFSET_MISMATCH")
+
 	if is_boss != entity.is_boss:
 		errors.append("IS_BOSS_MISMATCH")
 	if outside_threat_budget != entity.outside_threat_budget:
@@ -103,10 +117,14 @@ func validate() -> Dictionary:
 		errors.append("BOSS_MUST_BE_OUTSIDE_THREAT_BUDGET")
 	if is_boss and not is_equal_approx(threat_cost, 0.0):
 		errors.append("BOSS_MANIFEST_THREAT_COST_MUST_BE_ZERO")
+	if is_boss and (is_nan(boss_spawn_threshold_ratio) or is_inf(boss_spawn_threshold_ratio) or boss_spawn_threshold_ratio <= 0.0 or boss_spawn_threshold_ratio > 1.0):
+		errors.append("INVALID_BOSS_SPAWN_THRESHOLD_RATIO")
 	if not is_boss and threat_cost <= 0.0:
 		errors.append("REGULAR_MONSTER_MUST_HAVE_POSITIVE_THREAT_COST")
 
-	# Pastikan tidak ada properti agregat pada entitas
+	# Pastikan tidak ada properti agregat pada entry maupun entitas
+	if get("quantity") != null or get("current_hp_pool") != null or get("max_hp_pool") != null:
+		errors.append("AGGREGATE_POOL_FIELD_ON_ENTRY")
 	if entity.get("quantity") != null or entity.get("current_hp_pool") != null or entity.get("max_hp_pool") != null:
 		errors.append("AGGREGATE_POOL_FIELD_DETECTED")
 
