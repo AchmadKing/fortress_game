@@ -7,15 +7,19 @@ extends RefCounted
 ## Prinsip Arsitektur (LOCKED):
 ## - Setiap instance merepresentasikan TEPAT SATU monster individual.
 ## - Tidak memiliki `quantity` maupun shared `current_hp_pool`.
-## - Memisahkan data statis (disalin read-only dari Monster Catalog / ContentRegistry)
-##   dari runtime state (HP, posisi, lane, movement, target, combat state, alive/dead)
-##   yang dimiliki secara independen oleh masing-masing instance.
+## - Setiap instance memiliki `entity_id` unik yang dijaga oleh session ID registry
+##   sehingga ID otomatis, ID eksplisit, clone, dan deserialisasi tidak pernah bertabrakan.
+## - Data statis dari Monster Catalog disimpan terpisah di backing fields privat (`_...`)
+##   dan diekspos melalui getter-only properties (dengan defensive deep-copy untuk Array/Dictionary).
+##   Catatan jujur GDScript 4: GDScript tidak menerapkan compile-time private access pada backing
+##   fields berawalan `_`, sehingga perlindungan penuh mengikuti pola getter-only public API +
+##   detached immutable-by-convention.
 ## - Bebas dari dependensi Node, SceneTree, UI, visual, maupun file I/O.
 ##
 ## Catatan Ruang Lingkup M1:
 ## - Tidak mengimplementasikan ulang trait combat khusus (resurrection, aura, phase 2)
 ##   maupun kebijakan overflow damage (dipisahkan untuk pembahasan desain sebelum M3).
-## - Menyimpan metadata trait/mechanics dari katalog secara read-only untuk kompatibilitas M2–M3.
+## - Menyimpan metadata trait/mechanics dari katalog secara terpisah (detached) untuk kompatibilitas M2–M3.
 
 const MonsterTaxonomyScript = preload("res://scripts/domain/content/monster_taxonomy.gd")
 const EnemyContentDataScript = preload("res://scripts/domain/content/enemy_content_data.gd")
@@ -68,42 +72,134 @@ const VALID_COMBAT_STATES: Array[String] = [
 	COMBAT_DEAD
 ]
 
-# Monotonic sequence counter untuk menjamin Unique ID bebas tabrakan antar-instance
+# Session-scoped monotonic counter + registry ID aktif/terpakai untuk menjamin keunikan
 static var _next_instance_seq: int = 0
+static var _registered_entity_ids: Dictionary = {}
+
+# Internal construction / lifecycle flags
+var _initialized_valid: bool = false
 
 # ==============================================================================
-# 1. IDENTITAS UNIK INSTANCE
+# 1. IDENTITAS UNIK INSTANCE (BACKING PRIVAT + PUBLIC GETTER-ONLY)
 # ==============================================================================
-var entity_id: String = ""
+var _entity_id: String = ""
+var entity_id: String:
+	get:
+		return _entity_id
 
 # ==============================================================================
-# 2. DATA STATIS MONSTER (DISALIN DARI MONSTER CATALOG — TIDAK MEMUTASI KATALOG)
+# 2. DATA STATIS MONSTER (DETACHED DARI CATALOG — GETTER-ONLY + DEFENSIVE COPY)
 # ==============================================================================
-var monster_id: String = ""
-var display_name: String = ""
-var family_id: String = ""
-var monster_type: String = ""
-var monster_class: String = MonsterTaxonomyScript.CLASS_BASIC
-var movement_domain: String = MonsterTaxonomyScript.MOVEMENT_GROUND
-var is_boss: bool = false
+var _monster_id: String = ""
+var monster_id: String:
+	get:
+		return _monster_id
 
-var max_hp: int = 1
-var atk: int = 0
-var def: int = 0
-var mdef: int = 0
-var attack_speed: float = 1.0
-var attack_range: int = 1
-var move_speed_ticks: int = 1
-var threat_cost: float = 1.0
-var outside_threat_budget: bool = false
-var target_priority: String = MonsterTaxonomyScript.TARGET_NEAREST_UNIT_IN_LANE_THEN_WALL
+var _display_name: String = ""
+var display_name: String:
+	get:
+		return _display_name
 
-# Metadata katalog yang dipertahankan untuk kompatibilitas migrasi M2–M3 (belum dieksekusi di M1)
-var monster_core_type: String = MonsterTaxonomyScript.CORE_BASIC
-var monster_material_id: String = ""
-var traits: Array[String] = []
-var trait_definitions: Array[Dictionary] = []
-var mechanics_config: Dictionary = {}
+var _family_id: String = ""
+var family_id: String:
+	get:
+		return _family_id
+
+var _monster_type: String = ""
+var monster_type: String:
+	get:
+		return _monster_type
+
+var _monster_class: String = MonsterTaxonomyScript.CLASS_BASIC
+var monster_class: String:
+	get:
+		return _monster_class
+
+var _movement_domain: String = MonsterTaxonomyScript.MOVEMENT_GROUND
+var movement_domain: String:
+	get:
+		return _movement_domain
+
+var _is_boss: bool = false
+var is_boss: bool:
+	get:
+		return _is_boss
+
+var _max_hp: int = 1
+var max_hp: int:
+	get:
+		return _max_hp
+
+var _atk: int = 0
+var atk: int:
+	get:
+		return _atk
+
+var _def: int = 0
+var def: int:
+	get:
+		return _def
+
+var _mdef: int = 0
+var mdef: int:
+	get:
+		return _mdef
+
+var _attack_speed: float = 1.0
+var attack_speed: float:
+	get:
+		return _attack_speed
+
+var _attack_range: int = 1
+var attack_range: int:
+	get:
+		return _attack_range
+
+var _move_speed_ticks: int = 1
+var move_speed_ticks: int:
+	get:
+		return _move_speed_ticks
+
+var _threat_cost: float = 1.0
+var threat_cost: float:
+	get:
+		return _threat_cost
+
+var _outside_threat_budget: bool = false
+var outside_threat_budget: bool:
+	get:
+		return _outside_threat_budget
+
+var _target_priority: String = MonsterTaxonomyScript.TARGET_NEAREST_UNIT_IN_LANE_THEN_WALL
+var target_priority: String:
+	get:
+		return _target_priority
+
+var _monster_core_type: String = MonsterTaxonomyScript.CORE_BASIC
+var monster_core_type: String:
+	get:
+		return _monster_core_type
+
+var _monster_material_id: String = ""
+var monster_material_id: String:
+	get:
+		return _monster_material_id
+
+# Metadata katalog untuk kompatibilitas migrasi M2–M3 (getter selalu mengembalikan deep copy)
+var _traits: Array[String] = []
+var traits: Array[String]:
+	get:
+		return _copy_string_array(_traits)
+
+var _trait_definitions: Array[Dictionary] = []
+var trait_definitions: Array[Dictionary]:
+	get:
+		return _copy_dict_array(_trait_definitions)
+
+var _mechanics_config: Dictionary = {}
+var mechanics_config: Dictionary:
+	get:
+		return _mechanics_config.duplicate(true)
 
 # ==============================================================================
 # 3. RUNTIME STATE INDIVIDUAL (MILIK EKSKLUSIF INSTANCE INI)
@@ -141,55 +237,141 @@ func _init(
 	p_attack_speed: float = 1.0,
 	p_attack_range: int = 1,
 	p_lane: String = LANE_CENTER,
-	p_entity_id: String = ""
+	p_entity_id: String = "",
+	p_defer_identity: bool = false
 ) -> void:
-	monster_id = p_monster_id.strip_edges()
-	var clean_id: String = p_entity_id.strip_edges()
-	entity_id = clean_id if not clean_id.is_empty() else generate_unique_id(monster_id)
+	if p_defer_identity:
+		# Jalur internal untuk static factory agar validasi berjalan sebelum alokasi ID.
+		_initialized_valid = false
+		return
 
-	max_hp = maxi(1, p_max_hp)
-	current_hp = max_hp
-	atk = maxi(0, p_atk)
-	def = maxi(0, p_def)
-	mdef = maxi(0, p_mdef)
-	attack_speed = p_attack_speed if (not is_nan(p_attack_speed) and not is_inf(p_attack_speed) and p_attack_speed > 0.0) else 1.0
-	attack_range = maxi(1, p_attack_range)
-	move_speed_ticks = 1
-	ticks_until_advance = move_speed_ticks
+	var clean_mid: String = p_monster_id.strip_edges()
+	var clean_lane: String = p_lane.strip_edges().to_upper()
+	var numeric_ok: bool = (
+		not clean_mid.is_empty()
+		and p_max_hp > 0
+		and p_atk >= 0
+		and p_def >= 0
+		and p_mdef >= 0
+		and not is_nan(p_attack_speed)
+		and not is_inf(p_attack_speed)
+		and p_attack_speed > 0.0
+		and p_attack_range >= 1
+		and (clean_lane in VALID_LANES)
+	)
+	if not numeric_ok:
+		_initialized_valid = false
+		return
 
-	lane = _sanitize_lane(p_lane)
-	tactical_zone = 0
-	approach_distance = 2
-	position_in_lane = 0.0
-	lateral_offset = 0.0
-	arrival_delay_ticks = 0
-	at_wall = false
+	var resolved_id: String = _acquire_entity_id(p_entity_id, clean_mid)
+	if resolved_id.is_empty():
+		_initialized_valid = false
+		return
 
-	is_alive = true
-	death_tick = -1
-	movement_state = MOVE_ADVANCING
-	target_kind = TARGET_NONE
-	target_id = ""
-	combat_state = COMBAT_APPROACHING
-	attack_cooldown = 0.0
+	_entity_id = resolved_id
+	_monster_id = clean_mid
+	_max_hp = p_max_hp
+	_atk = p_atk
+	_def = p_def
+	_mdef = p_mdef
+	_attack_speed = p_attack_speed
+	_attack_range = p_attack_range
+	_move_speed_ticks = 1
+	_threat_cost = 1.0
+	_outside_threat_budget = false
+	_target_priority = MonsterTaxonomyScript.TARGET_NEAREST_UNIT_IN_LANE_THEN_WALL
+	_monster_core_type = MonsterTaxonomyScript.CORE_BASIC
+	_monster_material_id = ""
+	_traits = []
+	_trait_definitions = []
+	_mechanics_config = {}
 
-	traits = []
-	trait_definitions = []
-	mechanics_config = {}
+	_reset_runtime_state(clean_lane, 2, 0)
+	_initialized_valid = true
 
 
 # ==============================================================================
-# UNIQUE ID GENERATOR (DETERMINISTIK & BEBAS TABRAKAN)
+# UNIQUE ID REGISTRY & GENERATOR (DETERMINISTIK & ANTI-TABRAKAN)
 # ==============================================================================
 
+## Memvalidasi format ID eksplisit:
+## - Tidak boleh kosong atau hanya spasi.
+## - Tidak boleh memiliki whitespace di awal/akhir/tengah.
+## - Hanya mengizinkan karakter aman [A-Za-z0-9_.-] (kompatibel dengan ID manifest M2).
+static func is_valid_explicit_id(p_id: String) -> bool:
+	if p_id.is_empty():
+		return false
+	if p_id.strip_edges() != p_id:
+		return false
+	for i in range(p_id.length()):
+		var ch: String = p_id.substr(i, 1)
+		var code: int = ch.unicode_at(0)
+		var is_upper: bool = (code >= 65 and code <= 90)
+		var is_lower: bool = (code >= 97 and code <= 122)
+		var is_digit: bool = (code >= 48 and code <= 57)
+		var is_punct: bool = (ch == "_" or ch == "-" or ch == ".")
+		if not (is_upper or is_lower or is_digit or is_punct):
+			return false
+	return true
+
+
+static func is_entity_id_registered(p_id: String) -> bool:
+	return _registered_entity_ids.has(p_id)
+
+
+static func get_registered_id_count() -> int:
+	return _registered_entity_ids.size()
+
+
+## Mendaftarkan ID eksplisit secara atomik; gagal (false) bila tidak valid atau duplikat.
+static func register_entity_id(p_id: String) -> bool:
+	if not is_valid_explicit_id(p_id):
+		return false
+	if _registered_entity_ids.has(p_id):
+		return false
+	_registered_entity_ids[p_id] = true
+	return true
+
+
+## Melepaskan ID dari registry sesi (untuk pembersihan entitas atau penggantian terkontrol).
+static func unregister_entity_id(p_id: String) -> void:
+	_registered_entity_ids.erase(p_id)
+
+
+## Menghasilkan ID unik otomatis yang dijamin tidak bertabrakan dengan:
+## - ID otomatis sebelumnya,
+## - ID eksplisit yang pernah digunakan, maupun
+## - ID yang berasal dari proses deserialisasi.
 static func generate_unique_id(p_prefix: String = "monster") -> String:
-	_next_instance_seq += 1
 	var slug: String = _extract_id_slug(p_prefix)
-	return "%s_%06d" % [slug, _next_instance_seq]
+	while true:
+		_next_instance_seq += 1
+		var candidate: String = "%s_%06d" % [slug, _next_instance_seq]
+		if not _registered_entity_ids.has(candidate):
+			_registered_entity_ids[candidate] = true
+			return candidate
+	return ""
 
 
-static func reset_id_sequence_for_testing() -> void:
+## Mereset sequence & registry sesi (untuk isolasi unit test / sesi battle baru).
+static func reset_id_registry_for_testing() -> void:
 	_next_instance_seq = 0
+	_registered_entity_ids.clear()
+
+
+## Alias kompatibilitas M1 agar pemanggil lama tetap bekerja konsisten.
+static func reset_id_sequence_for_testing() -> void:
+	reset_id_registry_for_testing()
+
+
+static func _acquire_entity_id(p_explicit_id: String, p_auto_prefix: String) -> String:
+	# Default "" berarti minta auto-generated ID.
+	# String berisi spasi ("   ") atau karakter ilegal ditolak eksplisit.
+	if p_explicit_id == "":
+		return generate_unique_id(p_auto_prefix)
+	if not register_entity_id(p_explicit_id):
+		return ""
+	return p_explicit_id
 
 
 static func _extract_id_slug(p_raw: String) -> String:
@@ -211,8 +393,64 @@ static func _extract_id_slug(p_raw: String) -> String:
 
 
 # ==============================================================================
-# CATALOG-DRIVEN FACTORIES & INITIALIZERS (STATIC DATA != RUNTIME STATE)
+# SAFE FACTORIES & CATALOG INITIALIZERS (STATIC DATA != RUNTIME STATE)
 # ==============================================================================
+
+## Factory aman untuk pembuatan langsung dengan validasi ketat (mengembalikan null bila gagal).
+static func create(
+	p_monster_id: String,
+	p_max_hp: int,
+	p_atk: int = 0,
+	p_def: int = 0,
+	p_mdef: int = 0,
+	p_attack_speed: float = 1.0,
+	p_attack_range: int = 1,
+	p_lane: String = LANE_CENTER,
+	p_entity_id: String = ""
+) -> MonsterEntity:
+	var ent: MonsterEntity = new(
+		p_monster_id,
+		p_max_hp,
+		p_atk,
+		p_def,
+		p_mdef,
+		p_attack_speed,
+		p_attack_range,
+		p_lane,
+		p_entity_id,
+		false
+	)
+	if not ent._initialized_valid or not ent.validate_invariants():
+		return null
+	return ent
+
+
+## Factory khusus ketika pemanggil mewajibkan ID eksplisit (menolak "" dan duplikat).
+static func create_with_explicit_id(
+	p_entity_id: String,
+	p_monster_id: String,
+	p_max_hp: int,
+	p_atk: int = 0,
+	p_def: int = 0,
+	p_mdef: int = 0,
+	p_attack_speed: float = 1.0,
+	p_attack_range: int = 1,
+	p_lane: String = LANE_CENTER
+) -> MonsterEntity:
+	if not is_valid_explicit_id(p_entity_id):
+		return null
+	return create(
+		p_monster_id,
+		p_max_hp,
+		p_atk,
+		p_def,
+		p_mdef,
+		p_attack_speed,
+		p_attack_range,
+		p_lane,
+		p_entity_id
+	)
+
 
 static func from_enemy_content(
 	data: EnemyContentDataScript,
@@ -223,7 +461,7 @@ static func from_enemy_content(
 ) -> MonsterEntity:
 	if data == null:
 		return null
-	var entity: MonsterEntity = new()
+	var entity: MonsterEntity = new("", 1, 0, 0, 0, 1.0, 1, LANE_CENTER, "", true)
 	if not entity.initialize_from_enemy_content(data, p_lane, p_approach_distance, p_entity_id, p_arrival_delay_ticks):
 		return null
 	return entity
@@ -238,7 +476,7 @@ static func from_boss_content(
 ) -> MonsterEntity:
 	if data == null:
 		return null
-	var entity: MonsterEntity = new()
+	var entity: MonsterEntity = new("", 1, 0, 0, 0, 1.0, 1, LANE_CENTER, "", true)
 	if not entity.initialize_from_boss_content(data, p_lane, p_approach_distance, p_entity_id, p_arrival_delay_ticks):
 		return null
 	return entity
@@ -273,45 +511,79 @@ func initialize_from_enemy_content(
 	p_entity_id: String = "",
 	p_arrival_delay_ticks: int = 0
 ) -> bool:
+	# Tidak mengizinkan re-inisialisasi instance yang sudah aktif agar data statis & ID terjaga.
+	if _initialized_valid:
+		return false
 	if data == null:
 		return false
-	var hp_from_catalog: int = int(data.base_stats.get("hp", 0))
-	if hp_from_catalog <= 0:
+	var clean_mid: String = data.id.strip_edges()
+	var clean_lane: String = p_lane.strip_edges().to_upper()
+	if clean_mid.is_empty() or not (clean_lane in VALID_LANES):
+		return false
+	if p_arrival_delay_ticks < 0:
 		return false
 
-	# Identitas unik
-	var clean_id: String = p_entity_id.strip_edges()
-	entity_id = clean_id if not clean_id.is_empty() else generate_unique_id(data.id)
+	var hp_raw: Variant = data.base_stats.get("hp", 0)
+	var atk_raw: Variant = data.base_stats.get("atk", 0)
+	var def_raw: Variant = data.base_stats.get("def", 0)
+	var mdef_raw: Variant = data.base_stats.get("mdef", 0)
+	var aspd_raw: Variant = data.base_stats.get("aspd", 1.0)
+	var range_raw: Variant = data.base_stats.get("range", 1)
+	var speed_raw: Variant = data.movement_profile.get("move_speed_ticks", 1)
+	var approach_raw: Variant = p_approach_distance if p_approach_distance >= 0 else data.movement_profile.get("approach_distance", 2)
 
-	# Salinan data statis dari katalog (detached — mutasi instance tidak mengubah katalog)
-	monster_id = data.id
-	display_name = data.display_name
-	family_id = data.family_id
-	monster_type = data.monster_type
-	monster_class = data.monster_class
-	movement_domain = data.movement_domain
-	is_boss = false
+	if not _is_finite_int(hp_raw) or int(hp_raw) <= 0:
+		return false
+	if not _is_finite_int(atk_raw) or int(atk_raw) < 0:
+		return false
+	if not _is_finite_int(def_raw) or int(def_raw) < 0:
+		return false
+	if not _is_finite_int(mdef_raw) or int(mdef_raw) < 0:
+		return false
+	if not _is_finite_number(aspd_raw) or float(aspd_raw) <= 0.0:
+		return false
+	if not _is_finite_int(range_raw) or int(range_raw) < 1:
+		return false
+	if not _is_finite_int(speed_raw) or int(speed_raw) < 1:
+		return false
+	if not _is_finite_int(approach_raw) or int(approach_raw) < 0:
+		return false
+	if is_nan(data.threat_cost) or is_inf(data.threat_cost) or data.threat_cost <= 0.0:
+		return false
 
-	max_hp = hp_from_catalog
-	atk = maxi(0, int(data.base_stats.get("atk", 0)))
-	def = maxi(0, int(data.base_stats.get("def", 0)))
-	mdef = maxi(0, int(data.base_stats.get("mdef", 0)))
-	var aspd_raw: float = float(data.base_stats.get("aspd", 1.0))
-	attack_speed = aspd_raw if (not is_nan(aspd_raw) and not is_inf(aspd_raw) and aspd_raw > 0.0) else 1.0
-	attack_range = maxi(1, int(data.base_stats.get("range", 1)))
-	move_speed_ticks = maxi(1, int(data.movement_profile.get("move_speed_ticks", 1)))
-	threat_cost = data.threat_cost
-	outside_threat_budget = false
-	target_priority = str(data.attack_profile.get("target_priority", MonsterTaxonomyScript.TARGET_NEAREST_UNIT_IN_LANE_THEN_WALL))
+	# Reservasi ID hanya setelah seluruh validasi data statis lulus
+	var resolved_id: String = _acquire_entity_id(p_entity_id, clean_mid)
+	if resolved_id.is_empty():
+		return false
 
-	monster_core_type = str(data.reward_profile.get("monster_core_type", MonsterTaxonomyScript.get_core_type_for_class(data.monster_class)))
-	monster_material_id = str(data.reward_profile.get("monster_material_id", ""))
-	traits = _copy_string_array(data.traits)
-	trait_definitions = _copy_dict_array(data.trait_definitions)
-	mechanics_config = {}
+	_entity_id = resolved_id
+	_monster_id = clean_mid
+	_display_name = data.display_name
+	_family_id = data.family_id
+	_monster_type = data.monster_type
+	_monster_class = data.monster_class
+	_movement_domain = data.movement_domain
+	_is_boss = false
 
-	var resolved_approach: int = p_approach_distance if p_approach_distance >= 0 else int(data.movement_profile.get("approach_distance", 2))
-	_reset_runtime_state(p_lane, resolved_approach, p_arrival_delay_ticks)
+	_max_hp = int(hp_raw)
+	_atk = int(atk_raw)
+	_def = int(def_raw)
+	_mdef = int(mdef_raw)
+	_attack_speed = float(aspd_raw)
+	_attack_range = int(range_raw)
+	_move_speed_ticks = int(speed_raw)
+	_threat_cost = data.threat_cost
+	_outside_threat_budget = false
+	_target_priority = str(data.attack_profile.get("target_priority", MonsterTaxonomyScript.TARGET_NEAREST_UNIT_IN_LANE_THEN_WALL))
+
+	_monster_core_type = str(data.reward_profile.get("monster_core_type", MonsterTaxonomyScript.get_core_type_for_class(data.monster_class)))
+	_monster_material_id = str(data.reward_profile.get("monster_material_id", ""))
+	_traits = _copy_string_array(data.traits)
+	_trait_definitions = _copy_dict_array(data.trait_definitions)
+	_mechanics_config = {}
+
+	_reset_runtime_state(clean_lane, int(approach_raw), p_arrival_delay_ticks)
+	_initialized_valid = true
 	return true
 
 
@@ -322,54 +594,86 @@ func initialize_from_boss_content(
 	p_entity_id: String = "",
 	p_arrival_delay_ticks: int = 0
 ) -> bool:
+	if _initialized_valid:
+		return false
 	if data == null:
 		return false
-	var hp_from_catalog: int = int(data.base_stats.get("hp", 0))
-	if hp_from_catalog <= 0:
+	var clean_mid: String = data.id.strip_edges()
+	var clean_lane: String = p_lane.strip_edges().to_upper()
+	if clean_mid.is_empty() or not (clean_lane in VALID_LANES):
+		return false
+	if p_arrival_delay_ticks < 0:
 		return false
 
-	# Identitas unik
-	var clean_id: String = p_entity_id.strip_edges()
-	entity_id = clean_id if not clean_id.is_empty() else generate_unique_id(data.id)
+	var hp_raw: Variant = data.base_stats.get("hp", 0)
+	var atk_raw: Variant = data.base_stats.get("atk", 0)
+	var def_raw: Variant = data.base_stats.get("def", 0)
+	var mdef_raw: Variant = data.base_stats.get("mdef", 0)
+	var aspd_raw: Variant = data.base_stats.get("aspd", 1.0)
+	var range_raw: Variant = data.base_stats.get("range", 1)
+	var speed_raw: Variant = data.movement_profile.get("move_speed_ticks", 2)
+	var approach_raw: Variant = p_approach_distance if p_approach_distance >= 0 else data.movement_profile.get("approach_distance", 2)
 
-	# Salinan data statis dari katalog Boss (detached)
-	monster_id = data.id
-	display_name = data.display_name
-	family_id = data.family_id
-	monster_type = data.monster_type
-	monster_class = MonsterTaxonomyScript.CLASS_BOSS
-	movement_domain = data.movement_domain
-	is_boss = true
+	if not _is_finite_int(hp_raw) or int(hp_raw) <= 0:
+		return false
+	if not _is_finite_int(atk_raw) or int(atk_raw) < 0:
+		return false
+	if not _is_finite_int(def_raw) or int(def_raw) < 0:
+		return false
+	if not _is_finite_int(mdef_raw) or int(mdef_raw) < 0:
+		return false
+	if not _is_finite_number(aspd_raw) or float(aspd_raw) <= 0.0:
+		return false
+	if not _is_finite_int(range_raw) or int(range_raw) < 1:
+		return false
+	if not _is_finite_int(speed_raw) or int(speed_raw) < 1:
+		return false
+	if not _is_finite_int(approach_raw) or int(approach_raw) < 0:
+		return false
+	if is_nan(data.threat_cost) or is_inf(data.threat_cost) or data.threat_cost < 0.0:
+		return false
 
-	max_hp = hp_from_catalog
-	atk = maxi(0, int(data.base_stats.get("atk", 0)))
-	def = maxi(0, int(data.base_stats.get("def", 0)))
-	mdef = maxi(0, int(data.base_stats.get("mdef", 0)))
-	var aspd_raw: float = float(data.base_stats.get("aspd", 1.0))
-	attack_speed = aspd_raw if (not is_nan(aspd_raw) and not is_inf(aspd_raw) and aspd_raw > 0.0) else 1.0
-	attack_range = maxi(1, int(data.base_stats.get("range", 1)))
-	move_speed_ticks = maxi(1, int(data.movement_profile.get("move_speed_ticks", 2)))
-	threat_cost = data.threat_cost
-	outside_threat_budget = data.outside_threat_budget
-	target_priority = str(data.attack_profile.get("target_priority", MonsterTaxonomyScript.TARGET_NEAREST_UNIT_IN_LANE_THEN_WALL))
+	var resolved_id: String = _acquire_entity_id(p_entity_id, clean_mid)
+	if resolved_id.is_empty():
+		return false
 
-	monster_core_type = str(data.reward_profile.get("monster_core_type", MonsterTaxonomyScript.CORE_BOSS))
-	monster_material_id = str(data.reward_profile.get("monster_material_id", ""))
-	traits = _copy_string_array(data.traits)
-	trait_definitions = []
-	mechanics_config = data.mechanics_config.duplicate(true)
+	_entity_id = resolved_id
+	_monster_id = clean_mid
+	_display_name = data.display_name
+	_family_id = data.family_id
+	_monster_type = data.monster_type
+	_monster_class = MonsterTaxonomyScript.CLASS_BOSS
+	_movement_domain = data.movement_domain
+	_is_boss = true
 
-	var resolved_approach: int = p_approach_distance if p_approach_distance >= 0 else int(data.movement_profile.get("approach_distance", 2))
-	_reset_runtime_state(p_lane, resolved_approach, p_arrival_delay_ticks)
+	_max_hp = int(hp_raw)
+	_atk = int(atk_raw)
+	_def = int(def_raw)
+	_mdef = int(mdef_raw)
+	_attack_speed = float(aspd_raw)
+	_attack_range = int(range_raw)
+	_move_speed_ticks = int(speed_raw)
+	_threat_cost = data.threat_cost
+	_outside_threat_budget = data.outside_threat_budget
+	_target_priority = str(data.attack_profile.get("target_priority", MonsterTaxonomyScript.TARGET_NEAREST_UNIT_IN_LANE_THEN_WALL))
+
+	_monster_core_type = str(data.reward_profile.get("monster_core_type", MonsterTaxonomyScript.CORE_BOSS))
+	_monster_material_id = str(data.reward_profile.get("monster_material_id", ""))
+	_traits = _copy_string_array(data.traits)
+	_trait_definitions = []
+	_mechanics_config = data.mechanics_config.duplicate(true)
+
+	_reset_runtime_state(clean_lane, int(approach_raw), p_arrival_delay_ticks)
+	_initialized_valid = true
 	return true
 
 
 func _reset_runtime_state(p_lane: String, p_approach_distance: int, p_arrival_delay_ticks: int) -> void:
-	current_hp = max_hp
+	current_hp = _max_hp
 	is_alive = true
 	death_tick = -1
 
-	lane = _sanitize_lane(p_lane)
+	lane = p_lane
 	tactical_zone = 0
 	approach_distance = maxi(0, p_approach_distance)
 	position_in_lane = 0.0
@@ -378,12 +682,65 @@ func _reset_runtime_state(p_lane: String, p_approach_distance: int, p_arrival_de
 	at_wall = false
 
 	movement_state = MOVE_QUEUED if arrival_delay_ticks > 0 else MOVE_ADVANCING
-	ticks_until_advance = move_speed_ticks
+	ticks_until_advance = _move_speed_ticks
 
 	target_kind = TARGET_NONE
 	target_id = ""
 	combat_state = COMBAT_IDLE if arrival_delay_ticks > 0 else COMBAT_APPROACHING
 	attack_cooldown = 0.0
+
+
+# ==============================================================================
+# SNAPSHOT PEMISAHAN STATIC DATA VS RUNTIME STATE
+# ==============================================================================
+
+func get_static_data_snapshot() -> Dictionary:
+	return {
+		"monster_id": _monster_id,
+		"display_name": _display_name,
+		"family_id": _family_id,
+		"monster_type": _monster_type,
+		"monster_class": _monster_class,
+		"movement_domain": _movement_domain,
+		"is_boss": _is_boss,
+		"max_hp": _max_hp,
+		"atk": _atk,
+		"def": _def,
+		"mdef": _mdef,
+		"attack_speed": _attack_speed,
+		"attack_range": _attack_range,
+		"move_speed_ticks": _move_speed_ticks,
+		"threat_cost": _threat_cost,
+		"outside_threat_budget": _outside_threat_budget,
+		"target_priority": _target_priority,
+		"monster_core_type": _monster_core_type,
+		"monster_material_id": _monster_material_id,
+		"traits": _copy_string_array(_traits),
+		"trait_definitions": _copy_dict_array(_trait_definitions),
+		"mechanics_config": _mechanics_config.duplicate(true)
+	}
+
+
+func get_runtime_state_snapshot() -> Dictionary:
+	return {
+		"entity_id": _entity_id,
+		"current_hp": current_hp,
+		"is_alive": is_alive,
+		"death_tick": death_tick,
+		"lane": lane,
+		"tactical_zone": tactical_zone,
+		"approach_distance": approach_distance,
+		"position_in_lane": position_in_lane,
+		"lateral_offset": lateral_offset,
+		"arrival_delay_ticks": arrival_delay_ticks,
+		"at_wall": at_wall,
+		"movement_state": movement_state,
+		"ticks_until_advance": ticks_until_advance,
+		"target_kind": target_kind,
+		"target_id": target_id,
+		"combat_state": combat_state,
+		"attack_cooldown": attack_cooldown
+	}
 
 
 # ==============================================================================
@@ -397,6 +754,8 @@ func _reset_runtime_state(p_lane: String, p_approach_distance: int, p_arrival_de
 ## - Mengembalikan actual damage yang diserap monster ini (kebijakan overflow damage
 ##   antar-monster secara sengaja tidak diputuskan di M1 — ditunda ke diskusi pra-M3).
 func apply_damage(amount: int, p_tick: int = -1) -> int:
+	if not _initialized_valid:
+		return 0
 	if amount <= 0:
 		return 0
 	if is_dead():
@@ -414,36 +773,40 @@ func get_remaining_hp() -> int:
 
 
 func get_max_hp() -> int:
-	return max_hp
+	return _max_hp
 
 
 func get_hp_ratio() -> float:
-	if max_hp <= 0:
+	if _max_hp <= 0:
 		return 0.0
-	return float(current_hp) / float(max_hp)
+	return float(current_hp) / float(_max_hp)
 
 
 func is_entity_alive() -> bool:
-	return is_alive and current_hp > 0
+	return _initialized_valid and is_alive and current_hp > 0
 
 
 func is_dead() -> bool:
-	return (not is_alive) or current_hp <= 0
+	return (not _initialized_valid) or (not is_alive) or current_hp <= 0
 
 
-## Menandai entitas ini sebagai mati secara idempoten dan konsisten.
+## Menandai entitas ini sebagai mati tepat satu kali secara konsisten.
+## Pemanggilan berulang setelah mati TIDAK menimpa death_tick awal.
 func mark_dead(p_death_tick: int = -1) -> void:
-	var was_alive: bool = is_alive
+	if not is_alive:
+		current_hp = 0
+		combat_state = COMBAT_DEAD
+		movement_state = MOVE_STOPPED
+		target_kind = TARGET_NONE
+		target_id = ""
+		return
 	current_hp = 0
 	is_alive = false
 	combat_state = COMBAT_DEAD
 	movement_state = MOVE_STOPPED
 	target_kind = TARGET_NONE
 	target_id = ""
-	if was_alive and p_death_tick >= 0:
-		death_tick = p_death_tick
-	elif death_tick < 0 and p_death_tick >= 0:
-		death_tick = p_death_tick
+	death_tick = p_death_tick if p_death_tick >= 0 else -1
 
 
 # ==============================================================================
@@ -487,29 +850,39 @@ func set_combat_state(p_state: String) -> bool:
 
 
 # ==============================================================================
-# VALIDASI INVARIAN, CLONE & SERIALISASI (PURE DOMAIN)
+# VALIDASI INVARIAN, CLONE & SERIALISASI KETAT (PURE DOMAIN)
 # ==============================================================================
 
 func validate_invariants() -> bool:
-	if entity_id.strip_edges().is_empty():
+	if not _initialized_valid:
 		return false
-	if monster_id.strip_edges().is_empty():
+	if not is_valid_explicit_id(_entity_id):
+		return false
+	if _monster_id.strip_edges().is_empty():
 		return false
 	if not (lane in VALID_LANES):
 		return false
 	if tactical_zone < 0 or tactical_zone > 6:
 		return false
-	if approach_distance < 0 or arrival_delay_ticks < 0:
+	if approach_distance < 0 or arrival_delay_ticks < 0 or ticks_until_advance < 0:
 		return false
-	if max_hp <= 0:
+	if is_nan(position_in_lane) or is_inf(position_in_lane):
 		return false
-	if current_hp < 0 or current_hp > max_hp:
+	if is_nan(lateral_offset) or is_inf(lateral_offset):
 		return false
-	if atk < 0 or def < 0 or mdef < 0:
+	if is_nan(attack_cooldown) or is_inf(attack_cooldown) or attack_cooldown < 0.0:
 		return false
-	if is_nan(attack_speed) or is_inf(attack_speed) or attack_speed <= 0.0:
+	if _max_hp <= 0:
 		return false
-	if attack_range < 1 or move_speed_ticks < 1:
+	if current_hp < 0 or current_hp > _max_hp:
+		return false
+	if _atk < 0 or _def < 0 or _mdef < 0:
+		return false
+	if is_nan(_attack_speed) or is_inf(_attack_speed) or _attack_speed <= 0.0:
+		return false
+	if _attack_range < 1 or _move_speed_ticks < 1:
+		return false
+	if is_nan(_threat_cost) or is_inf(_threat_cost) or _threat_cost < 0.0:
 		return false
 	if not (movement_state in VALID_MOVEMENT_STATES):
 		return false
@@ -517,40 +890,74 @@ func validate_invariants() -> bool:
 		return false
 	if not (combat_state in VALID_COMBAT_STATES):
 		return false
+	if death_tick < -1:
+		return false
 	# Konsistensi ketat status hidup / mati
-	if is_alive and current_hp <= 0:
-		return false
-	if not is_alive and current_hp != 0:
-		return false
-	if not is_alive and combat_state != COMBAT_DEAD:
-		return false
-	if is_alive and combat_state == COMBAT_DEAD:
-		return false
+	if is_alive:
+		if current_hp <= 0:
+			return false
+		if combat_state == COMBAT_DEAD:
+			return false
+		if death_tick != -1:
+			return false
+	else:
+		if current_hp != 0:
+			return false
+		if combat_state != COMBAT_DEAD:
+			return false
+		if movement_state != MOVE_STOPPED:
+			return false
+		if target_kind != TARGET_NONE or not target_id.is_empty():
+			return false
 	return true
 
 
-func clone(p_preserve_id: bool = true) -> MonsterEntity:
-	var target_id_str: String = entity_id if p_preserve_id else generate_unique_id(monster_id)
-	var copy: MonsterEntity = new(monster_id, max_hp, atk, def, mdef, attack_speed, attack_range, lane, target_id_str)
-	copy.display_name = display_name
-	copy.family_id = family_id
-	copy.monster_type = monster_type
-	copy.monster_class = monster_class
-	copy.movement_domain = movement_domain
-	copy.is_boss = is_boss
-	copy.move_speed_ticks = move_speed_ticks
-	copy.threat_cost = threat_cost
-	copy.outside_threat_budget = outside_threat_budget
-	copy.target_priority = target_priority
-	copy.monster_core_type = monster_core_type
-	copy.monster_material_id = monster_material_id
-	copy.traits = _copy_string_array(traits)
-	copy.trait_definitions = _copy_dict_array(trait_definitions)
-	copy.mechanics_config = mechanics_config.duplicate(true)
+## Membuat salinan independen dari MonsterEntity ini.
+## - Default `p_preserve_id = false`: menghasilkan ID unik baru yang terdaftar di session registry.
+## - Jika `p_preserve_id = true`: MENOLAK (mengembalikan null) selama `_entity_id` masih terdaftar
+##   aktif di session registry agar tidak pernah diam-diam menghasilkan dua entitas aktif dengan ID sama.
+##   Preserve ID hanya berhasil bila ID asal telah dilepas terlebih dahulu via `unregister_entity_id()`.
+func clone(p_preserve_id: bool = false) -> MonsterEntity:
+	if not validate_invariants():
+		return null
+
+	var target_id_str: String = ""
+	if p_preserve_id:
+		if not register_entity_id(_entity_id):
+			return null
+		target_id_str = _entity_id
+	else:
+		target_id_str = generate_unique_id(_monster_id)
+
+	var copy: MonsterEntity = new("", 1, 0, 0, 0, 1.0, 1, LANE_CENTER, "", true)
+	copy._entity_id = target_id_str
+	copy._monster_id = _monster_id
+	copy._display_name = _display_name
+	copy._family_id = _family_id
+	copy._monster_type = _monster_type
+	copy._monster_class = _monster_class
+	copy._movement_domain = _movement_domain
+	copy._is_boss = _is_boss
+	copy._max_hp = _max_hp
+	copy._atk = _atk
+	copy._def = _def
+	copy._mdef = _mdef
+	copy._attack_speed = _attack_speed
+	copy._attack_range = _attack_range
+	copy._move_speed_ticks = _move_speed_ticks
+	copy._threat_cost = _threat_cost
+	copy._outside_threat_budget = _outside_threat_budget
+	copy._target_priority = _target_priority
+	copy._monster_core_type = _monster_core_type
+	copy._monster_material_id = _monster_material_id
+	copy._traits = _copy_string_array(_traits)
+	copy._trait_definitions = _copy_dict_array(_trait_definitions)
+	copy._mechanics_config = _mechanics_config.duplicate(true)
 
 	copy.current_hp = current_hp
 	copy.is_alive = is_alive
 	copy.death_tick = death_tick
+	copy.lane = lane
 	copy.tactical_zone = tactical_zone
 	copy.approach_distance = approach_distance
 	copy.position_in_lane = position_in_lane
@@ -563,35 +970,36 @@ func clone(p_preserve_id: bool = true) -> MonsterEntity:
 	copy.target_id = target_id
 	copy.combat_state = combat_state
 	copy.attack_cooldown = attack_cooldown
+	copy._initialized_valid = true
 	return copy
 
 
 func to_dictionary() -> Dictionary:
 	return {
-		"entity_id": entity_id,
-		"monster_id": monster_id,
-		"display_name": display_name,
-		"family_id": family_id,
-		"monster_type": monster_type,
-		"monster_class": monster_class,
-		"movement_domain": movement_domain,
-		"is_boss": is_boss,
-		"max_hp": max_hp,
+		"entity_id": _entity_id,
+		"monster_id": _monster_id,
+		"display_name": _display_name,
+		"family_id": _family_id,
+		"monster_type": _monster_type,
+		"monster_class": _monster_class,
+		"movement_domain": _movement_domain,
+		"is_boss": _is_boss,
+		"max_hp": _max_hp,
 		"current_hp": current_hp,
-		"atk": atk,
-		"def": def,
-		"mdef": mdef,
-		"attack_speed": attack_speed,
-		"attack_range": attack_range,
-		"move_speed_ticks": move_speed_ticks,
-		"threat_cost": threat_cost,
-		"outside_threat_budget": outside_threat_budget,
-		"target_priority": target_priority,
-		"monster_core_type": monster_core_type,
-		"monster_material_id": monster_material_id,
-		"traits": _copy_string_array(traits),
-		"trait_definitions": _copy_dict_array(trait_definitions),
-		"mechanics_config": mechanics_config.duplicate(true),
+		"atk": _atk,
+		"def": _def,
+		"mdef": _mdef,
+		"attack_speed": _attack_speed,
+		"attack_range": _attack_range,
+		"move_speed_ticks": _move_speed_ticks,
+		"threat_cost": _threat_cost,
+		"outside_threat_budget": _outside_threat_budget,
+		"target_priority": _target_priority,
+		"monster_core_type": _monster_core_type,
+		"monster_material_id": _monster_material_id,
+		"traits": _copy_string_array(_traits),
+		"trait_definitions": _copy_dict_array(_trait_definitions),
+		"mechanics_config": _mechanics_config.duplicate(true),
 		"is_alive": is_alive,
 		"death_tick": death_tick,
 		"lane": lane,
@@ -610,77 +1018,289 @@ func to_dictionary() -> Dictionary:
 	}
 
 
-static func from_dictionary(dict: Dictionary) -> MonsterEntity:
+## Memvalidasi Dictionary serialisasi secara ketat TANPA sanitasi diam-diam.
+static func validate_dictionary(dict: Dictionary, p_check_id_conflict: bool = true) -> Dictionary:
+	var errors: Array[String] = []
 	if dict.is_empty():
-		return null
-	var mid: String = str(dict.get("monster_id", "")).strip_edges()
-	var eid: String = str(dict.get("entity_id", "")).strip_edges()
-	var mhp: int = maxi(1, int(dict.get("max_hp", 1)))
-	var ent: MonsterEntity = new(
-		mid,
-		mhp,
-		int(dict.get("atk", 0)),
-		int(dict.get("def", 0)),
-		int(dict.get("mdef", 0)),
-		float(dict.get("attack_speed", 1.0)),
-		int(dict.get("attack_range", 1)),
-		str(dict.get("lane", LANE_CENTER)),
-		eid
-	)
-	ent.display_name = str(dict.get("display_name", ""))
-	ent.family_id = str(dict.get("family_id", ""))
-	ent.monster_type = str(dict.get("monster_type", ""))
-	ent.monster_class = str(dict.get("monster_class", MonsterTaxonomyScript.CLASS_BASIC))
-	ent.movement_domain = str(dict.get("movement_domain", MonsterTaxonomyScript.MOVEMENT_GROUND))
-	ent.is_boss = bool(dict.get("is_boss", false))
-	ent.move_speed_ticks = maxi(1, int(dict.get("move_speed_ticks", 1)))
-	ent.threat_cost = float(dict.get("threat_cost", 1.0))
-	ent.outside_threat_budget = bool(dict.get("outside_threat_budget", ent.is_boss))
-	ent.target_priority = str(dict.get("target_priority", MonsterTaxonomyScript.TARGET_NEAREST_UNIT_IN_LANE_THEN_WALL))
-	ent.monster_core_type = str(dict.get("monster_core_type", MonsterTaxonomyScript.get_core_type_for_class(ent.monster_class)))
-	ent.monster_material_id = str(dict.get("monster_material_id", ""))
-	if dict.get("traits") is Array:
-		ent.traits = _copy_string_array(dict.get("traits") as Array)
-	if dict.get("trait_definitions") is Array:
-		ent.trait_definitions = _copy_dict_array(dict.get("trait_definitions") as Array)
-	if dict.get("mechanics_config") is Dictionary:
-		ent.mechanics_config = (dict.get("mechanics_config") as Dictionary).duplicate(true)
+		errors.append("EMPTY_DICTIONARY")
+		return {"valid": false, "errors": errors}
 
-	ent.tactical_zone = clampi(int(dict.get("tactical_zone", 0)), 0, 6)
-	ent.approach_distance = maxi(0, int(dict.get("approach_distance", 2)))
+	# 1. Validasi entity_id & konflik ID
+	if not dict.has("entity_id") or typeof(dict["entity_id"]) != TYPE_STRING:
+		errors.append("MISSING_OR_INVALID_ENTITY_ID")
+	else:
+		var eid: String = str(dict["entity_id"])
+		if not is_valid_explicit_id(eid):
+			errors.append("INVALID_ENTITY_ID:%s" % eid)
+		elif p_check_id_conflict and _registered_entity_ids.has(eid):
+			errors.append("DUPLICATE_ENTITY_ID:%s" % eid)
+
+	# 2. Validasi monster_id
+	if not dict.has("monster_id") or typeof(dict["monster_id"]) != TYPE_STRING:
+		errors.append("MISSING_OR_INVALID_MONSTER_ID")
+	else:
+		var mid: String = str(dict["monster_id"]).strip_edges()
+		if mid.is_empty():
+			errors.append("EMPTY_MONSTER_ID")
+
+	# 3. Validasi max_hp & current_hp
+	var mhp_valid: bool = false
+	var mhp: int = 0
+	if not dict.has("max_hp") or not _is_finite_int(dict["max_hp"]):
+		errors.append("INVALID_MAX_HP")
+	else:
+		mhp = int(dict["max_hp"])
+		if mhp <= 0:
+			errors.append("NON_POSITIVE_MAX_HP")
+		else:
+			mhp_valid = true
+
+	var chp_valid: bool = false
+	var chp: int = 0
+	if not dict.has("current_hp") or not _is_finite_int(dict["current_hp"]):
+		errors.append("INVALID_CURRENT_HP")
+	else:
+		chp = int(dict["current_hp"])
+		if chp < 0:
+			errors.append("NEGATIVE_CURRENT_HP")
+		elif mhp_valid and chp > mhp:
+			errors.append("CURRENT_HP_EXCEEDS_MAX_HP")
+		else:
+			chp_valid = true
+
+	# 4. Validasi properti numerik lain (menolak NaN, Infinity, tipe non-numerik, dan rentang salah)
+	for int_nonneg_key in ["atk", "def", "mdef", "approach_distance", "arrival_delay_ticks", "ticks_until_advance"]:
+		if dict.has(int_nonneg_key):
+			if not _is_finite_int(dict[int_nonneg_key]) or int(dict[int_nonneg_key]) < 0:
+				errors.append("INVALID_%s" % str(int_nonneg_key).to_upper())
+
+	for int_pos_key in ["attack_range", "move_speed_ticks"]:
+		if dict.has(int_pos_key):
+			if not _is_finite_int(dict[int_pos_key]) or int(dict[int_pos_key]) < 1:
+				errors.append("INVALID_%s" % str(int_pos_key).to_upper())
+
+	if dict.has("tactical_zone"):
+		if not _is_finite_int(dict["tactical_zone"]):
+			errors.append("INVALID_TACTICAL_ZONE")
+		else:
+			var tz: int = int(dict["tactical_zone"])
+			if tz < 0 or tz > 6:
+				errors.append("OUT_OF_RANGE_TACTICAL_ZONE")
+
+	if dict.has("attack_speed"):
+		if not _is_finite_number(dict["attack_speed"]) or float(dict["attack_speed"]) <= 0.0:
+			errors.append("INVALID_ATTACK_SPEED")
+
+	if dict.has("threat_cost"):
+		if not _is_finite_number(dict["threat_cost"]) or float(dict["threat_cost"]) < 0.0:
+			errors.append("INVALID_THREAT_COST")
+
+	for float_any_key in ["position_in_lane", "lateral_offset"]:
+		if dict.has(float_any_key):
+			if not _is_finite_number(dict[float_any_key]):
+				errors.append("INVALID_%s" % str(float_any_key).to_upper())
+
+	if dict.has("attack_cooldown"):
+		if not _is_finite_number(dict["attack_cooldown"]) or float(dict["attack_cooldown"]) < 0.0:
+			errors.append("INVALID_ATTACK_COOLDOWN")
+
+	var dt_val: int = -1
+	var dt_valid: bool = true
+	if dict.has("death_tick"):
+		if not _is_finite_int(dict["death_tick"]) or int(dict["death_tick"]) < -1:
+			errors.append("INVALID_DEATH_TICK")
+			dt_valid = false
+		else:
+			dt_val = int(dict["death_tick"])
+
+	# 5. Validasi enum ketat: lane, movement_state, combat_state, target_kind
+	if not dict.has("lane") or typeof(dict["lane"]) != TYPE_STRING:
+		errors.append("MISSING_OR_INVALID_LANE")
+	else:
+		var lane_str: String = str(dict["lane"])
+		if not (lane_str in VALID_LANES):
+			errors.append("INVALID_LANE:%s" % lane_str)
+
+	var move_str: String = ""
+	var move_valid: bool = false
+	if not dict.has("movement_state") or typeof(dict["movement_state"]) != TYPE_STRING:
+		errors.append("MISSING_OR_INVALID_MOVEMENT_STATE")
+	else:
+		move_str = str(dict["movement_state"])
+		if not (move_str in VALID_MOVEMENT_STATES):
+			errors.append("INVALID_MOVEMENT_STATE:%s" % move_str)
+		else:
+			move_valid = true
+
+	var combat_str: String = ""
+	var combat_valid: bool = false
+	if not dict.has("combat_state") or typeof(dict["combat_state"]) != TYPE_STRING:
+		errors.append("MISSING_OR_INVALID_COMBAT_STATE")
+	else:
+		combat_str = str(dict["combat_state"])
+		if not (combat_str in VALID_COMBAT_STATES):
+			errors.append("INVALID_COMBAT_STATE:%s" % combat_str)
+		else:
+			combat_valid = true
+
+	var tk_str: String = TARGET_NONE
+	var tk_valid: bool = true
+	if dict.has("target_kind"):
+		if typeof(dict["target_kind"]) != TYPE_STRING:
+			errors.append("INVALID_TARGET_KIND")
+			tk_valid = false
+		else:
+			tk_str = str(dict["target_kind"])
+			if not (tk_str in VALID_TARGET_KINDS):
+				errors.append("INVALID_TARGET_KIND:%s" % tk_str)
+				tk_valid = false
+
+	# 6. Konsistensi ketat is_alive <-> current_hp <-> combat_state <-> death_tick <-> movement/target
+	if not dict.has("is_alive") or typeof(dict["is_alive"]) != TYPE_BOOL:
+		errors.append("MISSING_OR_INVALID_IS_ALIVE")
+	else:
+		var alive_flag: bool = bool(dict["is_alive"])
+		if alive_flag:
+			if chp_valid and chp <= 0:
+				errors.append("INCONSISTENT_ALIVE_WITH_ZERO_HP")
+			if combat_valid and combat_str == COMBAT_DEAD:
+				errors.append("INCONSISTENT_ALIVE_WITH_DEAD_COMBAT_STATE")
+			if dt_valid and dt_val != -1:
+				errors.append("INCONSISTENT_ALIVE_WITH_DEATH_TICK")
+		else:
+			if chp_valid and chp > 0:
+				errors.append("INCONSISTENT_DEAD_WITH_POSITIVE_HP")
+			if combat_valid and combat_str != COMBAT_DEAD:
+				errors.append("INCONSISTENT_DEAD_WITH_NON_DEAD_COMBAT_STATE")
+			if move_valid and move_str != MOVE_STOPPED:
+				errors.append("INCONSISTENT_DEAD_WITH_ACTIVE_MOVEMENT_STATE")
+			if tk_valid and tk_str != TARGET_NONE:
+				errors.append("INCONSISTENT_DEAD_WITH_ACTIVE_TARGET")
+			if dict.has("target_id") and typeof(dict["target_id"]) == TYPE_STRING and not str(dict["target_id"]).strip_edges().is_empty():
+				errors.append("INCONSISTENT_DEAD_WITH_TARGET_ID")
+
+	# 7. Validasi tipe koleksi metadata opsional
+	if dict.has("traits") and not (dict["traits"] is Array):
+		errors.append("INVALID_TRAITS_TYPE")
+	if dict.has("trait_definitions") and not (dict["trait_definitions"] is Array):
+		errors.append("INVALID_TRAIT_DEFINITIONS_TYPE")
+	if dict.has("mechanics_config") and not (dict["mechanics_config"] is Dictionary):
+		errors.append("INVALID_MECHANICS_CONFIG_TYPE")
+
+	return {
+		"valid": errors.is_empty(),
+		"errors": errors
+	}
+
+
+## Deserialisasi dengan hasil terstruktur (`{"success": bool, "entity": MonsterEntity, "errors": Array[String]}`).
+static func from_dictionary_validated(dict: Dictionary) -> Dictionary:
+	var check: Dictionary = validate_dictionary(dict, true)
+	if not bool(check.get("valid", false)):
+		return {
+			"success": false,
+			"entity": null,
+			"errors": check.get("errors", [])
+		}
+
+	var eid: String = str(dict["entity_id"])
+	if not register_entity_id(eid):
+		return {
+			"success": false,
+			"entity": null,
+			"errors": ["DUPLICATE_ENTITY_ID:%s" % eid]
+		}
+
+	var ent: MonsterEntity = new("", 1, 0, 0, 0, 1.0, 1, LANE_CENTER, "", true)
+	ent._entity_id = eid
+	ent._monster_id = str(dict["monster_id"]).strip_edges()
+	ent._display_name = str(dict.get("display_name", ""))
+	ent._family_id = str(dict.get("family_id", ""))
+	ent._monster_type = str(dict.get("monster_type", ""))
+	ent._monster_class = str(dict.get("monster_class", MonsterTaxonomyScript.CLASS_BASIC))
+	ent._movement_domain = str(dict.get("movement_domain", MonsterTaxonomyScript.MOVEMENT_GROUND))
+	ent._is_boss = bool(dict.get("is_boss", false))
+	ent._max_hp = int(dict["max_hp"])
+	ent._atk = int(dict.get("atk", 0))
+	ent._def = int(dict.get("def", 0))
+	ent._mdef = int(dict.get("mdef", 0))
+	ent._attack_speed = float(dict.get("attack_speed", 1.0))
+	ent._attack_range = int(dict.get("attack_range", 1))
+	ent._move_speed_ticks = int(dict.get("move_speed_ticks", 1))
+	ent._threat_cost = float(dict.get("threat_cost", 1.0))
+	ent._outside_threat_budget = bool(dict.get("outside_threat_budget", ent._is_boss))
+	ent._target_priority = str(dict.get("target_priority", MonsterTaxonomyScript.TARGET_NEAREST_UNIT_IN_LANE_THEN_WALL))
+	ent._monster_core_type = str(dict.get("monster_core_type", MonsterTaxonomyScript.get_core_type_for_class(ent._monster_class)))
+	ent._monster_material_id = str(dict.get("monster_material_id", ""))
+	ent._traits = _copy_string_array(dict["traits"] as Array) if dict.has("traits") else []
+	ent._trait_definitions = _copy_dict_array(dict["trait_definitions"] as Array) if dict.has("trait_definitions") else []
+	ent._mechanics_config = (dict["mechanics_config"] as Dictionary).duplicate(true) if dict.has("mechanics_config") else {}
+
+	ent.current_hp = int(dict["current_hp"])
+	ent.is_alive = bool(dict["is_alive"])
+	ent.death_tick = int(dict.get("death_tick", -1))
+	ent.lane = str(dict["lane"])
+	ent.tactical_zone = int(dict.get("tactical_zone", 0))
+	ent.approach_distance = int(dict.get("approach_distance", 2))
 	ent.position_in_lane = float(dict.get("position_in_lane", 0.0))
 	ent.lateral_offset = float(dict.get("lateral_offset", 0.0))
-	ent.arrival_delay_ticks = maxi(0, int(dict.get("arrival_delay_ticks", 0)))
+	ent.arrival_delay_ticks = int(dict.get("arrival_delay_ticks", 0))
 	ent.at_wall = bool(dict.get("at_wall", false))
-	ent.ticks_until_advance = maxi(0, int(dict.get("ticks_until_advance", ent.move_speed_ticks)))
-	ent.attack_cooldown = maxf(0.0, float(dict.get("attack_cooldown", 0.0)))
+	ent.movement_state = str(dict["movement_state"])
+	ent.ticks_until_advance = int(dict.get("ticks_until_advance", ent._move_speed_ticks))
+	ent.target_kind = str(dict.get("target_kind", TARGET_NONE))
+	ent.target_id = "" if ent.target_kind == TARGET_NONE else str(dict.get("target_id", "")).strip_edges()
+	ent.combat_state = str(dict["combat_state"])
+	ent.attack_cooldown = float(dict.get("attack_cooldown", 0.0))
+	ent._initialized_valid = true
 
-	var loaded_hp: int = clampi(int(dict.get("current_hp", mhp)), 0, mhp)
-	var loaded_alive: bool = bool(dict.get("is_alive", loaded_hp > 0))
-	var loaded_death_tick: int = int(dict.get("death_tick", -1))
+	if not ent.validate_invariants():
+		unregister_entity_id(eid)
+		return {
+			"success": false,
+			"entity": null,
+			"errors": ["INVARIANT_CHECK_FAILED"]
+		}
 
-	if not loaded_alive or loaded_hp <= 0:
-		ent.mark_dead(loaded_death_tick)
-	else:
-		ent.current_hp = loaded_hp
-		ent.is_alive = true
-		ent.death_tick = -1
-		var loaded_move: String = str(dict.get("movement_state", MOVE_ADVANCING)).strip_edges().to_upper()
-		ent.movement_state = loaded_move if (loaded_move in VALID_MOVEMENT_STATES) else MOVE_ADVANCING
-		var loaded_combat: String = str(dict.get("combat_state", COMBAT_APPROACHING)).strip_edges().to_upper()
-		ent.combat_state = loaded_combat if (loaded_combat in VALID_COMBAT_STATES and loaded_combat != COMBAT_DEAD) else COMBAT_APPROACHING
-		var loaded_tk: String = str(dict.get("target_kind", TARGET_NONE)).strip_edges().to_upper()
-		ent.target_kind = loaded_tk if (loaded_tk in VALID_TARGET_KINDS) else TARGET_NONE
-		ent.target_id = "" if ent.target_kind == TARGET_NONE else str(dict.get("target_id", "")).strip_edges()
-
-	return ent
+	return {
+		"success": true,
+		"entity": ent,
+		"errors": []
+	}
 
 
-static func _sanitize_lane(p_lane: String) -> String:
-	var cleaned: String = p_lane.strip_edges().to_upper()
-	if cleaned in VALID_LANES:
-		return cleaned
-	return LANE_CENTER
+## Signature kompatibel yang mendelegasikan penuh ke validasi ketat `from_dictionary_validated()`.
+static func from_dictionary(dict: Dictionary) -> MonsterEntity:
+	var res: Dictionary = from_dictionary_validated(dict)
+	if not bool(res.get("success", false)):
+		return null
+	return res.get("entity", null) as MonsterEntity
+
+
+# ==============================================================================
+# INTERNAL HELPERS
+# ==============================================================================
+
+static func _is_finite_number(val: Variant) -> bool:
+	var t: int = typeof(val)
+	if t == TYPE_INT:
+		return true
+	if t == TYPE_FLOAT:
+		var f: float = float(val)
+		return (not is_nan(f)) and (not is_inf(f))
+	return false
+
+
+static func _is_finite_int(val: Variant) -> bool:
+	var t: int = typeof(val)
+	if t == TYPE_INT:
+		return true
+	if t == TYPE_FLOAT:
+		var f: float = float(val)
+		if is_nan(f) or is_inf(f):
+			return false
+		return floor(f) == f
+	return false
 
 
 static func _copy_string_array(source: Array) -> Array[String]:
