@@ -624,17 +624,17 @@ Apabila hasil profiling menunjukkan beban tinggi pada skenario 300–1.000+ mons
 
 ---
 
-### 12.6 Individual Monster Architecture Migration Plan *(Status: M1 Implemented & Unit Tested; M2–M5 NOT STARTED)*
+### 12.6 Individual Monster Architecture Migration Plan *(Status: M1 & M2 Implemented & Unit Tested; M3–M5 NOT STARTED)*
 
 > [!NOTE]
-> **Status Pelaksanaan Migrasi (Memisahkan `Implemented`, `Automated Test Passed`, dan `Runtime Verified`)**:
-> | Tahap | Ruang Lingkup | Implemented | Automated Test Passed | Runtime Verified |
-> | :---: | :--- | :---: | :---: | :---: |
-> | **M1** | Pure-Domain `MonsterEntity` Foundation (`scripts/domain/model/monster_entity.gd`) & Unit Tests (`tests/test_m1_monster_entity_foundation.gd`) | **YES** *(Hardening selesai — MENUNGGU REVIEW DEVELOPER, belum Approved)* | **YES (`30/30 PASS`, `0 FAILED`, `0 LEAKS`)** | **NO (Standalone M1 — belum di-wire ke gameplay runtime; `EnemyGroup` lama tetap berjalan tanpa regresi)** |
-> | **M2** | `WaveGenerator` Individual Spawn Manifest | **NO** | **NO** | **NO** |
-> | **M3** | `CombatEngine` & `GameCoordinator` Individual Loop | **NO** | **NO** | **NO** |
-> | **M4** | Snapshot, Debug View & Full Regression Migration | **NO** | **NO** | **NO** |
-> | **M5** | Runtime Profiling (`100–1.000` / W99–W100) & Visual Integration Readiness | **NO** | **NO** | **NO** |
+> **Status Pelaksanaan Migrasi (Memisahkan `Implemented`, `Automated Test Passed`, `Runtime Verified`, dan `Developer Approved`)**:
+> | Tahap | Ruang Lingkup | Implemented | Automated Test Passed | Runtime Verified | Developer Approved |
+> | :---: | :--- | :---: | :---: | :---: | :---: |
+> | **M1** | Pure-Domain `MonsterEntity` Foundation (`scripts/domain/model/monster_entity.gd`) & Unit Tests (`tests/test_m1_monster_entity_foundation.gd`) | **YES** *(Final audit ownership registry selesai)* | **YES (`36/36 PASS`, `0 FAILED`, `0 LEAKS`)** | **NO (Standalone M1 — belum di-wire ke gameplay runtime; `EnemyGroup` lama tetap berjalan tanpa regresi)** | **NO (Pending Developer Final Review)** |
+> | **M2** | Pure-Domain `IndividualSpawnManifest` & `IndividualSpawnEntry` (`scripts/domain/model/individual_spawn_manifest.gd`, `individual_spawn_entry.gd`) & Unit Tests (`tests/test_m2_individual_spawn_manifest.gd`) | **YES** *(Standalone pure-domain; `WaveGenerator` tidak dimodifikasi)* | **YES (`12/12 PASS`, `0 FAILED`, `0 LEAKS`; W99 `3.700` & W100 `2.467` verified)** | **NO (Standalone M2 — belum di-wire ke battle runtime; gameplay lama tetap berjalan tanpa regresi)** | **NO (Pending Developer Review)** |
+> | **M3** | `CombatEngine` & `GameCoordinator` Individual Loop | **NO** | **NO** | **NO** | **NO** |
+> | **M4** | Snapshot, Debug View & Full Regression Migration | **NO** | **NO** | **NO** | **NO** |
+> | **M5** | Runtime Profiling (`100–1.000` / W99–W100) & Visual Integration Readiness | **NO** | **NO** | **NO** | **NO** |
 >
 > **Status Gerbang Fase Tidak Berubah**: Phase 9A tetap `APPROVED`, Phase 9B tetap `IN PROGRESS / WAITING FOR DEVELOPER REVIEW`, dan Phase 9C+ tetap `LOCKED / NOT STARTED`.
 
@@ -663,12 +663,14 @@ Apabila hasil profiling menunjukkan beban tinggi pada skenario 300–1.000+ mons
 - **Sistem Ekonomi, Benteng, Hero & Defender**: `ResourceLedger` (termasuk `settle_classified_battle_loot()`), `FortressModel` (Wall-only HP), `PartyModel` (`MAX_MEMBERS = 3`), `HeroModel`, `DeploymentComposition`, `CommanderCommand`, `GameplayStateMachine`, `BattlefieldZone`, dan `MerchantModel`.
 
 #### 3. Komponen yang Harus Diganti atau Direfaktor
-- **Baru (Implemented di M1 — Menunggu Review)**: `scripts/domain/model/monster_entity.gd` (`MonsterEntity` — entitas monster individual murni tanpa dependensi Node/SceneTree, dengan session ID registry anti-tabrakan, getter-only static data + defensive deep-copy, dan strict deserialization validation) + `tests/test_m1_monster_entity_foundation.gd` (`30/30 PASS`).
-- **Direfaktor (M2–M4 — Belum Dimulai)**: `wave_generator.gd` (menghasilkan spawn manifest/antrean `MonsterEntity`), `combat_engine.gd` (loop simulasi per-entitas individual + spatial partitioning + tally kematian aktual), `game_coordinator.gd` (menyimpan daftar/pool `MonsterEntity` aktif & antrean spawn + `pending_boss_entity`), `game_state_snapshot.gd` (menyediakan ringkasan agregat read-only untuk UI + data entitas individual untuk view), `prototype_debug_view.gd` (dan kelak `BattlefieldIsoView`), serta `game_controller.gd` (`FOCUS_TARGET` mendukung target entitas individual).
+- **Baru (Implemented di M1 & M2 — Standalone, Menunggu Review/Approval Developer)**:
+  - `scripts/domain/model/monster_entity.gd` (`MonsterEntity` — entitas monster individual murni dengan ownership-token ID registry anti-duplikat & zero-leak, getter-only static data + defensive deep-copy, dan strict deserialization validation) + `tests/test_m1_monster_entity_foundation.gd` (`36/36 PASS`).
+  - `scripts/domain/model/individual_spawn_entry.gd` & `scripts/domain/model/individual_spawn_manifest.gd` (`IndividualSpawnEntry` & `IndividualSpawnManifest` — ekspansi deterministik hasil Phase 8D `WaveGenerator.generate_phase8_wave()` menjadi daftar `MonsterEntity` individual tervalidasi tanpa memodifikasi `WaveGenerator`) + `tests/test_m2_individual_spawn_manifest.gd` (`12/12 PASS`).
+- **Direfaktor (M3–M4 — Belum Dimulai)**: `combat_engine.gd` (loop simulasi per-entitas individual + spatial partitioning + tally kematian aktual), `game_coordinator.gd` (menyimpan daftar/pool `MonsterEntity` aktif & antrean spawn + `pending_boss_entity`), `game_state_snapshot.gd` (menyediakan ringkasan agregat read-only untuk UI + data entitas individual untuk view), `prototype_debug_view.gd` (dan kelak `BattlefieldIsoView`), serta `game_controller.gd` (`FOCUS_TARGET` mendukung target entitas individual).
 - **Dipertahankan Sementara Sebagai Adapter Kompatibilitas**: `enemy_group.gd` & `enemy_archetype.gd` tidak dihapus mendadak agar runtime & test legacy Phase 6–8 tetap berjalan aman selama fase transisi.
 
-#### 4. Model Data Monster Individual (`MonsterEntity` — Implemented di M1, Menunggu Review)
-Diimplementasikan sebagai `RefCounted` ringan di `scripts/domain/model/monster_entity.gd` (tanpa node Godot, serializable ketat via `to_dictionary()` / `validate_dictionary()` / `from_dictionary_validated()` / `from_dictionary()` tanpa sanitasi diam-diam, `clone(p_preserve_id = false)` anti-duplikat aktif, validasi invarian, serta tanpa `quantity`/`current_hp_pool`):
+#### 4. Model Data Monster Individual (`MonsterEntity` — Implemented di M1, Menunggu Final Approval Developer)
+Diimplementasikan sebagai `RefCounted` ringan di `scripts/domain/model/monster_entity.gd` (tanpa node Godot, serializable ketat via `to_dictionary()` / `validate_dictionary()` / `from_dictionary_validated()` / `from_dictionary()` tanpa sanitasi diam-diam, `clone(false)` untuk ID baru, `clone_with_ownership_transfer()` untuk transfer kepemilikan atomik, `release_identity()` untuk retirement aman, validasi invarian termasuk ownership aktif, serta tanpa `quantity`/`current_hp_pool`):
 ```text
 MonsterEntity (Pure Domain Model — Implemented M1 Hardened):
   # 1. Identitas Unik Instance (Getter-Only + Session ID Registry Anti-Tabrakan)
@@ -735,8 +737,8 @@ MonsterEntity (Pure Domain Model — Implemented M1 Hardened):
   5. Full regression seluruh `40+` test suites (`0 FAILED`, `0 LEAKS`) + `test_playtest_smoke.gd` + benchmark profiling `100 / 300 / 500 / 1.000` + Wave 99/100 pada laptop 4 GB RAM & Android.
 
 #### 10. Tahapan Implementasi & Status Terkini
-1. **Tahap M1 — Pure-Domain `MonsterEntity` & Unit Tests** — **`IMPLEMENTED (MENUNGGU REVIEW)` / `AUTOMATED TESTS PASSED (30/30)` / `RUNTIME VERIFIED: NOT YET (Standalone)`**: `scripts/domain/model/monster_entity.gd` + `tests/test_m1_monster_entity_foundation.gd` selesai melewati pass hardening dan lolos unit test headless (zero perubahan pada runtime eksisting `EnemyGroup`).
-2. **Tahap M2 — `WaveGenerator` Individual Spawn Manifest** — **`NOT STARTED`** *(menunggu approval developer)*: Tambah builder antrean spawn individual deterministik (verifikasi TB, 90/10, lane, seed, Wave 1–100 tetap 100% konsisten).
+1. **Tahap M1 — Pure-Domain `MonsterEntity` & Unit Tests** — **`IMPLEMENTED` / `AUTOMATED TESTS PASSED (36/36)` / `RUNTIME VERIFIED: NO (Standalone)` / `DEVELOPER APPROVED: NO (Pending Final Review)`**: `scripts/domain/model/monster_entity.gd` + `tests/test_m1_monster_entity_foundation.gd` selesai melewati final audit ownership registry dan lolos unit test headless (zero perubahan pada runtime eksisting `EnemyGroup`).
+2. **Tahap M2 — Standalone `IndividualSpawnManifest` & Unit Tests** — **`IMPLEMENTED` / `AUTOMATED TESTS PASSED (12/12)` / `RUNTIME VERIFIED: NO (Standalone)` / `DEVELOPER APPROVED: NO (Pending Review)`**: `scripts/domain/model/individual_spawn_entry.gd` + `scripts/domain/model/individual_spawn_manifest.gd` + `tests/test_m2_individual_spawn_manifest.gd` selesai dan lolos seluruh test determinisme, komposisi 90/10, Boss luar TB, validasi entry-by-entry, serta boundary Wave 99 (`3.700` Goblin) & Wave 100 (`2.467` Skeleton + Dullahan) tanpa memodifikasi `WaveGenerator` maupun runtime eksisting.
 3. **Tahap M3 — `CombatEngine` & `GameCoordinator` Individual Loop** — **`NOT STARTED`** *(menunggu approval developer & keputusan kebijakan overflow damage pra-M3)*: Refaktor movement, spatial partitioning, efficient target lookup, individual HP/damage/traits/resurrection, Boss `≤50%` trigger, dan reward tally per kematian aktual (sambil menjaga adapter/summary read-only sementara).
 4. **Tahap M4 — Snapshot, Debug View & Full Regression Migration** — **`NOT STARTED`**: Perbarui `GameStateSnapshot` & `PrototypeDebugView` untuk menampilkan entitas individual + ringkasan HUD tambahan; migrasikan & perluas test suites hingga `100% PASS, 0 FAILED, 0 LEAKS`.
 5. **Tahap M5 — Runtime Profiling & Visual Integration Readiness** — **`NOT STARTED`**: Jalankan benchmark `100 / 300 / 500 / 1.000` + Wave 99/100 di laptop 4 GB RAM & perangkat Android untuk menentukan parameter Sprite Scaling, LOD, Animation Optimization, Viewport Culling, dan pooling sebelum produksi penuh aset Phase 9C.
