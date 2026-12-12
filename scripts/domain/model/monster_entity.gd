@@ -72,12 +72,18 @@ const VALID_COMBAT_STATES: Array[String] = [
 	COMBAT_DEAD
 ]
 
-# Session-scoped monotonic counter + registry ID aktif/terpakai untuk menjamin keunikan
+# Session-scoped monotonic counters + ownership registry berbasis ObjectID & token (hanya int, zero ObjectDB leak)
 static var _next_instance_seq: int = 0
-static var _registered_entity_ids: Dictionary = {}
+static var _next_ownership_token: int = 0
+# entity_id (String) -> {"owner_instance_id": int, "token": int}
+static var _active_entity_owners: Dictionary = {}
+# entity_id (String) -> true (mencegah auto-ID mengulang ID yang pernah dipakai/dideserialisasi pada sesi ini)
+static var _issued_session_ids: Dictionary = {}
 
-# Internal construction / lifecycle flags
+# Internal construction / ownership lifecycle flags
 var _initialized_valid: bool = false
+var _ownership_token: int = 0
+var _identity_released: bool = false
 
 # ==============================================================================
 # 1. IDENTITAS UNIK INSTANCE (BACKING PRIVAT + PUBLIC GETTER-ONLY)
@@ -263,12 +269,13 @@ func _init(
 		_initialized_valid = false
 		return
 
-	var resolved_id: String = _acquire_entity_id(p_entity_id, clean_mid)
+	var resolved_id: String = _acquire_entity_id(p_entity_id, clean_mid, self)
 	if resolved_id.is_empty():
 		_initialized_valid = false
 		return
 
 	_entity_id = resolved_id
+	_identity_released = false
 	_monster_id = clean_mid
 	_max_hp = p_max_hp
 	_atk = p_atk
@@ -291,7 +298,7 @@ func _init(
 
 
 # ==============================================================================
-# UNIQUE ID REGISTRY & GENERATOR (DETERMINISTIK & ANTI-TABRAKAN)
+# UNIQUE ID REGISTRY, OWNERSHIP & GENERATOR (DETERMINISTIK & ANTI-TABRAKAN)
 # ==============================================================================
 
 ## Memvalidasi format ID eksplisit:
@@ -315,63 +322,165 @@ static func is_valid_explicit_id(p_id: String) -> bool:
 	return true
 
 
+## Mengembalikan instance pemilik aktif yang masih hidup untuk p_id, atau null jika kosong/sudah freed.
+static func _get_live_owner(p_id: String) -> MonsterEntity:
+	if not _active_entity_owners.has(p_id):
+		return null
+	var entry: Dictionary = _active_entity_owners[p_id] as Dictionary
+	var iid: int = int(entry.get("owner_instance_id", 0))
+	var tok: int = int(entry.get("token", 0))
+	if iid == 0 or tok <= 0 or not is_instance_id_valid(iid):
+		_active_entity_owners.erase(p_id)
+		return null
+	var obj: Object = instance_from_id(iid)
+	if obj == null or not (obj is MonsterEntity):
+		_active_entity_owners.erase(p_id)
+		return null
+	var ent: MonsterEntity = obj as MonsterEntity
+	if ent._identity_released or ent._ownership_token != tok or ent._entity_id != p_id:
+		_active_entity_owners.erase(p_id)
+		return null
+	return ent
+
+
+static func _prune_stale_owners() -> void:
+	var keys: Array = _active_entity_owners.keys()
+	for k in keys:
+		_get_live_owner(str(k))
+
+
+## Mengecek apakah p_id sedang dimiliki secara aktif oleh suatu MonsterEntity hidup.
 static func is_entity_id_registered(p_id: String) -> bool:
-	return _registered_entity_ids.has(p_id)
+	return _get_live_owner(p_id) != null
+
+
+## Mengecek apakah p_id pernah dipakai/diterbitkan dalam sesi ini (untuk proteksi auto-ID).
+static func is_entity_id_issued_in_session(p_id: String) -> bool:
+	return _issued_session_ids.has(p_id)
 
 
 static func get_registered_id_count() -> int:
-	return _registered_entity_ids.size()
+	_prune_stale_owners()
+	return _active_entity_owners.size()
 
 
-## Mendaftarkan ID eksplisit secara atomik; gagal (false) bila tidak valid atau duplikat.
-static func register_entity_id(p_id: String) -> bool:
+## Mendaftarkan kepemilikan ID secara atomik untuk p_owner yang valid.
+## Gagal (false) jika p_owner == null, ID invalid, p_owner sudah punya ID aktif lain,
+## atau ID sudah dimiliki entitas aktif lain.
+static func register_entity_id(p_id: String, p_owner: MonsterEntity = null) -> bool:
+	if p_owner == null:
+		return false
 	if not is_valid_explicit_id(p_id):
 		return false
-	if _registered_entity_ids.has(p_id):
+	if p_owner._ownership_token > 0 and not p_owner._identity_released and _get_live_owner(p_owner._entity_id) == p_owner:
 		return false
-	_registered_entity_ids[p_id] = true
+	if _get_live_owner(p_id) != null:
+		return false
+	_next_ownership_token += 1
+	var tok: int = _next_ownership_token
+	p_owner._entity_id = p_id
+	p_owner._ownership_token = tok
+	p_owner._identity_released = false
+	_active_entity_owners[p_id] = {
+		"owner_instance_id": p_owner.get_instance_id(),
+		"token": tok
+	}
+	_issued_session_ids[p_id] = true
 	return true
 
 
-## Melepaskan ID dari registry sesi (untuk pembersihan entitas atau penggantian terkontrol).
-static func unregister_entity_id(p_id: String) -> void:
-	_registered_entity_ids.erase(p_id)
+## Melepaskan kepemilikan ID secara aman berbasis ownership:
+## - Jika ID dimiliki entitas aktif yang masih hidup dan p_owner BUKAN pemilik sah -> MENOLAK (return false).
+## - Jika p_owner adalah pemilik sah -> mencabut status aktif p_owner (retirement atomik) lalu menghapus dari active owners.
+## - Jika entitas pemilik sudah freed (garbage-collected) -> membersihkan entri basi dan return true.
+static func unregister_entity_id(p_id: String, p_owner: MonsterEntity = null) -> bool:
+	if not _active_entity_owners.has(p_id):
+		return false
+	var live_owner: MonsterEntity = _get_live_owner(p_id)
+	if live_owner == null:
+		# Sudah otomatis dibersihkan oleh _get_live_owner karena objek asal sudah freed
+		return true
+	if p_owner == null or p_owner != live_owner:
+		return false
+	var entry: Dictionary = _active_entity_owners[p_id] as Dictionary
+	if p_owner._ownership_token != int(entry.get("token", 0)):
+		return false
+	_active_entity_owners.erase(p_id)
+	p_owner._revoke_ownership()
+	return true
 
 
 ## Menghasilkan ID unik otomatis yang dijamin tidak bertabrakan dengan:
 ## - ID otomatis sebelumnya,
 ## - ID eksplisit yang pernah digunakan, maupun
-## - ID yang berasal dari proses deserialisasi.
+## - ID yang berasal dari proses deserialisasi dalam sesi ini.
 static func generate_unique_id(p_prefix: String = "monster") -> String:
 	var slug: String = _extract_id_slug(p_prefix)
 	while true:
 		_next_instance_seq += 1
 		var candidate: String = "%s_%06d" % [slug, _next_instance_seq]
-		if not _registered_entity_ids.has(candidate):
-			_registered_entity_ids[candidate] = true
+		if not _issued_session_ids.has(candidate) and _get_live_owner(candidate) == null:
+			_issued_session_ids[candidate] = true
 			return candidate
 	return ""
 
 
-## Mereset sequence & registry sesi (untuk isolasi unit test / sesi battle baru).
+## KHUSUS ISOLATED UNIT TESTING — DILARANG dipanggil pada gameplay runtime.
+## Mereset sequence & registry sesi; entitas pra-reset otomatis kehilangan ownership aktif.
 static func reset_id_registry_for_testing() -> void:
 	_next_instance_seq = 0
-	_registered_entity_ids.clear()
+	_next_ownership_token = 0
+	_active_entity_owners.clear()
+	_issued_session_ids.clear()
 
 
-## Alias kompatibilitas M1 agar pemanggil lama tetap bekerja konsisten.
+## Alias kompatibilitas M1 (khusus isolated unit testing).
 static func reset_id_sequence_for_testing() -> void:
 	reset_id_registry_for_testing()
 
 
-static func _acquire_entity_id(p_explicit_id: String, p_auto_prefix: String) -> String:
+static func _acquire_entity_id(p_explicit_id: String, p_auto_prefix: String, p_owner: MonsterEntity) -> String:
+	if p_owner == null:
+		return ""
 	# Default "" berarti minta auto-generated ID.
 	# String berisi spasi ("   ") atau karakter ilegal ditolak eksplisit.
 	if p_explicit_id == "":
-		return generate_unique_id(p_auto_prefix)
-	if not register_entity_id(p_explicit_id):
+		var generated: String = generate_unique_id(p_auto_prefix)
+		if generated.is_empty():
+			return ""
+		if not register_entity_id(generated, p_owner):
+			return ""
+		return generated
+	if not register_entity_id(p_explicit_id, p_owner):
 		return ""
 	return p_explicit_id
+
+
+func _revoke_ownership() -> void:
+	_ownership_token = 0
+	_identity_released = true
+	_initialized_valid = false
+	current_hp = 0
+	is_alive = false
+	combat_state = COMBAT_DEAD
+	movement_state = MOVE_STOPPED
+	target_kind = TARGET_NONE
+	target_id = ""
+
+
+## Mengecek apakah instance ini masih merupakan pemilik sah dan satu-satunya atas entity_id-nya.
+func is_active_owner() -> bool:
+	if _identity_released or _ownership_token <= 0 or _entity_id.is_empty():
+		return false
+	return _get_live_owner(_entity_id) == self
+
+
+## Melepaskan kepemilikan ID secara atomik dan menonaktifkan instance ini sehingga
+## tidak pernah ada dua entitas aktif dengan entity_id yang sama.
+func release_identity() -> bool:
+	if not is_active_owner():
+		return false
+	return unregister_entity_id(_entity_id, self)
 
 
 static func _extract_id_slug(p_raw: String) -> String:
@@ -551,12 +660,13 @@ func initialize_from_enemy_content(
 	if is_nan(data.threat_cost) or is_inf(data.threat_cost) or data.threat_cost <= 0.0:
 		return false
 
-	# Reservasi ID hanya setelah seluruh validasi data statis lulus
-	var resolved_id: String = _acquire_entity_id(p_entity_id, clean_mid)
+	# Reservasi ID + ownership hanya setelah seluruh validasi data statis lulus
+	var resolved_id: String = _acquire_entity_id(p_entity_id, clean_mid, self)
 	if resolved_id.is_empty():
 		return false
 
 	_entity_id = resolved_id
+	_identity_released = false
 	_monster_id = clean_mid
 	_display_name = data.display_name
 	_family_id = data.family_id
@@ -633,11 +743,12 @@ func initialize_from_boss_content(
 	if is_nan(data.threat_cost) or is_inf(data.threat_cost) or data.threat_cost < 0.0:
 		return false
 
-	var resolved_id: String = _acquire_entity_id(p_entity_id, clean_mid)
+	var resolved_id: String = _acquire_entity_id(p_entity_id, clean_mid, self)
 	if resolved_id.is_empty():
 		return false
 
 	_entity_id = resolved_id
+	_identity_released = false
 	_monster_id = clean_mid
 	_display_name = data.display_name
 	_family_id = data.family_id
@@ -754,7 +865,7 @@ func get_runtime_state_snapshot() -> Dictionary:
 ## - Mengembalikan actual damage yang diserap monster ini (kebijakan overflow damage
 ##   antar-monster secara sengaja tidak diputuskan di M1 — ditunda ke diskusi pra-M3).
 func apply_damage(amount: int, p_tick: int = -1) -> int:
-	if not _initialized_valid:
+	if not _initialized_valid or not is_active_owner():
 		return 0
 	if amount <= 0:
 		return 0
@@ -783,11 +894,11 @@ func get_hp_ratio() -> float:
 
 
 func is_entity_alive() -> bool:
-	return _initialized_valid and is_alive and current_hp > 0
+	return _initialized_valid and is_active_owner() and is_alive and current_hp > 0
 
 
 func is_dead() -> bool:
-	return (not _initialized_valid) or (not is_alive) or current_hp <= 0
+	return (not _initialized_valid) or (not is_active_owner()) or (not is_alive) or current_hp <= 0
 
 
 ## Menandai entitas ini sebagai mati tepat satu kali secara konsisten.
@@ -856,6 +967,8 @@ func set_combat_state(p_state: String) -> bool:
 func validate_invariants() -> bool:
 	if not _initialized_valid:
 		return false
+	if not is_active_owner():
+		return false
 	if not is_valid_explicit_id(_entity_id):
 		return false
 	if _monster_id.strip_edges().is_empty():
@@ -913,24 +1026,47 @@ func validate_invariants() -> bool:
 
 
 ## Membuat salinan independen dari MonsterEntity ini.
-## - Default `p_preserve_id = false`: menghasilkan ID unik baru yang terdaftar di session registry.
-## - Jika `p_preserve_id = true`: MENOLAK (mengembalikan null) selama `_entity_id` masih terdaftar
-##   aktif di session registry agar tidak pernah diam-diam menghasilkan dua entitas aktif dengan ID sama.
-##   Preserve ID hanya berhasil bila ID asal telah dilepas terlebih dahulu via `unregister_entity_id()`.
+## - Default `p_preserve_id = false`: menghasilkan ID unik baru dengan ownership baru untuk salinan;
+##   entitas asal tetap aktif dengan ID-nya sendiri.
+## - Jika `p_preserve_id = true`: SELALU menolak (return null) karena entitas asal masih merupakan
+##   pemilik aktif atas `_entity_id` — mencegah dua entitas aktif ber-ID identik.
+##   Untuk pemindahan identitas terkontrol (mengganti entitas asal), gunakan `clone_with_ownership_transfer()`.
 func clone(p_preserve_id: bool = false) -> MonsterEntity:
 	if not validate_invariants():
 		return null
-
-	var target_id_str: String = ""
 	if p_preserve_id:
-		if not register_entity_id(_entity_id):
-			return null
-		target_id_str = _entity_id
-	else:
-		target_id_str = generate_unique_id(_monster_id)
+		# Entitas asal masih pemilik aktif _entity_id -> dilarang keras menduplikasi identitas aktif.
+		return null
 
 	var copy: MonsterEntity = new("", 1, 0, 0, 0, 1.0, 1, LANE_CENTER, "", true)
-	copy._entity_id = target_id_str
+	var new_id: String = _acquire_entity_id("", _monster_id, copy)
+	if new_id.is_empty():
+		return null
+	_copy_fields_to(copy)
+	copy._initialized_valid = true
+	return copy
+
+
+## Membuat salinan dengan `entity_id` yang sama melalui transfer ownership atomik:
+## - Entitas asal dicabut kepemilikannya dan dinonaktifkan (`is_active_owner() == false`,
+##   `is_entity_alive() == false`, `validate_invariants() == false`).
+## - Salinan baru menjadi SATU-SATUNYA pemilik aktif atas `entity_id` tersebut.
+func clone_with_ownership_transfer() -> MonsterEntity:
+	if not validate_invariants():
+		return null
+	var preserved_id: String = _entity_id
+	var copy: MonsterEntity = new("", 1, 0, 0, 0, 1.0, 1, LANE_CENTER, "", true)
+	_copy_fields_to(copy)
+	# Cabut kepemilikan asal secara atomik, lalu klaim ulang untuk salinan baru
+	if not unregister_entity_id(preserved_id, self):
+		return null
+	if not register_entity_id(preserved_id, copy):
+		return null
+	copy._initialized_valid = true
+	return copy
+
+
+func _copy_fields_to(copy: MonsterEntity) -> void:
 	copy._monster_id = _monster_id
 	copy._display_name = _display_name
 	copy._family_id = _family_id
@@ -970,8 +1106,6 @@ func clone(p_preserve_id: bool = false) -> MonsterEntity:
 	copy.target_id = target_id
 	copy.combat_state = combat_state
 	copy.attack_cooldown = attack_cooldown
-	copy._initialized_valid = true
-	return copy
 
 
 func to_dictionary() -> Dictionary:
@@ -1032,7 +1166,7 @@ static func validate_dictionary(dict: Dictionary, p_check_id_conflict: bool = tr
 		var eid: String = str(dict["entity_id"])
 		if not is_valid_explicit_id(eid):
 			errors.append("INVALID_ENTITY_ID:%s" % eid)
-		elif p_check_id_conflict and _registered_entity_ids.has(eid):
+		elif p_check_id_conflict and _get_live_owner(eid) != null:
 			errors.append("DUPLICATE_ENTITY_ID:%s" % eid)
 
 	# 2. Validasi monster_id
@@ -1204,15 +1338,14 @@ static func from_dictionary_validated(dict: Dictionary) -> Dictionary:
 		}
 
 	var eid: String = str(dict["entity_id"])
-	if not register_entity_id(eid):
+	var was_issued_before: bool = _issued_session_ids.has(eid)
+	var ent: MonsterEntity = new("", 1, 0, 0, 0, 1.0, 1, LANE_CENTER, "", true)
+	if not register_entity_id(eid, ent):
 		return {
 			"success": false,
 			"entity": null,
 			"errors": ["DUPLICATE_ENTITY_ID:%s" % eid]
 		}
-
-	var ent: MonsterEntity = new("", 1, 0, 0, 0, 1.0, 1, LANE_CENTER, "", true)
-	ent._entity_id = eid
 	ent._monster_id = str(dict["monster_id"]).strip_edges()
 	ent._display_name = str(dict.get("display_name", ""))
 	ent._family_id = str(dict.get("family_id", ""))
@@ -1255,7 +1388,9 @@ static func from_dictionary_validated(dict: Dictionary) -> Dictionary:
 	ent._initialized_valid = true
 
 	if not ent.validate_invariants():
-		unregister_entity_id(eid)
+		unregister_entity_id(eid, ent)
+		if not was_issued_before:
+			_issued_session_ids.erase(eid)
 		return {
 			"success": false,
 			"entity": null,

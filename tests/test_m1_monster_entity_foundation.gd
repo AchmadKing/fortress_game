@@ -67,6 +67,14 @@ func _init() -> void:
 	# GROUP E: DEATH STATE CONSISTENCY HARDENING
 	_run_test("test_30_death_occurs_once_and_never_overwrites_death_tick", _test_30_death_occurs_once_and_never_overwrites_death_tick)
 
+	# GROUP F: FINAL AUDIT — ID REGISTRY OWNERSHIP & LIFECYCLE
+	_run_test("test_31_unregister_without_owner_blocked_while_monster_a_alive", _test_31_unregister_without_owner_blocked_while_monster_a_alive)
+	_run_test("test_32_release_identity_retires_a_before_b_can_claim_id", _test_32_release_identity_retires_a_before_b_can_claim_id)
+	_run_test("test_33_register_without_owner_or_double_claim_rejected", _test_33_register_without_owner_or_double_claim_rejected)
+	_run_test("test_34_deserialization_rejects_live_or_dead_owned_id_and_leaves_no_leak", _test_34_deserialization_rejects_live_or_dead_owned_id_and_leaves_no_leak)
+	_run_test("test_35_reset_registry_invalidates_stale_entities", _test_35_reset_registry_invalidates_stale_entities)
+	_run_test("test_36_freed_entity_owner_auto_pruned_and_auto_id_still_skips", _test_36_freed_entity_owner_auto_pruned_and_auto_id_still_skips)
+
 	print("================================================================")
 	print("M1 FOUNDATION TESTS SUMMARY: %d PASSED, %d FAILED (TOTAL %d)" % [_passed, _failed, _passed + _failed])
 	print("================================================================")
@@ -581,30 +589,38 @@ func _test_17_duplicate_and_invalid_explicit_ids_rejected() -> bool:
 func _test_18_clone_preserve_id_vs_new_id_safety() -> bool:
 	var reg: ContentRegistryScript = Phase8BMonsterCatalogScript.create_populated_registry()
 	var orig: MonsterEntityScript = MonsterEntityScript.from_registry(reg, Phase8BMonsterCatalogScript.ID_SKELETON, MonsterEntityScript.LANE_LEFT, 2, "w02_skeleton_0001")
-	if orig == null:
+	if orig == null or not orig.is_active_owner():
 		return false
 
-	# Clone preserve ID saat orig masih aktif/terdaftar HARUS ditolak (tidak boleh diam-diam buat 2 entitas aktif ber-ID sama)
+	# Clone preserve ID saat orig masih aktif/terdaftar HARUS ditolak (tidak boleh buat 2 entitas aktif ber-ID sama)
 	var illegal_dup_clone: MonsterEntityScript = orig.clone(true)
 	if illegal_dup_clone != null:
 		return false
 
-	# Clone dengan ID baru (default false) harus berhasil dengan ID unik
+	# Clone dengan ID baru (default false) harus berhasil dengan ID unik; kedua entitas tetap aktif terpisah
 	var new_id_clone: MonsterEntityScript = orig.clone(false)
 	if new_id_clone == null or new_id_clone.entity_id == orig.entity_id:
+		return false
+	if not new_id_clone.is_active_owner() or not orig.is_active_owner():
 		return false
 	if not MonsterEntityScript.is_entity_id_registered(new_id_clone.entity_id):
 		return false
 
-	# Preserve ID hanya diizinkan bila ID asal telah dilepas eksplisit (penggantian entitas tunggal)
-	MonsterEntityScript.unregister_entity_id(orig.entity_id)
-	var replacement_clone: MonsterEntityScript = orig.clone(true)
-	if replacement_clone == null or replacement_clone.entity_id != orig.entity_id:
+	# Preserve ID yang aman: gunakan transfer ownership atomik (orig dinonaktifkan, replacement jadi satu-satunya pemilik)
+	var replacement_clone: MonsterEntityScript = orig.clone_with_ownership_transfer()
+	if replacement_clone == null or replacement_clone.entity_id != "w02_skeleton_0001":
 		return false
-	if not replacement_clone.validate_invariants():
+	if not replacement_clone.is_active_owner() or not replacement_clone.is_entity_alive() or not replacement_clone.validate_invariants():
+		return false
+	# Pastikan orig sudah dicabut kepemilikannya dan TIDAK bisa aktif bersamaan dengan replacement
+	if orig.is_active_owner() or orig.is_entity_alive() or orig.validate_invariants():
+		return false
+	if orig.apply_damage(10) != 0:
 		return false
 
-	# Setelah replacement terdaftar, clone(true) kedua kali kembali ditolak
+	# Pemanggilan transfer ulang pada orig atau clone(true) pada replacement harus ditolak
+	if orig.clone_with_ownership_transfer() != null:
+		return false
 	if replacement_clone.clone(true) != null:
 		return false
 	return true
@@ -997,3 +1013,157 @@ func _test_30_death_occurs_once_and_never_overwrites_death_tick() -> bool:
 		return false
 
 	return m1.validate_invariants() and m2.validate_invariants()
+
+
+# ==============================================================================
+# GROUP F: FINAL AUDIT — ID REGISTRY OWNERSHIP & LIFECYCLE
+# ==============================================================================
+
+func _test_31_unregister_without_owner_blocked_while_monster_a_alive() -> bool:
+	var reg: ContentRegistryScript = Phase8BMonsterCatalogScript.create_populated_registry()
+
+	# 1. Buat Monster A dengan ID "goblin_000001"
+	var monster_a: MonsterEntityScript = MonsterEntityScript.from_registry(reg, Phase8BMonsterCatalogScript.ID_GOBLIN, MonsterEntityScript.LANE_LEFT, 2, "goblin_000001")
+	var intruder: MonsterEntityScript = MonsterEntityScript.from_registry(reg, Phase8BMonsterCatalogScript.ID_GOBLIN, MonsterEntityScript.LANE_RIGHT, 2, "goblin_000099")
+	if monster_a == null or intruder == null:
+		return false
+
+	# 2. Panggil unregister_entity_id("goblin_000001") tanpa pemilik sah & dengan pemilik salah -> WAJIB DITOLAK
+	if MonsterEntityScript.unregister_entity_id("goblin_000001"):
+		return false
+	if MonsterEntityScript.unregister_entity_id("goblin_000001", intruder):
+		return false
+
+	# 3. Percobaan membuat Monster B dengan ID identik "goblin_000001" -> WAJIB GAGAL (null)
+	var monster_b: MonsterEntityScript = MonsterEntityScript.from_registry(reg, Phase8BMonsterCatalogScript.ID_GOBLIN, MonsterEntityScript.LANE_CENTER, 2, "goblin_000001")
+	if monster_b != null:
+		return false
+
+	# 4. Monster A tetap hidup, sah sebagai satu-satunya pemilik "goblin_000001"
+	if not monster_a.is_active_owner() or not monster_a.is_entity_alive() or not monster_a.validate_invariants():
+		return false
+	return MonsterEntityScript.is_entity_id_registered("goblin_000001")
+
+
+func _test_32_release_identity_retires_a_before_b_can_claim_id() -> bool:
+	var reg: ContentRegistryScript = Phase8BMonsterCatalogScript.create_populated_registry()
+
+	var monster_a: MonsterEntityScript = MonsterEntityScript.from_registry(reg, Phase8BMonsterCatalogScript.ID_GOBLIN, MonsterEntityScript.LANE_LEFT, 2, "goblin_000001")
+	if monster_a == null or not monster_a.is_active_owner():
+		return false
+
+	# Pelepasan identitas oleh pemilik sah menonaktifkan Monster A secara atomik
+	if not monster_a.release_identity():
+		return false
+	if monster_a.is_active_owner() or monster_a.is_entity_alive() or monster_a.validate_invariants():
+		return false
+	if monster_a.apply_damage(10) != 0:
+		return false
+	if monster_a.release_identity(): # Idempoten / sudah tidak punya ownership
+		return false
+
+	# Kini Monster B boleh mengklaim ID tersebut secara eksklusif; Monster A sudah tidak aktif
+	var monster_b: MonsterEntityScript = MonsterEntityScript.from_registry(reg, Phase8BMonsterCatalogScript.ID_GOBLIN, MonsterEntityScript.LANE_CENTER, 2, "goblin_000001")
+	if monster_b == null:
+		return false
+	if not monster_b.is_active_owner() or not monster_b.is_entity_alive() or not monster_b.validate_invariants():
+		return false
+	if monster_a.is_active_owner() or monster_a.is_entity_alive():
+		return false
+
+	# Generator otomatis tetap melewati "goblin_000001"
+	var monster_c: MonsterEntityScript = MonsterEntityScript.from_registry(reg, Phase8BMonsterCatalogScript.ID_GOBLIN)
+	if monster_c == null or monster_c.entity_id == "goblin_000001":
+		return false
+	return monster_c.validate_invariants()
+
+
+func _test_33_register_without_owner_or_double_claim_rejected() -> bool:
+	var reg: ContentRegistryScript = Phase8BMonsterCatalogScript.create_populated_registry()
+	# Registrasi tanpa pemilik harus ditolak
+	if MonsterEntityScript.register_entity_id("orphan_000001"):
+		return false
+	if MonsterEntityScript.is_entity_id_registered("orphan_000001"):
+		return false
+
+	# Entitas yang sudah memiliki ID aktif tidak boleh mengklaim ID kedua
+	var a: MonsterEntityScript = MonsterEntityScript.from_registry(reg, Phase8BMonsterCatalogScript.ID_ORC, MonsterEntityScript.LANE_CENTER, 2, "orc_000001")
+	if a == null:
+		return false
+	if MonsterEntityScript.register_entity_id("orc_000002", a):
+		return false
+	if MonsterEntityScript.is_entity_id_registered("orc_000002"):
+		return false
+	return a.is_active_owner() and a.entity_id == "orc_000001"
+
+
+func _test_34_deserialization_rejects_live_or_dead_owned_id_and_leaves_no_leak() -> bool:
+	var reg: ContentRegistryScript = Phase8BMonsterCatalogScript.create_populated_registry()
+	var live_ent: MonsterEntityScript = MonsterEntityScript.from_registry(reg, Phase8BMonsterCatalogScript.ID_GOBLIN, MonsterEntityScript.LANE_CENTER, 2, "goblin_000077")
+	if live_ent == null:
+		return false
+
+	# Deserialisasi dengan ID milik entitas hidup ditolak
+	var res_live: Dictionary = MonsterEntityScript.from_dictionary_validated(live_ent.to_dictionary())
+	if bool(res_live.get("success", true)) or res_live.get("entity") != null:
+		return false
+
+	# Meskipun mati dalam combat, entitas masih pemilik ID (mis. untuk reward settlement) -> deserialisasi duplikat tetap ditolak
+	live_ent.apply_damage(999, 8)
+	if not live_ent.is_dead() or not live_ent.is_active_owner() or not live_ent.validate_invariants():
+		return false
+	var res_dead: Dictionary = MonsterEntityScript.from_dictionary_validated(live_ent.to_dictionary())
+	if bool(res_dead.get("success", true)) or res_dead.get("entity") != null:
+		return false
+
+	# Deserialisasi invalid tidak boleh meninggalkan ID di active owners maupun issued session IDs
+	var bad_dict: Dictionary = _make_valid_serialized_dict("goblin_bad_001")
+	bad_dict["attack_speed"] = NAN
+	if MonsterEntityScript.from_dictionary(bad_dict) != null:
+		return false
+	if MonsterEntityScript.is_entity_id_registered("goblin_bad_001"):
+		return false
+	if MonsterEntityScript.is_entity_id_issued_in_session("goblin_bad_001"):
+		return false
+	return true
+
+
+func _test_35_reset_registry_invalidates_stale_entities() -> bool:
+	var reg: ContentRegistryScript = Phase8BMonsterCatalogScript.create_populated_registry()
+	var stale: MonsterEntityScript = MonsterEntityScript.from_registry(reg, Phase8BMonsterCatalogScript.ID_GOBLIN, MonsterEntityScript.LANE_LEFT, 2, "goblin_000001")
+	if stale == null or not stale.is_active_owner():
+		return false
+
+	MonsterEntityScript.reset_id_registry_for_testing()
+	# Setelah reset (khusus test), entitas lama otomatis tidak dianggap pemilik aktif lagi
+	if stale.is_active_owner() or stale.is_entity_alive() or stale.validate_invariants():
+		return false
+	if stale.apply_damage(10) != 0:
+		return false
+
+	var fresh: MonsterEntityScript = MonsterEntityScript.from_registry(reg, Phase8BMonsterCatalogScript.ID_GOBLIN, MonsterEntityScript.LANE_LEFT, 2, "goblin_000001")
+	if fresh == null or not fresh.is_active_owner() or not fresh.validate_invariants():
+		return false
+	return true
+
+
+func _spawn_ephemeral_entity(reg: ContentRegistryScript, p_id: String) -> bool:
+	var temp: MonsterEntityScript = MonsterEntityScript.from_registry(reg, Phase8BMonsterCatalogScript.ID_GOBLIN, MonsterEntityScript.LANE_CENTER, 2, p_id)
+	return temp != null and temp.is_active_owner()
+
+
+func _test_36_freed_entity_owner_auto_pruned_and_auto_id_still_skips() -> bool:
+	var reg: ContentRegistryScript = Phase8BMonsterCatalogScript.create_populated_registry()
+	if not _spawn_ephemeral_entity(reg, "goblin_000001"):
+		return false
+	# Setelah keluar dari _spawn_ephemeral_entity, RefCounted langsung freed oleh Godot
+	# Pemilik aktif otomatis dibersihkan (is_instance_id_valid == false)
+	if MonsterEntityScript.is_entity_id_registered("goblin_000001"):
+		return false
+	# Namun sesi tetap mengingat ID tersebut sehingga auto-ID tidak mengulang "goblin_000001"
+	if not MonsterEntityScript.is_entity_id_issued_in_session("goblin_000001"):
+		return false
+	var next_auto: MonsterEntityScript = MonsterEntityScript.from_registry(reg, Phase8BMonsterCatalogScript.ID_GOBLIN)
+	if next_auto == null or next_auto.entity_id != "goblin_000002":
+		return false
+	return next_auto.validate_invariants()
