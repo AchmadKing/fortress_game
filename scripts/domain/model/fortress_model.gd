@@ -90,13 +90,15 @@ func is_gate_breached() -> bool:
 
 
 ## Menerapkan damage serangan musuh ke Wall HP dengan mitigasi armor pertahanan.
+## Invarian wajib: actual_damage = min(calculated_damage_after_armor, wall_hp_before).
 func take_wall_damage(raw_damage: int) -> int:
 	if is_wall_destroyed() or raw_damage <= 0:
 		return 0
 	# Penyerapan armor pertahanan: armor / (armor + 150)
 	var reduction_pct: float = float(armor) / float(armor + 150)
 	var absorbed: float = float(raw_damage) * (1.0 - reduction_pct)
-	var actual_damage: int = maxi(1, int(floor(absorbed)))
+	var calculated_damage: int = maxi(1, int(floor(absorbed)))
+	var actual_damage: int = mini(calculated_damage, _wall_hp)
 	_wall_hp = clampi(_wall_hp - actual_damage, 0, _wall_max_hp)
 	return actual_damage
 

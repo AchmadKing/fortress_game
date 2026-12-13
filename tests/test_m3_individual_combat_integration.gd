@@ -70,6 +70,8 @@ func _init() -> void:
 	_run_test("test_34_wall_hp_zero_game_over_and_beats_same_tick_victory", _test_34_wall_hp_zero_game_over_and_beats_same_tick_victory)
 	_run_test("test_35_repair_restores_wall_hp_within_max_and_rejects_gate_repair", _test_35_repair_restores_wall_hp_within_max_and_rejects_gate_repair)
 	_run_test("test_36_snapshot_and_debug_telemetry_read_same_wall_hp", _test_36_snapshot_and_debug_telemetry_read_same_wall_hp)
+	_run_test("test_37_wall_take_damage_caps_actual_damage_to_remaining_hp", _test_37_wall_take_damage_caps_actual_damage_to_remaining_hp)
+	_run_test("test_38_wall_overkill_telemetry_and_blood_drain_use_actual_hp_lost", _test_38_wall_overkill_telemetry_and_blood_drain_use_actual_hp_lost)
 
 	MonsterEntity.reset_id_registry_for_testing()
 	print("================================================================")
@@ -1447,3 +1449,118 @@ func _test_36_snapshot_and_debug_telemetry_read_same_wall_hp() -> bool:
 	# Roundtrip GameStateSnapshot tetap konsisten
 	var rt := GameStateSnapshot.from_dictionary(s1.to_dictionary())
 	return rt.wall_hp == expected_hp and rt.wall_max_hp == coord._fortress.wall_max_hp and rt.fortress_hp == expected_hp
+
+
+# ==============================================================================
+# TEST 37–38: WALL OVERKILL DAMAGE ACCOUNTING & BLOOD DRAIN ACCURACY
+# ==============================================================================
+
+func _test_37_wall_take_damage_caps_actual_damage_to_remaining_hp() -> bool:
+	# 1. Normal damage (armor 0): Wall 100 HP, 30 dmg -> Wall 70, return 30
+	var f_norm := FortressModel.new(100, 0)
+	if f_norm.take_wall_damage(30) != 30 or f_norm.wall_hp != 70:
+		return false
+	# Damage nol dan negatif ditolak aman (return 0, HP tidak berubah)
+	if f_norm.take_wall_damage(0) != 0 or f_norm.take_wall_damage(-50) != 0 or f_norm.wall_hp != 70:
+		return false
+
+	# 2. Overkill dengan sisa Wall HP lebih kecil dari damage (armor 0): Wall 10 HP, 100 dmg -> Wall 0, return 10
+	var f_over := FortressModel.new(100, 0)
+	f_over.damage_wall(90)
+	if f_over.wall_hp != 10:
+		return false
+	var actual_over: int = f_over.take_wall_damage(100)
+	if actual_over != 10 or f_over.wall_hp != 0 or not f_over.is_wall_destroyed():
+		return false
+	# Wall sudah 0 HP -> return 0
+	if f_over.take_wall_damage(100) != 0 or f_over.wall_hp != 0:
+		return false
+
+	# 3. Overkill dengan armor (armor 40): Wall 10 HP, raw 100 -> post-armor 78 > 10 -> return 10, Wall 0
+	var f_arm := FortressModel.new(100, 40)
+	f_arm.damage_wall(90)
+	if f_arm.take_wall_damage(100) != 10 or f_arm.wall_hp != 0 or not f_arm.is_wall_destroyed():
+		return false
+
+	# 4. Wall HP tepat 1 -> overkill 500 dmg -> return tepat 1, Wall 0
+	var f_one := FortressModel.new(100, 40)
+	f_one.damage_wall(99)
+	if f_one.wall_hp != 1:
+		return false
+	var actual_one: int = f_one.take_wall_damage(500)
+	if actual_one != 1 or f_one.wall_hp != 0 or not f_one.is_wall_destroyed():
+		return false
+	return f_one.take_wall_damage(500) == 0
+
+
+func _test_38_wall_overkill_telemetry_and_blood_drain_use_actual_hp_lost() -> bool:
+	var reg := _make_registry()
+	var engine := CombatEngine.new()
+
+	# A. Bloodwing Bat menyerang Wall bersisa 3 HP (overkill: wall_raw = 10 > 3)
+	# -> wall_damage == 3, event WALL_DAMAGE.damage == 3, Blood Drain heal tepat 3 (bukan 10)!
+	var fort := FortressModel.new(100, 0)
+	fort.damage_wall(97) # Sisa tepat 3 HP
+	var bat := MonsterEntity.from_enemy_content(reg.get_enemy(Phase8BMonsterCatalog.ID_BLOODWING_BAT), MonsterEntity.LANE_RIGHT, 1, "t38_bat")
+	bat.tactical_zone = 6
+	bat.at_wall = true
+	bat.apply_damage(30, 1)
+	var bat_hp_before: int = bat.current_hp
+
+	var res := engine.step_simulation_tick(0, {
+		"monster_entities": [bat],
+		"deployments": [],
+		"party_heroes": [],
+		"fortress": fort,
+		"party_tactical_zone": 1,
+		"battle_seed": 38
+	})
+	if fort.wall_hp != 0 or not fort.is_wall_destroyed() or not bool(res.get("game_over", false)):
+		return false
+	if int(res.get("wall_damage", -1)) != 3:
+		return false
+	if bat.current_hp != bat_hp_before + 3:
+		return false
+
+	var wall_ev_ok: bool = false
+	var drain_ev_ok: bool = false
+	for ev in res.get("events", []):
+		var et: String = str(ev.get("type", ""))
+		if et == "WALL_DAMAGE":
+			wall_ev_ok = int(ev.get("damage", -1)) == 3 and int(ev.get("wall_hp", -1)) == 0 and bool(ev.get("destroyed", false))
+		elif et == "BLOOD_DRAIN_HEAL":
+			drain_ev_ok = int(ev.get("healed", -1)) == 3 and int(ev.get("actual_damage", -1)) == 3 and str(ev.get("target", "")) == "WALL"
+	if not wall_ev_ok or not drain_ev_ok:
+		return false
+
+	# B. Dua lane menyerang Wall bersisa 5 HP pada tick yang sama:
+	# Zone 4 Orc menghancurkan 5 HP terakhir -> Zone 6 Bloodwing Bat menemui Wall 0 HP -> 0 damage & 0 Blood Drain!
+	var fort2 := FortressModel.new(100, 0)
+	fort2.damage_wall(95) # Sisa 5 HP
+	var orc_z4 := MonsterEntity.from_enemy_content(reg.get_enemy(Phase8BMonsterCatalog.ID_ORC), MonsterEntity.LANE_LEFT, 1, "t38_orc")
+	orc_z4.tactical_zone = 4
+	orc_z4.at_wall = true
+	var bat_z6 := MonsterEntity.from_enemy_content(reg.get_enemy(Phase8BMonsterCatalog.ID_BLOODWING_BAT), MonsterEntity.LANE_RIGHT, 1, "t38_bat2")
+	bat_z6.tactical_zone = 6
+	bat_z6.at_wall = true
+	bat_z6.apply_damage(30, 1)
+	var bat2_hp_before: int = bat_z6.current_hp
+
+	var res2 := engine.step_simulation_tick(1, {
+		"monster_entities": [orc_z4, bat_z6],
+		"deployments": [],
+		"party_heroes": [],
+		"fortress": fort2,
+		"party_tactical_zone": 2,
+		"battle_seed": 39
+	})
+	if fort2.wall_hp != 0 or not bool(res2.get("game_over", false)):
+		return false
+	if int(res2.get("wall_damage", -1)) != 5:
+		return false
+	if bat_z6.current_hp != bat2_hp_before:
+		return false
+	for ev in res2.get("events", []):
+		if str(ev.get("type", "")) == "BLOOD_DRAIN_HEAL":
+			return false
+	return true
