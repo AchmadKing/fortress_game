@@ -59,7 +59,8 @@ var active_commander_intents: Dictionary = {}
 
 # Phase 6E Fortress Damage Routing & Casualty Resolution Fields
 var enemy_groups_data: Array = []
-# M3 Individual Monster Entity Combat Fields (Single Source of Truth)
+# M3/M4A Individual Monster Entity Combat Fields (Single Source of Truth)
+const MONSTER_DISPLAY_LIMIT: int = 512
 var monster_entities_summary: Dictionary = {}
 var monster_entities_data: Array = []
 var battle_zone_pressure: Dictionary = {}
@@ -67,8 +68,16 @@ var accumulated_pressure: Dictionary = {}
 var battle_casualties: Dictionary = {}
 var wall_hp: int = 1000
 var wall_max_hp: int = 1000
-var gate_hp: int = 1000
-var fortress_hp: int = 1000
+var gate_hp: int:
+	get:
+		return wall_hp
+	set(value):
+		wall_hp = value
+var fortress_hp: int:
+	get:
+		return wall_hp
+	set(value):
+		wall_hp = value
 var battle_heroes_killed: Array = []
 var battle_is_finished: bool = false
 var battle_victory: bool = false
@@ -122,7 +131,7 @@ func _init(p_tick: int = 0, p_session_id: String = "", p_state_name: String = "I
 	buildings_data = []
 	active_repair_data = {}
 	active_construction_data = {}
-	monster_entities_summary = {}
+	monster_entities_summary = create_empty_monster_entities_summary()
 	monster_entities_data = []
 	resources_data = {
 		"GOLD": 150,
@@ -186,8 +195,6 @@ func clone() -> GameStateSnapshot:
 	copy.battle_casualties = battle_casualties.duplicate(true)
 	copy.wall_hp = wall_hp
 	copy.wall_max_hp = wall_max_hp
-	copy.gate_hp = gate_hp
-	copy.fortress_hp = fortress_hp
 	copy.battle_heroes_killed = battle_heroes_killed.duplicate(true)
 	copy.battle_is_finished = battle_is_finished
 	copy.battle_victory = battle_victory
@@ -343,10 +350,8 @@ static func from_dictionary(data: Dictionary) -> GameStateSnapshot:
 		snapshot.accumulated_pressure = (data["accumulated_pressure"] as Dictionary).duplicate(true)
 	if data.has("battle_casualties") and data["battle_casualties"] is Dictionary:
 		snapshot.battle_casualties = (data["battle_casualties"] as Dictionary).duplicate(true)
-	snapshot.wall_hp = int(data.get("wall_hp", data.get("fortress_hp", 1000)))
+	snapshot.wall_hp = int(data.get("wall_hp", data.get("fortress_hp", data.get("gate_hp", 1000))))
 	snapshot.wall_max_hp = int(data.get("wall_max_hp", 1000))
-	snapshot.gate_hp = int(data.get("gate_hp", snapshot.wall_hp))
-	snapshot.fortress_hp = int(data.get("fortress_hp", snapshot.wall_hp))
 	if data.has("battle_heroes_killed") and data["battle_heroes_killed"] is Array:
 		snapshot.battle_heroes_killed = (data["battle_heroes_killed"] as Array).duplicate(true)
 	snapshot.battle_is_finished = bool(data.get("battle_is_finished", false))
@@ -367,3 +372,32 @@ static func from_dictionary(data: Dictionary) -> GameStateSnapshot:
 		snapshot.progression_data = (data["progression_data"] as Dictionary).duplicate(true)
 	
 	return snapshot
+
+
+static func create_empty_monster_entities_summary(using_individual: bool = false, wave_num: int = 0, seed_val: int = 0) -> Dictionary:
+	return {
+		"using_individual_combat": using_individual,
+		"wave": wave_num,
+		"seed": seed_val,
+		"total_count": 0,
+		"alive_count": 0,
+		"active_count": 0,
+		"queued_count": 0,
+		"pending_boss_count": 0,
+		"dead_count": 0,
+		"displayed_count": 0,
+		"is_truncated": false,
+		"truncation_limit": MONSTER_DISPLAY_LIMIT,
+		"remaining_threat": 0.0,
+		"boss_status": "NONE",
+		"boss_entity_id": "",
+		"counts_by_lane": {"LEFT": 0, "CENTER": 0, "RIGHT": 0},
+		"counts_by_zone": {0: 0, 1: 0, 2: 0, 3: 0, 4: 0, 5: 0, 6: 0},
+		"total": 0,
+		"alive": 0,
+		"dead": 0,
+		"basic_alive": 0,
+		"elite_alive": 0,
+		"by_lane": {"LEFT": 0, "CENTER": 0, "RIGHT": 0},
+		"last_discarded_excess_damage": 0
+	}

@@ -560,12 +560,49 @@ func command_retreat(source_id: String = "party_1") -> bool:
 	return send_commander_command(CommanderCommand.TYPE_RETREAT, source_id)
 
 
-func command_protect(source_id: String = "party_1", target: String = "FORTRESS") -> bool:
+func command_protect(source_id: String = "party_1", target: String = "WALL") -> bool:
 	return send_commander_command(CommanderCommand.TYPE_PROTECT, source_id, target, "", "", target)
 
 
 func command_focus_target(source_id: String = "party_1", enemy_target: String = "") -> bool:
 	return send_commander_command(CommanderCommand.TYPE_FOCUS_TARGET, source_id, enemy_target, "", enemy_target)
+
+
+func lookup_battle_monster_entity(entity_id: String) -> Dictionary:
+	if coordinator == null:
+		return {
+			"found": false,
+			"entity_id": entity_id.strip_edges(),
+			"eligible_for_focus_target": false,
+			"ineligible_reason": "NO_COORDINATOR",
+			"lifecycle_status": "",
+			"record": {}
+		}
+	return coordinator.lookup_battle_monster_entity(entity_id)
+
+
+func command_focus_target_entity_id(source_id: String = "party_1", exact_entity_id: String = "") -> Dictionary:
+	if coordinator == null:
+		return {
+			"ok": false,
+			"entity_id": exact_entity_id.strip_edges(),
+			"reason": "NO_COORDINATOR",
+			"lifecycle_status": "",
+			"record": {}
+		}
+	return coordinator.command_focus_target_entity_id(source_id, exact_entity_id)
+
+
+func get_battle_monster_entities_summary() -> Dictionary:
+	if coordinator == null:
+		return GameStateSnapshot.create_empty_monster_entities_summary()
+	return coordinator.get_battle_monster_entities_summary()
+
+
+func get_battle_monster_entities_data() -> Array:
+	if coordinator == null:
+		return []
+	return coordinator.get_battle_monster_entities_data()
 
 
 func command_follow(source_id: String = "party_1", friendly_target: String = "") -> bool:

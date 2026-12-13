@@ -980,7 +980,7 @@ func _test_e20_phase8_legacy_containment_in_normal_runtime_ui() -> bool:
 	var first_meta: String = str(opt.get_item_metadata(0))
 	view.free()
 	ctrl.free()
-	return has_phase8_enemy and first_meta == "FORTRESS"
+	return has_phase8_enemy and first_meta == "WALL"
 
 
 # ==============================================================================

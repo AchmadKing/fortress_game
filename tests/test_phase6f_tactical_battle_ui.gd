@@ -367,14 +367,18 @@ func _test_c3_enemy_group_boss_indicator_displayed() -> bool:
 	var s := _create_test_session()
 	var view: PrototypeDebugView = s["view"]
 	_transition_to_battle(s)
-	# Inject a boss enemy group into snapshot
+	# Inject an individual boss record into M4A monster_entities_data (OUTER_FIELD / tactical_zone = 0)
 	var snap := view._last_snapshot.clone()
-	snap.enemy_groups_data.append({
-		"archetype": "BOSS",
-		"count": 1,
-		"current_hp_pool": 1000,
-		"max_hp_pool": 1000,
-		"current_zone": "OUTER_FIELD",
+	snap.monster_entities_data.push_front({
+		"entity_id": "boss_dullahan_test_c3",
+		"monster_id": "boss.dullahan",
+		"display_name": "Dullahan",
+		"lifecycle_status": "PENDING_BOSS",
+		"is_alive": true,
+		"current_hp": 1000,
+		"max_hp": 1000,
+		"lane": "CENTER",
+		"tactical_zone": 0,
 		"is_boss": true,
 		"traits": ["BOSS"]
 	})
@@ -390,12 +394,16 @@ func _test_c4_enemy_group_special_trait_displayed() -> bool:
 	var view: PrototypeDebugView = s["view"]
 	_transition_to_battle(s)
 	var snap := view._last_snapshot.clone()
-	snap.enemy_groups_data.append({
-		"archetype": "SIEGE",
-		"count": 2,
-		"current_hp_pool": 600,
-		"max_hp_pool": 600,
-		"current_zone": "OUTER_FIELD",
+	snap.monster_entities_data.push_front({
+		"entity_id": "enemy_siege_test_c4",
+		"monster_id": "enemy.golem",
+		"display_name": "Golem",
+		"lifecycle_status": "ACTIVE",
+		"is_alive": true,
+		"current_hp": 600,
+		"max_hp": 600,
+		"lane": "CENTER",
+		"tactical_zone": 0,
 		"is_boss": false,
 		"traits": ["STRUCTURE_DAMAGE"]
 	})
@@ -840,11 +848,11 @@ func _test_l4_target_zone_and_entity_selectors_feed_command_execution() -> bool:
 	var view: PrototypeDebugView = s["view"]
 	var coord: GameCoordinator = s["coordinator"]
 	_transition_to_battle(s)
-	view._opt_cmd_target_entity.selected = 0 # FORTRESS
+	view._opt_cmd_target_entity.selected = 0 # WALL (M4A Wall-only defense target)
 	var btn: Button = view.get_command_button("PROTECT")
 	btn.pressed.emit()
 	var last_cmd: CommanderCommand = coord.get_last_commander_command()
-	var ok: bool = (last_cmd != null and last_cmd.target_entity_id == "FORTRESS")
+	var ok: bool = (last_cmd != null and last_cmd.target_entity_id == "WALL")
 	_cleanup_session(s)
 	return ok
 
@@ -1132,17 +1140,23 @@ func _test_s2_zone_status_updates_reactively_on_enemy_movement() -> bool:
 	var view: PrototypeDebugView = s["view"]
 	var coord: GameCoordinator = s["coordinator"]
 	_transition_to_battle(s)
-	# Manually push enemy group to LEFT_FLANK
+	# Manually move an individual monster record to LEFT_FLANK (tactical_zone = 1)
 	var snap := coord.get_current_state().clone()
-	snap.enemy_groups_data.append({
-		"archetype": "RAIDER",
-		"count": 4,
-		"current_hp_pool": 320,
-		"max_hp_pool": 320,
-		"current_zone": "LEFT_FLANK",
+	snap.monster_entities_data.push_front({
+		"entity_id": "enemy_raider_test_s2",
+		"monster_id": "enemy.orc",
+		"display_name": "Orc",
+		"lifecycle_status": "ACTIVE",
+		"is_alive": true,
+		"current_hp": 120,
+		"max_hp": 120,
+		"lane": "LEFT",
+		"tactical_zone": 1,
 		"is_boss": false,
 		"traits": []
 	})
+	if snap.monster_entities_summary.has("counts_by_zone"):
+		snap.monster_entities_summary["counts_by_zone"][1] = int(snap.monster_entities_summary["counts_by_zone"].get(1, 0)) + 1
 	coord.state_changed.emit(snap)
 	var lf_status: String = view.get_zone_status_text("LEFT_FLANK")
 	var ok: bool = ("[ENEMY OCCUPIED]" in lf_status)

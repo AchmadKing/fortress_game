@@ -668,11 +668,14 @@ func _test_i4_dummy_units_visibly_follow_authoritative_zone_movement() -> bool:
 	var z5_before: String = " | ".join(v.get_northern_zone_units(5))
 	var in_z5: bool = ("Alder" in z5_before)
 
-	# Move Party 1 to CENTER_APPROACH -> ZONE 2 (FRONT-C) via snapshot state update
+	# Move Party 1 to CENTER_APPROACH -> ZONE 2 (FRONT-C) and first monster to ZONE 3 (FRONT-R) via M4A snapshot
 	var snap := v._last_snapshot.clone()
 	snap.battle_party_data["current_zone"] = "CENTER_APPROACH"
-	if not snap.enemy_groups_data.is_empty():
-		snap.enemy_groups_data[0]["current_zone"] = "RIGHT_FLANK" # -> ZONE 3 (FRONT-R)
+	if not snap.monster_entities_data.is_empty():
+		snap.monster_entities_data[0]["lane"] = "RIGHT"
+		snap.monster_entities_data[0]["tactical_zone"] = 3 # -> ZONE 3 (FRONT-R)
+		if snap.monster_entities_summary.has("counts_by_zone"):
+			snap.monster_entities_summary["counts_by_zone"][3] = int(snap.monster_entities_summary["counts_by_zone"].get(3, 0)) + 1
 	v._update_tactical_battle_ui(snap)
 
 	var z2_after: String = " | ".join(v.get_northern_zone_units(2))

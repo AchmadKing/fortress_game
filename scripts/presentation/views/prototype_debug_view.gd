@@ -202,6 +202,22 @@ var _lbl_party1_summary: Label
 var _lbl_casualties_summary: Label
 var _lbl_fortress_battle_status: Label
 
+# M4A Individual Monster Presentation & Full-Population Exact-ID Search Controls
+var _lbl_monster_entities_summary: Label
+var _lbl_monster_truncation_notice: Label
+var _input_focus_entity_id: LineEdit
+var _btn_search_entity_id: Button
+var _btn_focus_exact_entity_id: Button
+var _lbl_entity_search_result: Label
+var _last_entity_lookup_result: Dictionary = {}
+
+# M4A Hidden-Tab Refresh Gating State (Presentation Only)
+var _dirty_pages: Dictionary = {}
+var _page_render_counts: Dictionary = {}
+const MAX_DROPDOWN_INDIVIDUAL_ENTITIES: int = 24
+const MAX_ZONE_INDIVIDUAL_CHIPS: int = 12
+const MAX_ZONE_DETAIL_ENTITIES: int = 8
+
 var _result_overlay: PanelContainer
 var _lbl_result_headline: Label
 var _lbl_result_body: Label
@@ -1121,6 +1137,9 @@ func navigate_to_page(page_id: String) -> bool:
 				btn.modulate = Color(0.88, 0.88, 0.92, 1.0)
 	if target != PAGE_BATTLE and _battle_log_modal != null:
 		_battle_log_modal.visible = false
+	if bool(_dirty_pages.get(target, false)) and _last_snapshot != null:
+		_dirty_pages[target] = false
+		_refresh_page_for_snapshot(target, _last_snapshot)
 	return true
 
 
@@ -1184,7 +1203,6 @@ func _on_state_changed(snapshot: GameStateSnapshot) -> void:
 	if snapshot.game_phase == "BATTLE" and prev_phase != "BATTLE" and prev_phase != "":
 		navigate_to_page(PAGE_BATTLE)
 
-	var f_data: Dictionary = snapshot.fortress_data
 	var e_data: Dictionary = snapshot.economy_data
 	var p_data: Dictionary = snapshot.population_data
 	var r_data: Dictionary = snapshot.resources_data
@@ -1198,7 +1216,7 @@ func _on_state_changed(snapshot: GameStateSnapshot) -> void:
 	var tot_pop: int = int(p_data.get("total_population", 0))
 	var house_cap: int = int(prog_d.get("housing_capacity", p_data.get("housing_capacity", 30)))
 
-	# Compact Global Header updates
+	# Compact Global Header updates (selalu sinkron di semua tab)
 	_lbl_state_badge.text = "[STATE: %s]" % snapshot.game_phase
 	if _lbl_header_resources != null:
 		_lbl_header_resources.text = "Gold: %d | Core: %d | M.Mat: %d | Basic: %d | Rare: %d" % [
@@ -1224,84 +1242,42 @@ func _on_state_changed(snapshot: GameStateSnapshot) -> void:
 		_lbl_header_deficit_tag.visible = snapshot.has_economic_deficit
 		_lbl_header_deficit_tag.text = "[DEFICIT -%d G]" % snapshot.unpaid_upkeep_amount if snapshot.has_economic_deficit else ""
 
-	# Debug meta telemetry updates
-	_lbl_wave_indicator.text = "Day: %d | Wave: %d / 100" % [snapshot.current_day, snapshot.current_wave]
-	var pause_str: String = "PAUSED" if snapshot.battle_paused else "Active"
-	_lbl_speed_pause.text = "Speed: %.1fx (%s) | Tick: %d" % [snapshot.battle_speed, pause_str, snapshot.battle_tick]
-	_lbl_phase_guidance.text = _get_phase_guidance_text(snapshot.game_phase)
+	# M4A Presentation Refresh Gating:
+	# Selama tick simulasi BATTLE berlangsung (phase tetap BATTLE), hanya refresh tab yang aktif terlihat
+	# dan tandai tab tersembunyi sebagai dirty agar tidak di-rebuild setiap tick.
+	# Saat tab dibuka melalui navigate_to_page(), tab dirty langsung diperbarui dari snapshot terkini.
+	var is_battle_tick_update: bool = (prev_phase == "BATTLE" and snapshot.game_phase == "BATTLE")
+	if is_battle_tick_update:
+		for pid in APPROVED_SIDEBAR_PAGES:
+			if pid == _current_page_id:
+				_dirty_pages[pid] = false
+				_refresh_page_for_snapshot(pid, snapshot)
+			else:
+				_dirty_pages[pid] = true
+	else:
+		for pid in APPROVED_SIDEBAR_PAGES:
+			_dirty_pages[pid] = false
+			_refresh_page_for_snapshot(pid, snapshot)
 
-	if _lbl_debug_day_wave != null:
-		var next_w_num: int = snapshot.current_wave + 1 if snapshot.game_phase == "RESULT" else snapshot.current_wave
-		_lbl_debug_day_wave.text = "Current Day: %d | Current Wave: %d | Next Wave: %d | Days Until Arrival: %d | Wave Status: %s" % [
-			snapshot.current_day,
-			snapshot.current_wave,
-			next_w_num,
-			snapshot.days_until_wave,
-			snapshot.wave_arrival_status
-		]
 
-	if _lbl_debug_wave_telemetry != null and controller != null and controller.has_method("get_wave_debug_telemetry"):
-		var wt: Dictionary = controller.get_wave_debug_telemetry()
-		var lanes: Dictionary = wt.get("lane_distribution", {})
-		_lbl_debug_wave_telemetry.text = "Wave: %d | Threat Budget: %.0f | Used Threat: %.1f | Remaining Threat: %.1f\nFamily: %s | Basic: %d | Elite: %d | Boss Status: %s | Seed: %d | Lanes: L:%d / C:%d / R:%d" % [
-			int(wt.get("wave", snapshot.current_wave)),
-			float(wt.get("threat_budget", 0.0)),
-			float(wt.get("used_threat", 0.0)),
-			float(wt.get("remaining_threat", 0.0)),
-			str(wt.get("family", "-")),
-			int(wt.get("basic_count", 0)),
-			int(wt.get("elite_count", 0)),
-			str(wt.get("boss_status", "NONE")),
-			int(wt.get("seed", 0)),
-			int(lanes.get("LEFT", 0)),
-			int(lanes.get("CENTER", 0)),
-			int(lanes.get("RIGHT", 0))
-		]
+func _refresh_page_for_snapshot(page_id: String, snapshot: GameStateSnapshot) -> void:
+	if snapshot == null:
+		return
+	_page_render_counts[page_id] = int(_page_render_counts.get(page_id, 0)) + 1
 
-	# Start Battle Button state
-	if _btn_start_battle != null:
-		if snapshot.game_phase == "WAVE_PREVIEW":
-			_btn_start_battle.text = "⚔ START BATTLE ⚔"
-			_btn_start_battle.disabled = false
-		elif snapshot.game_phase == "BATTLE":
-			_btn_start_battle.text = "⚔ Pertempuran Berlangsung ⚔"
-			_btn_start_battle.disabled = true
-		else:
-			_btn_start_battle.text = "Start Battle (Hanya pada Wave Preview)"
-			_btn_start_battle.disabled = true
+	var f_data: Dictionary = snapshot.fortress_data
+	var e_data: Dictionary = snapshot.economy_data
+	var p_data: Dictionary = snapshot.population_data
+	var r_data: Dictionary = snapshot.resources_data
+	var prog_d: Dictionary = snapshot.progression_data
 
-	# Unified Wall telemetry (Debug page — single Wall HP, no Gate/Fortress split)
-	var cur_hp: int = int(f_data.get("current_hp", 0))
-	var max_hp: int = int(f_data.get("max_hp", 1000))
-	var armor: int = int(f_data.get("armor", 40))
-	var is_dest: bool = bool(f_data.get("is_destroyed", cur_hp <= 0))
-	if _lbl_wall_hp != null:
-		_lbl_wall_hp.text = "WALL | HP: %d / %d | Armor: %d | Status: %s" % [
-			cur_hp, max_hp, armor, "DESTROYED" if is_dest else "INTACT"
-		]
-
-	var deficit_notice: String = " [DEFICIT: -%d G]" % snapshot.unpaid_upkeep_amount if snapshot.has_economic_deficit else ""
-	_lbl_treasury.text = "Treasury: %d Gold%s | %d Cores | %d Materials | %d Basic | %d Rare" % [
-		gold_val, deficit_notice, core_val, mon_mat_val, basic_val, rare_val
-	]
-
-	if _lbl_treasury_card != null:
-		_lbl_treasury_card.text = "TREASURY\nGold             %d\nMonster Core     %d\nMonster Material %d\nBasic Material   %d\nRare Material    %d" % [
-			gold_val, core_val, mon_mat_val, basic_val, rare_val
-		]
-
-	if _lbl_deficit_banner != null:
-		if snapshot.has_economic_deficit:
-			_lbl_deficit_banner.visible = true
-			_lbl_deficit_banner.text = "[ECONOMIC DEFICIT]\nUnpaid Upkeep: %d Gold" % snapshot.unpaid_upkeep_amount
-		else:
-			_lbl_deficit_banner.visible = false
-			_lbl_deficit_banner.text = ""
-
-	# Page 1: Benteng Overview update
-	_render_benteng_overview(snapshot)
-
-	# Page 2: Rakyat Population, Capacity, Recruitment & Upkeep
+	var gold_val: int = int(r_data.get("GOLD", e_data.get("treasury_gold", 0)))
+	var core_val: int = int(r_data.get("MONSTER_CORE", 0))
+	var mon_mat_val: int = int(r_data.get("MONSTER_MATERIAL", 0))
+	var basic_val: int = int(r_data.get("BASIC_MATERIAL", 0))
+	var rare_val: int = int(r_data.get("RARE_MATERIAL", 0))
+	var tot_pop: int = int(p_data.get("total_population", 0))
+	var house_cap: int = int(prog_d.get("housing_capacity", p_data.get("housing_capacity", 30)))
 	var sol_cur: int = int(p_data.get("total_soldiers", 0))
 	var sol_cap: int = int(prog_d.get("soldier_capacity", 18))
 	var wrk_cur: int = int(p_data.get("workers", 0))
@@ -1311,121 +1287,206 @@ func _on_state_changed(snapshot: GameStateSnapshot) -> void:
 	var wh_used: int = int(prog_d.get("warehouse_used", 0))
 	var wh_cap: int = int(prog_d.get("warehouse_capacity", 100))
 
-	if _lbl_economy_summary != null:
-		_lbl_economy_summary.text = "ECONOMY SUMMARY\nPOPULATION: %d / %d\nSOLDIERS:   %d / %d\nWORKERS:    %d / %d\nHEROES:     %d / %d\nWAREHOUSE:  %d / %d" % [
-			tot_pop, house_cap, sol_cur, sol_cap, wrk_cur, wrk_cap, hero_cur, hero_cap, wh_used, wh_cap
-		]
+	match page_id:
+		PAGE_BENTENG:
+			_render_benteng_overview(snapshot)
 
-	if _lbl_upkeep_telemetry != null:
-		var upk: Dictionary = e_data.get("upkeep_telemetry", {})
-		var civ_u: int = int(upk.get("civilian_upkeep", 0))
-		var sol_u: int = int(upk.get("soldier_upkeep", 0))
-		var merc_u: int = int(upk.get("mercenary_upkeep", 0))
-		var tot_u: int = int(upk.get("total_upkeep", civ_u + sol_u + merc_u))
-		var paid_u: int = int(upk.get("paid_amount", 0))
-		var unpaid_u: int = int(upk.get("unpaid_amount", snapshot.unpaid_upkeep_amount))
-		var is_def: bool = bool(upk.get("has_deficit", snapshot.has_economic_deficit))
-		var status_line: String = ("DEFICIT -%d G" % unpaid_u) if is_def else "PAID"
-		_lbl_upkeep_telemetry.text = "UPKEEP\nCivilian     -%d G\nSoldiers     -%d G\nMercenaries  -%d G\n------------------\nTotal        -%d G\nPaid: %d G | Unpaid: %d G\nStatus: %s" % [
-			civ_u, sol_u, merc_u, tot_u, paid_u, unpaid_u, status_line
-		]
+		PAGE_RAKYAT:
+			if _lbl_economy_summary != null:
+				_lbl_economy_summary.text = "ECONOMY SUMMARY\nPOPULATION: %d / %d\nSOLDIERS:   %d / %d\nWORKERS:    %d / %d\nHEROES:     %d / %d\nWAREHOUSE:  %d / %d" % [
+					tot_pop, house_cap, sol_cur, sol_cap, wrk_cur, wrk_cap, hero_cur, hero_cap, wh_used, wh_cap
+				]
 
-	_lbl_civilians.text = "Civilians: %d / %d | Morale: %d" % [
-		int(p_data.get("civilians", 0)),
-		int(p_data.get("housing_capacity", 30)),
-		int(p_data.get("morale", 100))
-	]
+			if _lbl_upkeep_telemetry != null:
+				var upk: Dictionary = e_data.get("upkeep_telemetry", {})
+				var civ_u: int = int(upk.get("civilian_upkeep", 0))
+				var sol_u: int = int(upk.get("soldier_upkeep", 0))
+				var merc_u: int = int(upk.get("mercenary_upkeep", 0))
+				var tot_u: int = int(upk.get("total_upkeep", civ_u + sol_u + merc_u))
+				var paid_u: int = int(upk.get("paid_amount", 0))
+				var unpaid_u: int = int(upk.get("unpaid_amount", snapshot.unpaid_upkeep_amount))
+				var is_def: bool = bool(upk.get("has_deficit", snapshot.has_economic_deficit))
+				var status_line: String = ("DEFICIT -%d G" % unpaid_u) if is_def else "PAID"
+				_lbl_upkeep_telemetry.text = "UPKEEP\nCivilian     -%d G\nSoldiers     -%d G\nMercenaries  -%d G\n------------------\nTotal        -%d G\nPaid: %d G | Unpaid: %d G\nStatus: %s" % [
+					civ_u, sol_u, merc_u, tot_u, paid_u, unpaid_u, status_line
+				]
 
-	if _lbl_population_summary != null:
-		var civ_c: int = int(p_data.get("civilians", 0))
-		var wrk_c: int = int(p_data.get("workers", 0))
-		var sld_c: int = int(p_data.get("total_soldiers", 0))
-		var tot_c: int = int(p_data.get("total_population", civ_c + wrk_c + sld_c))
-		_lbl_population_summary.text = "Populasi: Sipil %d | Pekerja %d | Serdadu %d | Total: %d / %d" % [
-			civ_c, wrk_c, sld_c, tot_c, int(p_data.get("housing_capacity", 30))
-		]
+			_lbl_civilians.text = "Civilians: %d / %d | Morale: %d" % [
+				int(p_data.get("civilians", 0)),
+				int(p_data.get("housing_capacity", 30)),
+				int(p_data.get("morale", 100))
+			]
 
-	if _lbl_rakyat_mercenary_info != null:
-		var merc_c: int = int(p_data.get("mercenaries", 0))
-		_lbl_rakyat_mercenary_info.text = "Mercenaries: %d (Upah: 18 Gold/unit) | Rekrutmen Hero tersedia di halaman 🦸 HERO" % merc_c
+			if _lbl_population_summary != null:
+				var civ_c: int = int(p_data.get("civilians", 0))
+				var wrk_c: int = int(p_data.get("workers", 0))
+				var sld_c: int = int(p_data.get("total_soldiers", 0))
+				var tot_c: int = int(p_data.get("total_population", civ_c + wrk_c + sld_c))
+				_lbl_population_summary.text = "Populasi: Sipil %d | Pekerja %d | Serdadu %d | Total: %d / %d" % [
+					civ_c, wrk_c, sld_c, tot_c, int(p_data.get("housing_capacity", 30))
+				]
 
-	_refresh_recruit_controls(snapshot)
+			if _lbl_rakyat_mercenary_info != null:
+				var merc_c: int = int(p_data.get("mercenaries", 0))
+				_lbl_rakyat_mercenary_info.text = "Mercenaries: %d (Upah: 18 Gold/unit) | Rekrutmen Hero tersedia di halaman 🦸 HERO" % merc_c
 
-	if _btn_civ_to_worker != null:
-		var can_civ_to_w: bool = (snapshot.game_phase != "BATTLE" and snapshot.game_phase != "GAME_OVER") and (int(p_data.get("civilians", 0)) >= 1) and (wrk_cur < wrk_cap)
-		_btn_civ_to_worker.disabled = not can_civ_to_w
+			_refresh_recruit_controls(snapshot)
 
-	var w_dict: Dictionary = snapshot.worker_data
-	var w_total: int = int(w_dict.get("total_workers", wrk_cur)) if not w_dict.is_empty() else wrk_cur
-	var w_rep: int = int(w_dict.get("repair_workers", e_data.get("repair_workers", 0))) if not w_dict.is_empty() else int(e_data.get("repair_workers", 0))
-	var w_smith: int = int(w_dict.get("blacksmith_workers", e_data.get("blacksmith_workers", 0))) if not w_dict.is_empty() else int(e_data.get("blacksmith_workers", 0))
-	var w_constr: int = int(w_dict.get("construction_workers", e_data.get("construction_workers", 0))) if not w_dict.is_empty() else int(e_data.get("construction_workers", 0))
-	var w_idle: int = int(w_dict.get("idle_workers", e_data.get("idle_workers", 0))) if not w_dict.is_empty() else int(e_data.get("idle_workers", 0))
-	_lbl_workers.text = "Workers (Total: %d):\n- Repair: %d\n- Blacksmith: %d\n- Construction: %d\n- Idle: %d" % [
-		w_total,
-		w_rep,
-		w_smith,
-		w_constr,
-		w_idle
-	]
+			if _btn_civ_to_worker != null:
+				var can_civ_to_w: bool = (snapshot.game_phase != "BATTLE" and snapshot.game_phase != "GAME_OVER") and (int(p_data.get("civilians", 0)) >= 1) and (wrk_cur < wrk_cap)
+				_btn_civ_to_worker.disabled = not can_civ_to_w
 
-	if _lbl_worker_morale_prod != null:
-		var w_mor: int = int(w_dict.get("morale", 100))
-		var w_prod: float = float(w_dict.get("productivity", 1.0))
-		_lbl_worker_morale_prod.text = "Moral Pekerja: %d/100 | Produktivitas: %.0f%%" % [w_mor, w_prod * 100.0]
+			var w_dict: Dictionary = snapshot.worker_data
+			var w_total: int = int(w_dict.get("total_workers", wrk_cur)) if not w_dict.is_empty() else wrk_cur
+			var w_rep: int = int(w_dict.get("repair_workers", e_data.get("repair_workers", 0))) if not w_dict.is_empty() else int(e_data.get("repair_workers", 0))
+			var w_smith: int = int(w_dict.get("blacksmith_workers", e_data.get("blacksmith_workers", 0))) if not w_dict.is_empty() else int(e_data.get("blacksmith_workers", 0))
+			var w_constr: int = int(w_dict.get("construction_workers", e_data.get("construction_workers", 0))) if not w_dict.is_empty() else int(e_data.get("construction_workers", 0))
+			var w_idle: int = int(w_dict.get("idle_workers", e_data.get("idle_workers", 0))) if not w_dict.is_empty() else int(e_data.get("idle_workers", 0))
+			_lbl_workers.text = "Workers (Total: %d):\n- Repair: %d\n- Blacksmith: %d\n- Construction: %d\n- Idle: %d" % [
+				w_total,
+				w_rep,
+				w_smith,
+				w_constr,
+				w_idle
+			]
 
-	# Page 3: Pasukan updates
-	var total_deployed: int = 0
-	if controller != null:
-		total_deployed = controller.get_total_deployed_soldiers()
-	elif coordinator != null:
-		total_deployed = coordinator.get_total_deployed_soldiers()
-	else:
-		for dep in snapshot.active_deployments_data:
-			total_deployed += int(dep.get("count", 0))
+			if _lbl_worker_morale_prod != null:
+				var w_mor: int = int(w_dict.get("morale", 100))
+				var w_prod: float = float(w_dict.get("productivity", 1.0))
+				_lbl_worker_morale_prod.text = "Moral Pekerja: %d/100 | Produktivitas: %.0f%%" % [w_mor, w_prod * 100.0]
 
-	if total_deployed <= 0:
-		_lbl_soldiers.text = "Deployed Soldiers: -"
-	else:
-		_lbl_soldiers.text = "Deployed Soldiers: %d" % total_deployed
+		PAGE_PASUKAN:
+			var total_deployed: int = 0
+			if controller != null:
+				total_deployed = controller.get_total_deployed_soldiers()
+			elif coordinator != null:
+				total_deployed = coordinator.get_total_deployed_soldiers()
+			else:
+				for dep in snapshot.active_deployments_data:
+					total_deployed += int(dep.get("count", 0))
 
-	if _lbl_pasukan_role_summary != null:
-		_lbl_pasukan_role_summary.text = "Prajurit Tersedia: %d | Ditempatkan: %d | Total: %d (Role tempur ditentukan oleh equipment saat deployment)" % [
-			int(snapshot.available_soldiers_count),
-			total_deployed,
-			sol_cur
-		]
+			if total_deployed <= 0:
+				_lbl_soldiers.text = "Deployed Soldiers: -"
+			else:
+				_lbl_soldiers.text = "Deployed Soldiers: %d" % total_deployed
 
-	_render_pasukan_deployment_controls(snapshot)
+			if _lbl_pasukan_role_summary != null:
+				_lbl_pasukan_role_summary.text = "Prajurit Tersedia: %d | Ditempatkan: %d | Total: %d (Role tempur ditentukan oleh equipment saat deployment)" % [
+					int(snapshot.available_soldiers_count),
+					total_deployed,
+					sol_cur
+				]
 
-	# Page 4: Hero updates
-	_render_recruitment_panel(snapshot)
-	_render_party_management(snapshot)
-	_render_hero_roster(snapshot)
-	_render_hero_detail_panel(snapshot)
+			_render_pasukan_deployment_controls(snapshot)
+			_render_warehouse_conservation(snapshot)
 
-	# Page 3 & 5: Warehouse & Blacksmith updates
-	_render_warehouse_conservation(snapshot)
-	if _lbl_blacksmith_materials != null:
-		_lbl_blacksmith_materials.text = "Basic Material: %d | Rare Material: %d | Monster Material: %d | Monster Core: %d" % [
-			basic_val, rare_val, mon_mat_val, core_val
-		]
-	_render_blacksmith_workshop(snapshot)
+		PAGE_HERO:
+			_render_recruitment_panel(snapshot)
+			_render_party_management(snapshot)
+			_render_hero_roster(snapshot)
+			_render_hero_detail_panel(snapshot)
 
-	# Page 6: Market updates
-	_render_merchant_panel(snapshot)
+		PAGE_BLACKSMITH:
+			if _lbl_blacksmith_materials != null:
+				_lbl_blacksmith_materials.text = "Basic Material: %d | Rare Material: %d | Monster Material: %d | Monster Core: %d" % [
+					basic_val, rare_val, mon_mat_val, core_val
+				]
+			_render_blacksmith_workshop(snapshot)
 
-	# Page 7: Perbaikan Benteng (ONE Northern Defense Line)
-	_render_perbaikan_benteng_page(snapshot)
+		PAGE_MARKET:
+			_render_merchant_panel(snapshot)
 
-	# Page 8: Dedicated Battle Stage rendering
-	_render_stage_actions(snapshot)
+		PAGE_PERBAIKAN_BENTENG:
+			_render_perbaikan_benteng_page(snapshot)
+
+		PAGE_BATTLE:
+			if _btn_start_battle != null:
+				if snapshot.game_phase == "WAVE_PREVIEW":
+					_btn_start_battle.text = "⚔ START BATTLE ⚔"
+					_btn_start_battle.disabled = false
+				elif snapshot.game_phase == "BATTLE":
+					_btn_start_battle.text = "⚔ Pertempuran Berlangsung ⚔"
+					_btn_start_battle.disabled = true
+				else:
+					_btn_start_battle.text = "Start Battle (Hanya pada Wave Preview)"
+					_btn_start_battle.disabled = true
+			_render_stage_actions(snapshot)
+
+		PAGE_DEBUG:
+			_lbl_wave_indicator.text = "Day: %d | Wave: %d / 100" % [snapshot.current_day, snapshot.current_wave]
+			var pause_str: String = "PAUSED" if snapshot.battle_paused else "Active"
+			_lbl_speed_pause.text = "Speed: %.1fx (%s) | Tick: %d" % [snapshot.battle_speed, pause_str, snapshot.battle_tick]
+			_lbl_phase_guidance.text = _get_phase_guidance_text(snapshot.game_phase)
+
+			if _lbl_debug_day_wave != null:
+				var next_w_num: int = snapshot.current_wave + 1 if snapshot.game_phase == "RESULT" else snapshot.current_wave
+				_lbl_debug_day_wave.text = "Current Day: %d | Current Wave: %d | Next Wave: %d | Days Until Arrival: %d | Wave Status: %s" % [
+					snapshot.current_day,
+					snapshot.current_wave,
+					next_w_num,
+					snapshot.days_until_wave,
+					snapshot.wave_arrival_status
+				]
+
+			if _lbl_debug_wave_telemetry != null and controller != null and controller.has_method("get_wave_debug_telemetry"):
+				var wt: Dictionary = controller.get_wave_debug_telemetry()
+				var lanes: Dictionary = wt.get("lane_distribution", {})
+				var m_sum: Dictionary = snapshot.monster_entities_summary
+				var m_tot: int = int(m_sum.get("total_count", wt.get("total_entities", 0)))
+				var m_disp: int = int(m_sum.get("displayed_count", snapshot.monster_entities_data.size()))
+				var m_trunc: String = (" [Showing %d of %d monsters]" % [m_disp, m_tot]) if bool(m_sum.get("is_truncated", false)) else ""
+				_lbl_debug_wave_telemetry.text = "Wave: %d | Threat Budget: %.0f | Used Threat: %.1f | Remaining Threat: %.1f\nFamily: %s | Basic: %d | Elite: %d | Boss Status: %s | Seed: %d | Lanes: L:%d / C:%d / R:%d%s" % [
+					int(wt.get("wave", snapshot.current_wave)),
+					float(wt.get("threat_budget", 0.0)),
+					float(wt.get("used_threat", 0.0)),
+					float(wt.get("remaining_threat", 0.0)),
+					str(wt.get("family", "-")),
+					int(wt.get("basic_count", 0)),
+					int(wt.get("elite_count", 0)),
+					str(m_sum.get("boss_status", wt.get("boss_status", "NONE"))),
+					int(wt.get("seed", 0)),
+					int(lanes.get("LEFT", 0)),
+					int(lanes.get("CENTER", 0)),
+					int(lanes.get("RIGHT", 0)),
+					m_trunc
+				]
+
+			# Unified Wall-only telemetry (canonical snapshot.wall_hp / snapshot.wall_max_hp)
+			var cur_hp: int = snapshot.wall_hp
+			var max_hp: int = snapshot.wall_max_hp
+			var armor: int = int(f_data.get("armor", 40))
+			var is_dest: bool = (cur_hp <= 0)
+			if _lbl_wall_hp != null:
+				_lbl_wall_hp.text = "WALL | HP: %d / %d | Armor: %d | Status: %s" % [
+					cur_hp, max_hp, armor, "DESTROYED" if is_dest else "INTACT"
+				]
+
+			var deficit_notice: String = " [DEFICIT: -%d G]" % snapshot.unpaid_upkeep_amount if snapshot.has_economic_deficit else ""
+			_lbl_treasury.text = "Treasury: %d Gold%s | %d Cores | %d Materials | %d Basic | %d Rare" % [
+				gold_val, deficit_notice, core_val, mon_mat_val, basic_val, rare_val
+			]
+
+			if _lbl_treasury_card != null:
+				_lbl_treasury_card.text = "TREASURY\nGold             %d\nMonster Core     %d\nMonster Material %d\nBasic Material   %d\nRare Material    %d" % [
+					gold_val, core_val, mon_mat_val, basic_val, rare_val
+				]
+
+			if _lbl_deficit_banner != null:
+				if snapshot.has_economic_deficit:
+					_lbl_deficit_banner.visible = true
+					_lbl_deficit_banner.text = "[ECONOMIC DEFICIT]\nUnpaid Upkeep: %d Gold" % snapshot.unpaid_upkeep_amount
+				else:
+					_lbl_deficit_banner.visible = false
+					_lbl_deficit_banner.text = ""
+
+			if snapshot.game_phase == "BATTLE":
+				_update_debug_battle_cards(snapshot)
 
 
 func _render_benteng_overview(snapshot: GameStateSnapshot) -> void:
 	var def_sum: Dictionary = controller.get_wall_summary() if controller != null else {}
-	var cur_hp: int = int(def_sum.get("current_hp", int(snapshot.fortress_data.get("current_hp", 1000))))
-	var max_hp: int = int(def_sum.get("max_hp", int(snapshot.fortress_data.get("max_hp", 1000))))
+	var cur_hp: int = int(def_sum.get("current_hp", snapshot.wall_hp))
+	var max_hp: int = int(def_sum.get("max_hp", snapshot.wall_max_hp))
 	var status_str: String = str(def_sum.get("status", "DESTROYED" if cur_hp <= 0 else "INTACT"))
 
 	if _bar_benteng_defense_line != null:
@@ -1522,8 +1583,8 @@ func _render_benteng_overview(snapshot: GameStateSnapshot) -> void:
 
 func _render_perbaikan_benteng_page(snapshot: GameStateSnapshot) -> void:
 	var def_sum: Dictionary = controller.get_wall_summary() if controller != null else {}
-	var cur_hp: int = int(def_sum.get("current_hp", int(snapshot.fortress_data.get("current_hp", 1000))))
-	var max_hp: int = int(def_sum.get("max_hp", int(snapshot.fortress_data.get("max_hp", 1000))))
+	var cur_hp: int = int(def_sum.get("current_hp", snapshot.wall_hp))
+	var max_hp: int = int(def_sum.get("max_hp", snapshot.wall_max_hp))
 	var status_str: String = str(def_sum.get("status", "DESTROYED" if cur_hp <= 0 else "INTACT"))
 	var rep_workers: int = int(def_sum.get("repair_workers", int(snapshot.economy_data.get("repair_workers", 0))))
 	var est_hp: int = int(def_sum.get("next_repair_hp", 0))
@@ -3219,8 +3280,8 @@ func _render_prebattle_deployment_panel(snapshot: GameStateSnapshot, parent_box:
 		zv.add_child(zl)
 		prev_grid.add_child(zc)
 
-	var cur_w_hp: int = int(snapshot.fortress_data.get("current_hp", snapshot.fortress_hp))
-	var max_w_hp: int = int(snapshot.fortress_data.get("max_hp", 1000))
+	var cur_w_hp: int = snapshot.wall_hp
+	var max_w_hp: int = snapshot.wall_max_hp
 	var wall_prev := Label.new()
 	wall_prev.text = "════════ WALL · HP: %d / %d ════════" % [cur_w_hp, max_w_hp]
 	wall_prev.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -4253,13 +4314,59 @@ func _build_tactical_battle_ui() -> void:
 
 	_opt_cmd_target_entity = OptionButton.new()
 	_opt_cmd_target_entity.name = "OptCmdTargetEntity"
-	_opt_cmd_target_entity.custom_minimum_size = Vector2(160, 44)
-	var entity_options := ["FORTRESS", "GATE", "WALL"]
-	for idx in range(entity_options.size()):
-		var ent: String = entity_options[idx]
-		_opt_cmd_target_entity.add_item(ent)
-		_opt_cmd_target_entity.set_item_metadata(idx, ent)
+	_opt_cmd_target_entity.custom_minimum_size = Vector2(180, 44)
+	_opt_cmd_target_entity.add_item("WALL")
+	_opt_cmd_target_entity.set_item_metadata(0, "WALL")
 	sel_row.add_child(_opt_cmd_target_entity)
+
+	# M4A: Individual Monster Full-Population Summary & Exact-ID Search / Focus Controls
+	_lbl_monster_entities_summary = Label.new()
+	_lbl_monster_entities_summary.name = "LblMonsterEntitiesSummary"
+	_lbl_monster_entities_summary.text = "Monsters: Total 0 (Active: 0 | Queued: 0 | Pending Boss: 0 | Dead: 0) | Boss: NONE"
+	_lbl_monster_entities_summary.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	cmd_vbox.add_child(_lbl_monster_entities_summary)
+
+	_lbl_monster_truncation_notice = Label.new()
+	_lbl_monster_truncation_notice.name = "LblMonsterTruncationNotice"
+	_lbl_monster_truncation_notice.text = ""
+	_lbl_monster_truncation_notice.visible = false
+	_lbl_monster_truncation_notice.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	cmd_vbox.add_child(_lbl_monster_truncation_notice)
+
+	var search_row := HBoxContainer.new()
+	search_row.name = "ExactEntityIdSearchHBox"
+	cmd_vbox.add_child(search_row)
+
+	var lbl_sid := Label.new()
+	lbl_sid.text = "Exact Entity ID:"
+	search_row.add_child(lbl_sid)
+
+	_input_focus_entity_id = LineEdit.new()
+	_input_focus_entity_id.name = "InputFocusEntityId"
+	_input_focus_entity_id.placeholder_text = "Cari / FOCUS exact entity_id (populasi penuh, termasuk >512)..."
+	_input_focus_entity_id.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_input_focus_entity_id.custom_minimum_size = Vector2(220, 44)
+	search_row.add_child(_input_focus_entity_id)
+
+	_btn_search_entity_id = Button.new()
+	_btn_search_entity_id.name = "BtnSearchEntityId"
+	_btn_search_entity_id.text = "🔍 SEARCH ID"
+	_btn_search_entity_id.custom_minimum_size = Vector2(120, 44)
+	_btn_search_entity_id.pressed.connect(func(): _on_search_entity_id_pressed())
+	search_row.add_child(_btn_search_entity_id)
+
+	_btn_focus_exact_entity_id = Button.new()
+	_btn_focus_exact_entity_id.name = "BtnFocusExactEntityId"
+	_btn_focus_exact_entity_id.text = "🎯 FOCUS EXACT ID"
+	_btn_focus_exact_entity_id.custom_minimum_size = Vector2(150, 44)
+	_btn_focus_exact_entity_id.pressed.connect(func(): _on_focus_exact_entity_id_pressed())
+	search_row.add_child(_btn_focus_exact_entity_id)
+
+	_lbl_entity_search_result = Label.new()
+	_lbl_entity_search_result.name = "LblEntitySearchResult"
+	_lbl_entity_search_result.text = "Exact-ID Lookup: masukkan exact entity_id untuk mencari di populasi penuh."
+	_lbl_entity_search_result.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	cmd_vbox.add_child(_lbl_entity_search_result)
 
 	var btn_row := HBoxContainer.new()
 	cmd_vbox.add_child(btn_row)
@@ -4370,21 +4477,74 @@ func _create_zone_card(zone_id: String) -> PanelContainer:
 	return card
 
 
+func _entity_tactical_zone_to_canonical_zone(tz: int) -> String:
+	match tz:
+		1:
+			return "LEFT_FLANK"
+		2:
+			return "CENTER_APPROACH"
+		3:
+			return "RIGHT_FLANK"
+		4:
+			return "WALL"
+		5:
+			return "GATE"
+		6:
+			return "WALL"
+		_:
+			return "OUTER_FIELD"
+
+
+func _is_individual_snapshot_active(snapshot: GameStateSnapshot) -> bool:
+	if snapshot == null:
+		return false
+	return bool(snapshot.monster_entities_summary.get("using_individual_combat", false)) or (not snapshot.monster_entities_data.is_empty())
+
+
 func _get_zone_status(zone_id: String, snapshot: GameStateSnapshot) -> String:
-	if zone_id == "WALL" and snapshot.wall_hp <= 0:
-		return "[BREACHED]"
-	if zone_id == "GATE" and snapshot.gate_hp <= 0:
-		return "[BREACHED]"
-	if zone_id == "FORTRESS" and snapshot.fortress_hp <= 0:
-		return "[DESTROYED]"
+	# Wall-only HP authority: gunakan hanya snapshot.wall_hp / snapshot.wall_max_hp (tanpa Gate/Fortress HP terpisah)
+	if snapshot.wall_hp <= 0:
+		if zone_id == "WALL" or zone_id == "GATE":
+			return "[BREACHED]"
+		if zone_id == "FORTRESS":
+			return "[DESTROYED]"
 
 	var enemy_count: int = 0
-	for eg in snapshot.enemy_groups_data:
-		var z_eg: String = str(eg.get("current_zone", ""))
-		var q_eg: int = int(eg.get("quantity", eg.get("count", 0)))
-		var hp_eg: int = int(eg.get("current_hp_pool", 0))
-		if z_eg == zone_id and q_eg > 0 and hp_eg > 0:
-			enemy_count += q_eg
+	if _is_individual_snapshot_active(snapshot):
+		var counts_z: Dictionary = snapshot.monster_entities_summary.get("counts_by_zone", {})
+		if not counts_z.is_empty():
+			match zone_id:
+				"OUTER_FIELD":
+					enemy_count = int(counts_z.get(0, counts_z.get("0", 0)))
+				"LEFT_FLANK":
+					enemy_count = int(counts_z.get(1, counts_z.get("1", 0)))
+				"CENTER_APPROACH":
+					enemy_count = int(counts_z.get(2, counts_z.get("2", 0)))
+				"RIGHT_FLANK":
+					enemy_count = int(counts_z.get(3, counts_z.get("3", 0)))
+				"WALL":
+					enemy_count = int(counts_z.get(4, counts_z.get("4", 0))) + int(counts_z.get(6, counts_z.get("6", 0)))
+				"GATE":
+					enemy_count = int(counts_z.get(5, counts_z.get("5", 0)))
+				_:
+					enemy_count = 0
+		else:
+			for rec in snapshot.monster_entities_data:
+				if not (rec is Dictionary):
+					continue
+				if str(rec.get("lifecycle_status", "DEAD")) == "DEAD" or not bool(rec.get("is_alive", false)):
+					continue
+				var tz_r: int = int(rec.get("tactical_zone", 0))
+				if _entity_tactical_zone_to_canonical_zone(tz_r) == zone_id:
+					enemy_count += 1
+	else:
+		# Fallback hanya untuk fixture legacy non-individual (ketika monster_entities_data kosong)
+		for eg in snapshot.enemy_groups_data:
+			var z_eg: String = str(eg.get("current_zone", ""))
+			var q_eg: int = int(eg.get("quantity", eg.get("count", 0)))
+			var hp_eg: int = int(eg.get("current_hp_pool", 0))
+			if z_eg == zone_id and q_eg > 0 and hp_eg > 0:
+				enemy_count += q_eg
 
 	var friendly_count: int = 0
 	if str(snapshot.battle_party_data.get("current_zone", "")) == zone_id:
@@ -4404,36 +4564,79 @@ func _get_zone_status(zone_id: String, snapshot: GameStateSnapshot) -> String:
 
 	if zone_id == "WALL" and snapshot.wall_hp < snapshot.wall_max_hp:
 		return "[DAMAGED]"
-	if zone_id == "GATE" and snapshot.gate_hp < snapshot.wall_max_hp:
-		return "[DAMAGED]"
-	if zone_id == "FORTRESS" and snapshot.fortress_hp < snapshot.wall_max_hp:
-		return "[DAMAGED]"
 
 	return "[EMPTY]"
 
 
 func _get_zone_details_string(zone_id: String, snapshot: GameStateSnapshot) -> String:
 	var enemy_strs: Array[String] = []
-	for eg in snapshot.enemy_groups_data:
-		var z_eg: String = str(eg.get("current_zone", ""))
-		var q_eg: int = int(eg.get("quantity", eg.get("count", 0)))
-		var hp_eg: int = int(eg.get("current_hp_pool", 0))
-		if z_eg == zone_id and q_eg > 0 and hp_eg > 0:
-			var arch: String = str(eg.get("enemy_type", eg.get("archetype", "ENEMY")))
-			var count: int = q_eg
-			var cur_hp: int = hp_eg
-			var max_hp: int = int(eg.get("max_hp_pool", cur_hp))
-			var is_boss: bool = bool(eg.get("is_boss", false))
-			var trait_str: String = str(eg.get("special_trait", ""))
-			var traits: Array = eg.get("traits", [])
-			var tag_str: String = ""
-			if is_boss:
-				tag_str += "[BOSS] "
-			if not trait_str.is_empty():
-				tag_str += "[%s] " % trait_str
-			elif not traits.is_empty():
-				tag_str += "[%s] " % ",".join(traits)
-			enemy_strs.append("%s (x%d, HP %d/%d %s)" % [arch, count, cur_hp, max_hp, tag_str.strip_edges()])
+	if _is_individual_snapshot_active(snapshot):
+		var zone_matches: Array[Dictionary] = []
+		for rec in snapshot.monster_entities_data:
+			if not (rec is Dictionary):
+				continue
+			var l_status: String = str(rec.get("lifecycle_status", "DEAD"))
+			if l_status == "DEAD" or not bool(rec.get("is_alive", false)):
+				continue
+			var tz_r: int = int(rec.get("tactical_zone", 0))
+			if _entity_tactical_zone_to_canonical_zone(tz_r) == zone_id:
+				zone_matches.append(rec as Dictionary)
+
+		var shown_here: int = mini(zone_matches.size(), MAX_ZONE_DETAIL_ENTITIES)
+		for i in range(shown_here):
+			var r: Dictionary = zone_matches[i]
+			var d_name: String = str(r.get("display_name", r.get("monster_id", "Monster")))
+			var m_id: String = str(r.get("monster_id", "")).to_upper()
+			var e_id: String = str(r.get("entity_id", ""))
+			var cur_hp: int = int(r.get("current_hp", 0))
+			var max_hp: int = int(r.get("max_hp", cur_hp))
+			var l_stat: String = str(r.get("lifecycle_status", "ACTIVE"))
+			var lane_s: String = str(r.get("lane", "CENTER"))
+			var is_boss: bool = bool(r.get("is_boss", false))
+			var traits: Array = r.get("traits", [])
+			var boss_tag: String = "[BOSS] " if is_boss else ""
+			var trait_tag: String = ("[%s] " % ",".join(traits)) if not traits.is_empty() else ""
+			enemy_strs.append("%s%s%s [%s #%s] HP %d/%d [%s | %s]" % [boss_tag, trait_tag, d_name, m_id, e_id, cur_hp, max_hp, l_stat, lane_s])
+
+		var counts_z: Dictionary = snapshot.monster_entities_summary.get("counts_by_zone", {})
+		var auth_zone_total: int = zone_matches.size()
+		if not counts_z.is_empty():
+			match zone_id:
+				"OUTER_FIELD":
+					auth_zone_total = int(counts_z.get(0, counts_z.get("0", zone_matches.size())))
+				"LEFT_FLANK":
+					auth_zone_total = int(counts_z.get(1, counts_z.get("1", zone_matches.size())))
+				"CENTER_APPROACH":
+					auth_zone_total = int(counts_z.get(2, counts_z.get("2", zone_matches.size())))
+				"RIGHT_FLANK":
+					auth_zone_total = int(counts_z.get(3, counts_z.get("3", zone_matches.size())))
+				"WALL":
+					auth_zone_total = int(counts_z.get(4, counts_z.get("4", 0))) + int(counts_z.get(6, counts_z.get("6", 0)))
+				"GATE":
+					auth_zone_total = int(counts_z.get(5, counts_z.get("5", zone_matches.size())))
+		if auth_zone_total > shown_here:
+			enemy_strs.append("+%d monster lainnya (total %d di zona ini)" % [auth_zone_total - shown_here, auth_zone_total])
+	else:
+		# Fallback hanya untuk fixture legacy non-individual
+		for eg in snapshot.enemy_groups_data:
+			var z_eg: String = str(eg.get("current_zone", ""))
+			var q_eg: int = int(eg.get("quantity", eg.get("count", 0)))
+			var hp_eg: int = int(eg.get("current_hp_pool", 0))
+			if z_eg == zone_id and q_eg > 0 and hp_eg > 0:
+				var arch: String = str(eg.get("enemy_type", eg.get("archetype", "ENEMY")))
+				var cur_hp: int = hp_eg
+				var max_hp: int = int(eg.get("max_hp_pool", cur_hp))
+				var is_boss: bool = bool(eg.get("is_boss", false))
+				var trait_str: String = str(eg.get("special_trait", ""))
+				var traits: Array = eg.get("traits", [])
+				var tag_str: String = ""
+				if is_boss:
+					tag_str += "[BOSS] "
+				if not trait_str.is_empty():
+					tag_str += "[%s] " % trait_str
+				elif not traits.is_empty():
+					tag_str += "[%s] " % ",".join(traits)
+				enemy_strs.append("%s (x%d, HP %d/%d %s)" % [arch, q_eg, cur_hp, max_hp, tag_str.strip_edges()])
 
 	var friendly_strs: Array[String] = []
 	if str(snapshot.battle_party_data.get("current_zone", "")) == zone_id:
@@ -4470,8 +4673,7 @@ func _get_zone_details_string(zone_id: String, snapshot: GameStateSnapshot) -> S
 		lines.append("Kawan: " + "; ".join(friendly_strs))
 
 	if zone_id == "WALL":
-		var wall_max_hp: int = int(snapshot.fortress_data.get("max_hp", 1000))
-		lines.append("Wall HP: %d / %d" % [snapshot.fortress_hp, wall_max_hp])
+		lines.append("Wall HP: %d / %d" % [snapshot.wall_hp, snapshot.wall_max_hp])
 
 	var pressure: int = int(snapshot.battle_zone_pressure.get(zone_id, 0))
 	if pressure > 0:
@@ -4487,40 +4689,83 @@ func _refresh_command_target_entity_options(snapshot: GameStateSnapshot) -> void
 	if _opt_cmd_target_entity.selected >= 0 and _opt_cmd_target_entity.selected < _opt_cmd_target_entity.item_count:
 		prev_meta = str(_opt_cmd_target_entity.get_item_metadata(_opt_cmd_target_entity.selected))
 
+	# Wall-only defense target: HANYA WALL (tanpa opsi FORTRESS atau GATE terpisah)
 	var entries: Array[Dictionary] = [
-		{"label": "FORTRESS", "meta": "FORTRESS"},
-		{"label": "GATE", "meta": "GATE"},
 		{"label": "WALL", "meta": "WALL"}
 	]
-	var seen_meta: Dictionary = {"FORTRESS": true, "GATE": true, "WALL": true}
+	var seen_meta: Dictionary = {"WALL": true}
 
-	# Dinamis dari grup musuh aktif di medan tempur (Phase 8 content_id diprioritaskan; tanpa hardcoded MINION/RAIDER/BRUTE/FLYER/SIEGE)
-	for eg in snapshot.enemy_groups_data:
-		if not (eg is Dictionary):
-			continue
-		var q_eg: int = int(eg.get("quantity", eg.get("count", 0)))
-		var hp_eg: int = int(eg.get("current_hp_pool", 0))
-		if q_eg <= 0 or hp_eg <= 0:
-			continue
-		var cid: String = str(eg.get("content_id", "")).strip_edges()
-		if not cid.is_empty():
-			if not seen_meta.has(cid):
-				seen_meta[cid] = true
-				entries.append({"label": cid, "meta": cid})
-		else:
-			# Fallback hanya untuk fixture legacy non-Phase-8 (content_id kosong)
-			var legacy_t: String = str(eg.get("enemy_type", eg.get("archetype", ""))).strip_edges()
-			if not legacy_t.is_empty() and not seen_meta.has(legacy_t):
-				seen_meta[legacy_t] = true
-				entries.append({"label": legacy_t, "meta": legacy_t})
+	if _is_individual_snapshot_active(snapshot):
+		# 1. Content/Class targets dari entitas individual (mempertahankan kompatibilitas FOCUS kelas seperti enemy.skeleton / boss.dullahan)
+		for rec in snapshot.monster_entities_data:
+			if not (rec is Dictionary):
+				continue
+			if str(rec.get("lifecycle_status", "DEAD")) == "DEAD" or not bool(rec.get("is_alive", false)):
+				continue
+			var mid: String = str(rec.get("monster_id", "")).strip_edges()
+			if not mid.is_empty() and not seen_meta.has(mid):
+				seen_meta[mid] = true
+				entries.append({"label": mid, "meta": mid})
 
-	# Tambahkan Boss Wave target (mis. boss.dullahan) jika gelombang boss aktif
-	var w_data: Dictionary = snapshot.current_wave_data
-	if bool(w_data.get("is_boss_wave", false)):
-		var b_ref: String = str(w_data.get("boss_ref", "")).strip_edges()
-		if not b_ref.is_empty() and not seen_meta.has(b_ref):
-			seen_meta[b_ref] = true
-			entries.append({"label": b_ref, "meta": b_ref})
+		# Tambahkan Boss Wave target (mis. boss.dullahan) jika gelombang boss aktif
+		var w_data: Dictionary = snapshot.current_wave_data
+		if bool(w_data.get("is_boss_wave", false)):
+			var b_ref: String = str(w_data.get("boss_ref", "")).strip_edges()
+			if not b_ref.is_empty() and not seen_meta.has(b_ref):
+				seen_meta[b_ref] = true
+				entries.append({"label": b_ref, "meta": b_ref})
+
+		# 2. Sampel deterministik entitas individual ACTIVE (dibatasi MAX_DROPDOWN_INDIVIDUAL_ENTITIES agar dropdown tidak merender ribuan kontrol;
+		#    untuk entitas di luar sampel/512, gunakan Exact Entity ID Search di bawah)
+		var added_ind: int = 0
+		for rec in snapshot.monster_entities_data:
+			if added_ind >= MAX_DROPDOWN_INDIVIDUAL_ENTITIES:
+				break
+			if not (rec is Dictionary):
+				continue
+			if str(rec.get("lifecycle_status", "")) != "ACTIVE":
+				continue
+			var eid: String = str(rec.get("entity_id", "")).strip_edges()
+			if eid.is_empty() or seen_meta.has(eid):
+				continue
+			seen_meta[eid] = true
+			var d_name: String = str(rec.get("display_name", rec.get("monster_id", eid)))
+			var lane_s: String = str(rec.get("lane", "CENTER"))
+			var tz_i: int = int(rec.get("tactical_zone", 0))
+			var z_lbl: String = "NORTH" if tz_i <= 0 else ("Z%d" % tz_i)
+			var c_hp: int = int(rec.get("current_hp", 0))
+			var m_hp: int = int(rec.get("max_hp", c_hp))
+			entries.append({
+				"label": "%s [%s · %s %s · HP %d/%d]" % [d_name, eid, lane_s, z_lbl, c_hp, m_hp],
+				"meta": eid
+			})
+			added_ind += 1
+	else:
+		# Fallback hanya untuk fixture legacy non-individual
+		for eg in snapshot.enemy_groups_data:
+			if not (eg is Dictionary):
+				continue
+			var q_eg: int = int(eg.get("quantity", eg.get("count", 0)))
+			var hp_eg: int = int(eg.get("current_hp_pool", 0))
+			if q_eg <= 0 or hp_eg <= 0:
+				continue
+			var cid: String = str(eg.get("content_id", "")).strip_edges()
+			if not cid.is_empty():
+				if not seen_meta.has(cid):
+					seen_meta[cid] = true
+					entries.append({"label": cid, "meta": cid})
+			else:
+				var legacy_t: String = str(eg.get("enemy_type", eg.get("archetype", ""))).strip_edges()
+				if not legacy_t.is_empty() and not seen_meta.has(legacy_t):
+					seen_meta[legacy_t] = true
+					entries.append({"label": legacy_t, "meta": legacy_t})
+
+		var w_data_l: Dictionary = snapshot.current_wave_data
+		if bool(w_data_l.get("is_boss_wave", false)):
+			var b_ref_l: String = str(w_data_l.get("boss_ref", "")).strip_edges()
+			if not b_ref_l.is_empty() and not seen_meta.has(b_ref_l):
+				seen_meta[b_ref_l] = true
+				entries.append({"label": b_ref_l, "meta": b_ref_l})
 
 	_opt_cmd_target_entity.clear()
 	var restore_idx: int = 0
@@ -4534,11 +4779,41 @@ func _refresh_command_target_entity_options(snapshot: GameStateSnapshot) -> void
 		_opt_cmd_target_entity.selected = restore_idx
 
 
+func _update_debug_battle_cards(snapshot: GameStateSnapshot) -> void:
+	# Unified Wall-only Status & Casualties (canonical snapshot.wall_hp / snapshot.wall_max_hp)
+	if _lbl_fortress_battle_status != null:
+		var wall_max_hp: int = snapshot.wall_max_hp
+		var armor_val: int = int(snapshot.fortress_data.get("armor", 40))
+		var wall_stat: String = "DESTROYED" if snapshot.wall_hp <= 0 else "INTACT"
+		_lbl_fortress_battle_status.text = "WALL | HP: %d / %d | Armor: %d | Status: %s" % [
+			snapshot.wall_hp,
+			wall_max_hp,
+			armor_val,
+			wall_stat
+		]
+
+	if _lbl_casualties_summary != null:
+		var dead_s: int = int(snapshot.battle_casualties.get("dead_soldiers", 0))
+		var dead_h_count: int = snapshot.battle_heroes_killed.size()
+		var dmg_fort: int = int(snapshot.battle_casualties.get("fortress_damage", 0))
+		_lbl_casualties_summary.text = "Korban: Prajurit Gugur: %d | Hero Gugur: %d | Kerusakan Benteng: %d" % [
+			dead_s, dead_h_count, dmg_fort
+		]
+
+	for zone_id in BattlefieldZone.CANONICAL_ZONES:
+		var status_str: String = _get_zone_status(zone_id, snapshot)
+		if _zone_status_labels.has(zone_id):
+			(_zone_status_labels[zone_id] as Label).text = "%s %s" % [zone_id, status_str]
+		if _zone_detail_labels.has(zone_id):
+			(_zone_detail_labels[zone_id] as Label).text = _get_zone_details_string(zone_id, snapshot)
+
+
 func _update_tactical_battle_ui(snapshot: GameStateSnapshot) -> void:
 	if _battlefield_panel == null or not is_instance_valid(_battlefield_panel):
 		return
 
-	# 1. Telemetry Header & Controls (Phase 6F + Phase 8E authoritative Wave/Family/Threat/Boss metadata)
+	# 1. Telemetry Header & Controls (Phase 6F + Phase 8E + M4A Individual Monster Summary)
+	var m_sum: Dictionary = snapshot.monster_entities_summary
 	if _lbl_battle_telemetry_header != null:
 		var status_str: String = "PAUSED" if snapshot.battle_paused else "RUNNING"
 		var base_header: String = "⏱ TICK: %d | TEMPO: %.1fx | STATUS: %s | GELOMBANG: %d" % [
@@ -4555,13 +4830,40 @@ func _update_tactical_battle_ui(snapshot: GameStateSnapshot) -> void:
 		if not wt.is_empty():
 			var fam_hdr: String = str(wt.get("family", "-")).capitalize()
 			var tb_hdr: int = int(wt.get("threat_budget", 0))
-			var rem_hdr: float = float(wt.get("remaining_threat", 0.0))
-			var boss_hdr: String = str(wt.get("boss_status", "NONE"))
+			var rem_hdr: float = float(m_sum.get("remaining_threat", wt.get("remaining_threat", 0.0)))
+			var boss_hdr: String = str(m_sum.get("boss_status", wt.get("boss_status", "NONE")))
 			_lbl_battle_telemetry_header.text = "%s\nFamily: %s | Threat: %d (Remaining: %.1f) | Boss Status: %s" % [
 				base_header, fam_hdr, tb_hdr, rem_hdr, boss_hdr
 			]
 		else:
 			_lbl_battle_telemetry_header.text = base_header
+
+	# M4A Full-Population Summary & Truncation Notice
+	if _lbl_monster_entities_summary != null:
+		var tot_m: int = int(m_sum.get("total_count", 0))
+		var act_m: int = int(m_sum.get("active_count", 0))
+		var que_m: int = int(m_sum.get("queued_count", 0))
+		var pb_m: int = int(m_sum.get("pending_boss_count", 0))
+		var dead_m: int = int(m_sum.get("dead_count", 0))
+		var b_st: String = str(m_sum.get("boss_status", "NONE"))
+		var b_id: String = str(m_sum.get("boss_entity_id", ""))
+		var b_lbl: String = ("%s (%s)" % [b_st, b_id]) if not b_id.is_empty() else b_st
+		_lbl_monster_entities_summary.text = "Monsters: Total %d (Active: %d | Queued: %d | Pending Boss: %d | Dead: %d) | Boss: %s" % [
+			tot_m, act_m, que_m, pb_m, dead_m, b_lbl
+		]
+
+	if _lbl_monster_truncation_notice != null:
+		var is_trunc: bool = bool(m_sum.get("is_truncated", false))
+		var disp_m: int = int(m_sum.get("displayed_count", snapshot.monster_entities_data.size()))
+		var tot_m2: int = int(m_sum.get("total_count", disp_m))
+		var lim_m: int = int(m_sum.get("truncation_limit", GameStateSnapshot.MONSTER_DISPLAY_LIMIT))
+		_lbl_monster_truncation_notice.visible = is_trunc
+		if is_trunc:
+			_lbl_monster_truncation_notice.text = "Showing %d of %d monsters (display capped at %d; all %d remain simulated & targetable via Exact Entity ID Search)" % [
+				disp_m, tot_m2, lim_m, tot_m2
+			]
+		else:
+			_lbl_monster_truncation_notice.text = ""
 
 	_refresh_command_target_entity_options(snapshot)
 
@@ -4575,33 +4877,8 @@ func _update_tactical_battle_ui(snapshot: GameStateSnapshot) -> void:
 	if _btn_battle_speed_4x != null:
 		_btn_battle_speed_4x.text = "[4x]" if is_equal_approx(snapshot.battle_speed, 4.0) else "4x"
 
-	# 2. Unified Wall Status & Casualties (No separate Gate/Fortress HP split)
-	if _lbl_fortress_battle_status != null:
-		var wall_max_hp: int = int(snapshot.fortress_data.get("max_hp", 1000))
-		var armor_val: int = int(snapshot.fortress_data.get("armor", 40))
-		var wall_stat: String = "DESTROYED" if snapshot.fortress_hp <= 0 else "INTACT"
-		_lbl_fortress_battle_status.text = "WALL | HP: %d / %d | Armor: %d | Status: %s" % [
-			snapshot.fortress_hp,
-			wall_max_hp,
-			armor_val,
-			wall_stat
-		]
-
-	if _lbl_casualties_summary != null:
-		var dead_s: int = int(snapshot.battle_casualties.get("dead_soldiers", 0))
-		var dead_h_count: int = snapshot.battle_heroes_killed.size()
-		var dmg_fort: int = int(snapshot.battle_casualties.get("fortress_damage", 0))
-		_lbl_casualties_summary.text = "Korban: Prajurit Gugur: %d | Hero Gugur: %d | Kerusakan Benteng: %d" % [
-			dead_s, dead_h_count, dmg_fort
-		]
-
-	# 3. Canonical 7 Zones (Debug Page) + 6-Zone Northern Battlefield Visualization (Battle Page)
-	for zone_id in BattlefieldZone.CANONICAL_ZONES:
-		var status_str: String = _get_zone_status(zone_id, snapshot)
-		if _zone_status_labels.has(zone_id):
-			(_zone_status_labels[zone_id] as Label).text = "%s %s" % [zone_id, status_str]
-		if _zone_detail_labels.has(zone_id):
-			(_zone_detail_labels[zone_id] as Label).text = _get_zone_details_string(zone_id, snapshot)
+	# 2 & 3. Debug raw zone cards + unified Wall status (tetap sinkron untuk Debug & test_phase6f)
+	_update_debug_battle_cards(snapshot)
 
 	_update_northern_six_zone_battlefield(snapshot)
 
@@ -4703,7 +4980,7 @@ func _execute_selected_command(cmd_type: String) -> void:
 		if meta != null and not str(meta).is_empty():
 			target_zone = str(meta)
 
-	var target_entity: String = "FORTRESS"
+	var target_entity: String = "WALL"
 	if _opt_cmd_target_entity != null and _opt_cmd_target_entity.selected >= 0:
 		var meta = _opt_cmd_target_entity.get_item_metadata(_opt_cmd_target_entity.selected)
 		if meta != null and not str(meta).is_empty():
@@ -4722,6 +4999,10 @@ func _execute_selected_command(cmd_type: String) -> void:
 		"PROTECT":
 			ok = controller.command_protect(source_id, target_entity)
 		"FOCUS", "FOCUS_TARGET":
+			var exact_input: String = _input_focus_entity_id.text.strip_edges() if _input_focus_entity_id != null else ""
+			if not exact_input.is_empty():
+				var focus_res: Dictionary = focus_monster_entity_by_id(exact_input, source_id)
+				return
 			ok = controller.command_focus_target(source_id, target_entity)
 		"FOLLOW":
 			ok = controller.command_follow(source_id, target_entity)
@@ -4738,6 +5019,106 @@ func _execute_selected_command(cmd_type: String) -> void:
 		if _lbl_cmd_feedback != null:
 			_lbl_cmd_feedback.text = rej
 		_set_feedback(rej)
+
+
+func _on_search_entity_id_pressed() -> void:
+	if _input_focus_entity_id == null:
+		return
+	search_monster_entity_by_id(_input_focus_entity_id.text)
+
+
+func _on_focus_exact_entity_id_pressed() -> void:
+	if _input_focus_entity_id == null:
+		return
+	focus_monster_entity_by_id(_input_focus_entity_id.text)
+
+
+func search_monster_entity_by_id(entity_id: String) -> Dictionary:
+	var req_id: String = entity_id.strip_edges()
+	var res: Dictionary = {}
+	if controller != null and controller.has_method("lookup_battle_monster_entity"):
+		res = controller.lookup_battle_monster_entity(req_id)
+	elif coordinator != null and coordinator.has_method("lookup_battle_monster_entity"):
+		res = coordinator.lookup_battle_monster_entity(req_id)
+	else:
+		res = {
+			"found": false,
+			"entity_id": req_id,
+			"eligible_for_focus_target": false,
+			"ineligible_reason": "NO_CONTROLLER",
+			"lifecycle_status": "",
+			"record": {}
+		}
+	_last_entity_lookup_result = res.duplicate(true)
+	if _lbl_entity_search_result != null:
+		if bool(res.get("found", false)):
+			var rec: Dictionary = res.get("record", {}) as Dictionary
+			var tz_v: int = int(rec.get("tactical_zone", 0))
+			var z_str: String = "NORTH" if tz_v <= 0 else ("Z%d" % tz_v)
+			var elig_str: String = "ELIGIBLE" if bool(res.get("eligible_for_focus_target", false)) else ("INELIGIBLE: %s" % str(res.get("ineligible_reason", "")))
+			_lbl_entity_search_result.text = "Found: %s [%s] | Lane: %s | Zone: %s | HP: %d/%d | Status: %s (%s)" % [
+				str(rec.get("display_name", rec.get("monster_id", req_id))),
+				str(rec.get("entity_id", req_id)),
+				str(rec.get("lane", "CENTER")),
+				z_str,
+				int(rec.get("current_hp", 0)),
+				int(rec.get("max_hp", 0)),
+				str(res.get("lifecycle_status", "")),
+				elig_str
+			]
+		else:
+			_lbl_entity_search_result.text = "[INVALID TARGET] Exact entity_id '%s' tidak ditemukan (%s)." % [
+				req_id, str(res.get("ineligible_reason", "NOT_FOUND"))
+			]
+	return res
+
+
+func focus_monster_entity_by_id(entity_id: String, source_id: String = "") -> Dictionary:
+	var src: String = source_id.strip_edges()
+	if src.is_empty():
+		src = "party_1"
+		if _opt_cmd_source != null and _opt_cmd_source.selected >= 0:
+			var meta = _opt_cmd_source.get_item_metadata(_opt_cmd_source.selected)
+			if meta != null and not str(meta).is_empty():
+				src = str(meta)
+
+	var req_id: String = entity_id.strip_edges()
+	var res: Dictionary = {}
+	if controller != null and controller.has_method("command_focus_target_entity_id"):
+		res = controller.command_focus_target_entity_id(src, req_id)
+	elif coordinator != null and coordinator.has_method("command_focus_target_entity_id"):
+		res = coordinator.command_focus_target_entity_id(src, req_id)
+	else:
+		res = {"ok": false, "entity_id": req_id, "reason": "NO_CONTROLLER", "lifecycle_status": "", "record": {}}
+
+	if bool(res.get("ok", false)):
+		var rec: Dictionary = res.get("record", {}) as Dictionary
+		var tz_v: int = int(rec.get("tactical_zone", 0))
+		var z_str: String = "NORTH" if tz_v <= 0 else ("Z%d" % tz_v)
+		var ok_msg: String = "[COMMAND] FOCUS_TARGET exact entity_id '%s' (%s | %s %s | HP %d/%d) dikirim ke %s." % [
+			str(res.get("entity_id", req_id)),
+			str(rec.get("display_name", rec.get("monster_id", req_id))),
+			str(rec.get("lane", "CENTER")),
+			z_str,
+			int(rec.get("current_hp", 0)),
+			int(rec.get("max_hp", 0)),
+			src
+		]
+		if _lbl_entity_search_result != null:
+			_lbl_entity_search_result.text = ok_msg
+		if _lbl_cmd_feedback != null:
+			_lbl_cmd_feedback.text = ok_msg
+		_set_feedback(ok_msg)
+	else:
+		var rej_msg: String = "[DITOLAK] FOCUS_TARGET exact entity_id '%s' ditolak (%s). Tidak ada fallback diam-diam ke monster lain." % [
+			req_id, str(res.get("reason", "INVALID_TARGET"))
+		]
+		if _lbl_entity_search_result != null:
+			_lbl_entity_search_result.text = rej_msg
+		if _lbl_cmd_feedback != null:
+			_lbl_cmd_feedback.text = rej_msg
+		_set_feedback(rej_msg)
+	return res
 
 
 func _execute_quick_move_zone(zone_index: int) -> void:
@@ -4781,9 +5162,8 @@ func _render_battle_result_ui(snapshot: GameStateSnapshot) -> void:
 	_lbl_result_headline.text = "=== BATTLE RESULT: %s ===" % ("VICTORY!" if vic else "DEFEAT / BREACH!")
 	vbox.add_child(_lbl_result_headline)
 
-	var f_data: Dictionary = snapshot.fortress_data
-	var cur_hp: int = int(f_data.get("current_hp", snapshot.fortress_hp))
-	var max_hp: int = int(f_data.get("max_hp", 1000))
+	var cur_hp: int = snapshot.wall_hp
+	var max_hp: int = snapshot.wall_max_hp
 	var dmg_taken: int = int(res.get("fortress_damage_taken", 0))
 
 	var dead_s: int = int(res.get("total_dead_soldiers", 0))
@@ -5128,12 +5508,25 @@ func _create_dummy_unit_chip(label_text: String, unit_category: String) -> Panel
 	return chip
 
 
+func _format_individual_monster_chip(rec: Dictionary) -> String:
+	var d_name: String = str(rec.get("display_name", rec.get("monster_id", "Monster")))
+	var e_id: String = str(rec.get("entity_id", ""))
+	var short_id: String = e_id if e_id.length() <= 18 else ("..." + e_id.right(15))
+	var cur_hp: int = int(rec.get("current_hp", 0))
+	var max_hp: int = int(rec.get("max_hp", cur_hp))
+	var lane_s: String = str(rec.get("lane", "CENTER"))
+	var status_s: String = str(rec.get("lifecycle_status", "ACTIVE"))
+	var is_boss: bool = bool(rec.get("is_boss", false))
+	var prefix: String = "☠ BOSS " if is_boss else "👾 "
+	return "%s%s [%s] HP %d/%d (%s · %s)" % [prefix, d_name, short_id, cur_hp, max_hp, lane_s, status_s]
+
+
 func _update_northern_six_zone_battlefield(snapshot: GameStateSnapshot) -> void:
-	# 1. Layer C: Update unified Wall HP bar on Battle page
-	var max_hp: int = int(snapshot.fortress_data.get("max_hp", 1000))
-	var cur_hp: int = clampi(snapshot.fortress_hp, 0, maxi(1, max_hp))
+	# 1. Layer C: Update unified Wall HP bar on Battle page (canonical snapshot.wall_hp / snapshot.wall_max_hp)
+	var max_hp: int = maxi(1, snapshot.wall_max_hp)
+	var cur_hp: int = clampi(snapshot.wall_hp, 0, max_hp)
 	if _bar_battle_defense_line != null:
-		_bar_battle_defense_line.max_value = maxi(1, max_hp)
+		_bar_battle_defense_line.max_value = max_hp
 		_bar_battle_defense_line.value = cur_hp
 	if _lbl_battle_defense_line != null:
 		_lbl_battle_defense_line.text = "════════ WALL · HP: %d / %d ════════" % [cur_hp, max_hp]
@@ -5160,41 +5553,111 @@ func _update_northern_six_zone_battlefield(snapshot: GameStateSnapshot) -> void:
 				child.queue_free()
 		_northern_zone_unit_tags[zi] = []
 
-	# 3. Render Authoritative Enemy Groups:
-	#    - tactical_zone == 0 (OUTER_FIELD) -> Layer A (North Approach Area, OUTSIDE Zones 1..6)
-	#    - tactical_zone in 1..6 -> Layer B (corresponding Defensive Zone, strictly on enemy's lane)
-	for eg in snapshot.enemy_groups_data:
-		var q_eg: int = int(eg.get("quantity", eg.get("count", 0)))
-		var hp_eg: int = int(eg.get("current_hp_pool", 0))
-		if q_eg <= 0 or hp_eg <= 0:
-			continue
-		var dom_z: String = str(eg.get("current_zone", "OUTER_FIELD"))
-		var lane_s: String = str(eg.get("lane", "CENTER")).strip_edges().to_upper()
-		if not (lane_s in ["LEFT", "CENTER", "RIGHT"]):
-			lane_s = "CENTER"
-		var tz: int = _map_domain_zone_to_northern_zone(dom_z, lane_s)
-		if eg.has("tactical_zone") and dom_z != "OUTER_FIELD":
-			var raw_tz: int = int(eg.get("tactical_zone", tz))
-			if raw_tz >= 1 and raw_tz <= 6 and _map_domain_zone_to_northern_zone(dom_z, lane_s) == raw_tz:
-				tz = raw_tz
-			elif dom_z == "WALL" and raw_tz in [4, 6]:
-				tz = raw_tz
-		var arch: String = str(eg.get("enemy_type", eg.get("archetype", "MINION")))
-		var is_boss: bool = bool(eg.get("is_boss", false))
-		var stage_tag: String = str(eg.get("approach_stage", "APPROACH" if tz == 0 else ("AT_WALL" if bool(eg.get("at_wall", false)) else "Z%d" % tz)))
-		var badge: String = _format_enemy_dummy_badge(arch, q_eg, is_boss, lane_s, stage_tag)
+	# 3. Render Authoritative Individual Monster Entities (capped display list <= 512 + full-population summary counts):
+	#    - tactical_zone == 0 (North Approach / PENDING_BOSS / QUEUED) -> Layer A
+	#    - tactical_zone in 1..6 -> Layer B (strictly on entity's lane)
+	if _is_individual_snapshot_active(snapshot):
+		var approach_rendered_per_lane: Dictionary = {"LEFT": 0, "CENTER": 0, "RIGHT": 0}
+		var approach_total_in_list_per_lane: Dictionary = {"LEFT": 0, "CENTER": 0, "RIGHT": 0}
+		var zone_rendered: Dictionary = {1: 0, 2: 0, 3: 0, 4: 0, 5: 0, 6: 0}
 
-		if tz == 0:
-			var app_flow: HFlowContainer = _enemy_approach_flows.get(lane_s, null)
-			if app_flow != null:
-				app_flow.add_child(_create_dummy_unit_chip(badge, "ENEMY"))
-			(_enemy_approach_tags[lane_s] as Array).append(badge)
-		else:
-			var flow: HFlowContainer = _northern_zone_unit_flows.get(tz, null)
-			if flow != null:
-				flow.add_child(_create_dummy_unit_chip(badge, "ENEMY"))
-			(_northern_zone_unit_tags[tz] as Array).append(badge)
-			zone_enemy_counts[tz] = int(zone_enemy_counts[tz]) + q_eg
+		for rec in snapshot.monster_entities_data:
+			if not (rec is Dictionary):
+				continue
+			var l_status: String = str(rec.get("lifecycle_status", "DEAD"))
+			if l_status == "DEAD" or not bool(rec.get("is_alive", false)):
+				continue
+			var lane_s: String = str(rec.get("lane", "CENTER")).strip_edges().to_upper()
+			if not (lane_s in ["LEFT", "CENTER", "RIGHT"]):
+				lane_s = "CENTER"
+			var tz: int = int(rec.get("tactical_zone", 0))
+			if tz < 0 or tz > 6:
+				tz = 0
+			var badge: String = _format_individual_monster_chip(rec as Dictionary)
+
+			if tz == 0:
+				approach_total_in_list_per_lane[lane_s] = int(approach_total_in_list_per_lane[lane_s]) + 1
+				if int(approach_rendered_per_lane[lane_s]) < MAX_ZONE_INDIVIDUAL_CHIPS:
+					var app_flow: HFlowContainer = _enemy_approach_flows.get(lane_s, null)
+					if app_flow != null:
+						app_flow.add_child(_create_dummy_unit_chip(badge, "ENEMY"))
+					(_enemy_approach_tags[lane_s] as Array).append(badge)
+					approach_rendered_per_lane[lane_s] = int(approach_rendered_per_lane[lane_s]) + 1
+			else:
+				zone_enemy_counts[tz] = int(zone_enemy_counts[tz]) + 1
+				if int(zone_rendered[tz]) < MAX_ZONE_INDIVIDUAL_CHIPS:
+					var flow: HFlowContainer = _northern_zone_unit_flows.get(tz, null)
+					if flow != null:
+						flow.add_child(_create_dummy_unit_chip(badge, "ENEMY"))
+					(_northern_zone_unit_tags[tz] as Array).append(badge)
+					zone_rendered[tz] = int(zone_rendered[tz]) + 1
+
+		# Sinkronkan counter zona dengan populasi otoritatif penuh (tidak terpotong 512)
+		var counts_z: Dictionary = snapshot.monster_entities_summary.get("counts_by_zone", {})
+		for zi in range(1, 7):
+			var auth_z_cnt: int = int(counts_z.get(zi, counts_z.get(str(zi), zone_enemy_counts[zi])))
+			zone_enemy_counts[zi] = maxi(int(zone_enemy_counts[zi]), auth_z_cnt)
+			var rem_z: int = int(zone_enemy_counts[zi]) - int(zone_rendered[zi])
+			if rem_z > 0:
+				var flow: HFlowContainer = _northern_zone_unit_flows.get(zi, null)
+				var more_badge: String = "+%d more (%d total in Z%d)" % [rem_z, int(zone_enemy_counts[zi]), zi]
+				if flow != null:
+					flow.add_child(_create_dummy_unit_chip(more_badge, "ENEMY"))
+				(_northern_zone_unit_tags[zi] as Array).append(more_badge)
+
+		var counts_lane: Dictionary = snapshot.monster_entities_summary.get("counts_by_lane", {})
+		for lane_id in ["LEFT", "CENTER", "RIGHT"]:
+			var lane_in_zones: int = 0
+			match lane_id:
+				"LEFT":
+					lane_in_zones = int(zone_enemy_counts[1]) + int(zone_enemy_counts[4])
+				"CENTER":
+					lane_in_zones = int(zone_enemy_counts[2]) + int(zone_enemy_counts[5])
+				"RIGHT":
+					lane_in_zones = int(zone_enemy_counts[3]) + int(zone_enemy_counts[6])
+			var auth_lane_total: int = int(counts_lane.get(lane_id, approach_total_in_list_per_lane[lane_id]))
+			var auth_approach_cnt: int = maxi(int(approach_total_in_list_per_lane[lane_id]), auth_lane_total - lane_in_zones)
+			var rem_app: int = auth_approach_cnt - int(approach_rendered_per_lane[lane_id])
+			if rem_app > 0:
+				var af: HFlowContainer = _enemy_approach_flows.get(lane_id, null)
+				var more_app: String = "+%d more (%d total in %s approach)" % [rem_app, auth_approach_cnt, lane_id]
+				if af != null:
+					af.add_child(_create_dummy_unit_chip(more_app, "ENEMY"))
+				(_enemy_approach_tags[lane_id] as Array).append(more_app)
+	else:
+		# Fallback hanya untuk fixture legacy non-individual
+		for eg in snapshot.enemy_groups_data:
+			var q_eg: int = int(eg.get("quantity", eg.get("count", 0)))
+			var hp_eg: int = int(eg.get("current_hp_pool", 0))
+			if q_eg <= 0 or hp_eg <= 0:
+				continue
+			var dom_z: String = str(eg.get("current_zone", "OUTER_FIELD"))
+			var lane_s: String = str(eg.get("lane", "CENTER")).strip_edges().to_upper()
+			if not (lane_s in ["LEFT", "CENTER", "RIGHT"]):
+				lane_s = "CENTER"
+			var tz: int = _map_domain_zone_to_northern_zone(dom_z, lane_s)
+			if eg.has("tactical_zone") and dom_z != "OUTER_FIELD":
+				var raw_tz: int = int(eg.get("tactical_zone", tz))
+				if raw_tz >= 1 and raw_tz <= 6 and _map_domain_zone_to_northern_zone(dom_z, lane_s) == raw_tz:
+					tz = raw_tz
+				elif dom_z == "WALL" and raw_tz in [4, 6]:
+					tz = raw_tz
+			var arch: String = str(eg.get("enemy_type", eg.get("archetype", "MINION")))
+			var is_boss: bool = bool(eg.get("is_boss", false))
+			var stage_tag: String = str(eg.get("approach_stage", "APPROACH" if tz == 0 else ("AT_WALL" if bool(eg.get("at_wall", false)) else "Z%d" % tz)))
+			var badge: String = _format_enemy_dummy_badge(arch, q_eg, is_boss, lane_s, stage_tag)
+
+			if tz == 0:
+				var app_flow: HFlowContainer = _enemy_approach_flows.get(lane_s, null)
+				if app_flow != null:
+					app_flow.add_child(_create_dummy_unit_chip(badge, "ENEMY"))
+				(_enemy_approach_tags[lane_s] as Array).append(badge)
+			else:
+				var flow: HFlowContainer = _northern_zone_unit_flows.get(tz, null)
+				if flow != null:
+					flow.add_child(_create_dummy_unit_chip(badge, "ENEMY"))
+				(_northern_zone_unit_tags[tz] as Array).append(badge)
+				zone_enemy_counts[tz] = int(zone_enemy_counts[tz]) + q_eg
 
 	# Empty placeholder for Approach Lanes
 	for lane_id in ["LEFT", "CENTER", "RIGHT"]:
@@ -5312,6 +5775,26 @@ func get_header_summary_text() -> String:
 	var p: String = _lbl_header_pop_wave.text if _lbl_header_pop_wave != null else ""
 	var s: String = _lbl_state_badge.text if _lbl_state_badge != null else ""
 	return "%s | %s | %s" % [r, p, s]
+
+
+func get_page_render_count(page_id: String) -> int:
+	return int(_page_render_counts.get(page_id.strip_edges().to_upper(), 0))
+
+
+func is_page_dirty(page_id: String) -> bool:
+	return bool(_dirty_pages.get(page_id.strip_edges().to_upper(), false))
+
+
+func get_monster_entities_summary_text() -> String:
+	return _lbl_monster_entities_summary.text if _lbl_monster_entities_summary != null else ""
+
+
+func get_monster_truncation_notice_text() -> String:
+	return _lbl_monster_truncation_notice.text if _lbl_monster_truncation_notice != null else ""
+
+
+func get_entity_search_result_text() -> String:
+	return _lbl_entity_search_result.text if _lbl_entity_search_result != null else ""
 
 
 func get_benteng_wall_text() -> String:

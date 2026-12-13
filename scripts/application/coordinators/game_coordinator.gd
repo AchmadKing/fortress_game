@@ -2640,7 +2640,7 @@ func send_commander_command(command: CommanderCommand) -> bool:
 			if prot_target.is_empty():
 				prot_target = command.target_id.strip_edges()
 			if prot_target.is_empty():
-				prot_target = "FORTRESS"
+				prot_target = "WALL"
 			if party_target != null:
 				party_target.tactical_intent = CommanderCommand.TYPE_PROTECT
 				party_target.protected_target = prot_target
@@ -2656,6 +2656,13 @@ func send_commander_command(command: CommanderCommand) -> bool:
 				enemy_t = command.target_id.strip_edges()
 			if enemy_t.is_empty():
 				return false # FOCUS membutuhkan target musuh yang valid
+			if _is_individual_combat_active():
+				var lookup: Dictionary = lookup_battle_monster_entity(enemy_t)
+				if bool(lookup.get("found", false)):
+					if not bool(lookup.get("eligible_for_focus_target", false)):
+						return false # Entitas DEAD / QUEUED / PENDING_BOSS tidak layak sebagai target FOCUS
+				elif not _is_allowed_focus_class_filter(enemy_t):
+					return false # Exact entity_id tidak ditemukan di populasi otoritatif penuh
 			if party_target != null:
 				party_target.tactical_intent = CommanderCommand.TYPE_FOCUS_TARGET
 				party_target.focus_target = enemy_t
@@ -4206,47 +4213,14 @@ func _update_snapshot() -> void:
 			}
 	_current_state.active_commander_intents = _active_commander_intents.duplicate(true)
 
-	# Phase 6E & M3: Battlefield damage routing, individual entities & casualty telemetry
+	# Phase 6E, M3 & M4A: Battlefield damage routing, detached individual snapshot contract & casualty telemetry
 	if _is_individual_combat_active():
 		_sync_enemy_group_adapters()
-		_current_state.monster_entities_summary = get_battle_monster_entities_summary()
-		var ent_data: Array = []
-		var total_ents: int = _battle_monster_entities.size()
-		var include_all: bool = total_ents <= 512
-		for item in _battle_monster_entities:
-			if item is MonsterEntity:
-				var ent: MonsterEntity = item as MonsterEntity
-				if not include_all and (ent.tactical_zone < 1 or ent.is_dead()):
-					continue
-				ent_data.append({
-					"entity_id": ent.entity_id,
-					"monster_id": ent.monster_id,
-					"family_id": ent.family_id,
-					"monster_class": ent.monster_class,
-					"is_boss": ent.is_boss,
-					"current_hp": ent.current_hp,
-					"max_hp": ent.max_hp,
-					"is_alive": ent.is_entity_alive(),
-					"lane": ent.lane,
-					"tactical_zone": ent.tactical_zone,
-					"approach_distance": ent.approach_distance,
-					"position_in_lane": ent.position_in_lane,
-					"lateral_offset": ent.lateral_offset,
-					"movement_state": ent.movement_state,
-					"combat_state": ent.combat_state,
-					"target_kind": ent.target_kind,
-					"target_id": ent.target_id
-				})
-				if not include_all and ent_data.size() >= 512:
-					break
-		_current_state.monster_entities_data = ent_data
+		var snapshot_bundle: Dictionary = _build_individual_monster_snapshot_bundle()
+		_current_state.monster_entities_summary = snapshot_bundle["summary"]
+		_current_state.monster_entities_data = snapshot_bundle["records"]
 	else:
-		_current_state.monster_entities_summary = {
-			"using_individual_combat": false,
-			"total": 0,
-			"alive": 0,
-			"dead": 0
-		}
+		_current_state.monster_entities_summary = GameStateSnapshot.create_empty_monster_entities_summary(false, _current_wave_num, _battle_wave_seed)
 		_current_state.monster_entities_data = []
 
 	var eg_data: Array = []
@@ -4261,8 +4235,6 @@ func _update_snapshot() -> void:
 	var snap_wall_max: int = _fortress.wall_max_hp if _fortress != null else 1000
 	_current_state.wall_hp = snap_wall_hp
 	_current_state.wall_max_hp = snap_wall_max
-	_current_state.gate_hp = snap_wall_hp
-	_current_state.fortress_hp = snap_wall_hp
 	_current_state.battle_heroes_killed = _battle_heroes_killed.duplicate(true)
 	_current_state.battle_is_finished = _battle_is_finished
 	_current_state.battle_victory = _battle_victory
@@ -4690,52 +4662,346 @@ func is_using_individual_combat() -> bool:
 	return _is_individual_combat_active()
 
 
-func get_battle_monster_entities_summary() -> Dictionary:
-	var total: int = _battle_monster_entities.size()
-	var alive: int = 0
-	var dead: int = 0
-	var basic_alive: int = 0
-	var elite_alive: int = 0
-	var by_lane: Dictionary = {"LEFT": 0, "CENTER": 0, "RIGHT": 0}
-	var found_boss: MonsterEntity = null
+func _resolve_entity_lifecycle_status(ent: MonsterEntity, is_pending_boss: bool) -> String:
+	if is_pending_boss:
+		return "PENDING_BOSS"
+	if ent == null or ent.is_dead() or not ent.is_entity_alive():
+		return "DEAD"
+	if ent.tactical_zone == 0 and (ent.arrival_delay_ticks > 0 or ent.movement_state == MonsterEntity.MOVE_QUEUED):
+		return "QUEUED"
+	return "ACTIVE"
+
+
+func _lifecycle_sort_rank(status: String) -> int:
+	match status:
+		"ACTIVE":
+			return 0
+		"PENDING_BOSS":
+			return 1
+		"QUEUED":
+			return 2
+		_:
+			return 3
+
+
+func _lane_sort_rank(lane: String) -> int:
+	match lane.to_upper():
+		MonsterEntity.LANE_LEFT:
+			return 0
+		MonsterEntity.LANE_CENTER:
+			return 1
+		MonsterEntity.LANE_RIGHT:
+			return 2
+		_:
+			return 3
+
+
+func _serialize_monster_entity_presentation_record(ent: MonsterEntity, lifecycle_status: String) -> Dictionary:
+	var is_pending: bool = (lifecycle_status == "PENDING_BOSS")
+	var tz_val: int = 0 if is_pending else ent.tactical_zone
+	return {
+		"entity_id": ent.entity_id,
+		"monster_id": ent.monster_id,
+		"display_name": ent.display_name,
+		"family_id": ent.family_id,
+		"monster_type": ent.monster_type,
+		"monster_class": ent.monster_class,
+		"movement_domain": ent.movement_domain,
+		"is_boss": ent.is_boss,
+		"lifecycle_status": lifecycle_status,
+		"is_alive": ent.is_entity_alive(),
+		"current_hp": ent.current_hp,
+		"max_hp": ent.max_hp,
+		"lane": ent.lane,
+		"tactical_zone": tz_val,
+		"approach_distance": ent.approach_distance,
+		"position_in_lane": ent.position_in_lane,
+		"lateral_offset": ent.lateral_offset,
+		"arrival_delay_ticks": ent.arrival_delay_ticks,
+		"at_wall": false if is_pending else ent.at_wall,
+		"movement_state": "PENDING_BOSS" if is_pending else ent.movement_state,
+		"combat_state": "PENDING_BOSS" if is_pending else ent.combat_state,
+		"target_kind": MonsterEntity.TARGET_NONE if is_pending else ent.target_kind,
+		"target_id": "" if is_pending else ent.target_id,
+		"threat_cost": ent.threat_cost,
+		"revive_count": ent.resurrection_count,
+		"phase_2_active": ent.phase_2_activated,
+		"traits": ent.traits
+	}
+
+
+func _has_unspawned_pending_boss(seen_ids: Dictionary = {}) -> bool:
+	if _battle_pending_boss_entity == null or _battle_boss_spawned:
+		return false
+	if not seen_ids.is_empty():
+		return not seen_ids.has(_battle_pending_boss_entity.entity_id)
+	for item in _battle_monster_entities:
+		if item is MonsterEntity and (item as MonsterEntity).entity_id == _battle_pending_boss_entity.entity_id:
+			return false
+	return true
+
+
+func _is_allowed_focus_class_filter(target_str: String) -> bool:
+	var t: String = target_str.strip_edges()
+	if t.is_empty():
+		return false
+	if t.begins_with("enemy.") or t.begins_with("boss.") or t.begins_with("enemy_group_"):
+		return true
+	var up: String = t.to_upper()
+	return up in [
+		"BOSS",
+		"MINION", "RAIDER", "BRUTE", "FLYER", "SIEGE",
+		"GOBLIN_SWARM", "ORC_FRONTLINE", "TROLL_TANK", "FLYING_BYPASS", "SIEGE_MONSTER"
+	]
+
+
+## Full-population exact-ID read-only lookup (independen dari batas tampilan 512).
+## Tidak membuat second source of truth; membaca langsung populasi otoritatif coordinator.
+func lookup_battle_monster_entity(entity_id: String) -> Dictionary:
+	var req_id: String = entity_id.strip_edges()
+	if req_id.is_empty():
+		return {
+			"found": false,
+			"entity_id": "",
+			"eligible_for_focus_target": false,
+			"ineligible_reason": "EMPTY_ID",
+			"lifecycle_status": "",
+			"record": {}
+		}
+
+	var in_battle: bool = (_state_machine.current_state == GameplayStateMachine.STATE_BATTLE) and _is_individual_combat_active()
 
 	for item in _battle_monster_entities:
 		if item is MonsterEntity:
-			var e: MonsterEntity = item as MonsterEntity
-			if e.is_boss or e.monster_class == MonsterTaxonomy.CLASS_BOSS:
-				found_boss = e
-			if e.is_entity_alive():
-				alive += 1
-				if not e.is_boss and e.monster_class != MonsterTaxonomy.CLASS_BOSS:
-					if e.monster_class == MonsterTaxonomy.CLASS_ELITE:
-						elite_alive += 1
+			var ent: MonsterEntity = item as MonsterEntity
+			if ent.entity_id == req_id:
+				var status: String = _resolve_entity_lifecycle_status(ent, false)
+				var eligible: bool = in_battle and (status == "ACTIVE")
+				var reason: String = ""
+				if not eligible:
+					if not in_battle:
+						reason = "NOT_IN_BATTLE"
+					elif status == "DEAD":
+						reason = "ENTITY_DEAD"
+					elif status == "QUEUED":
+						reason = "ENTITY_QUEUED"
 					else:
-						basic_alive += 1
-				if by_lane.has(e.lane):
-					by_lane[e.lane] = int(by_lane[e.lane]) + 1
-			else:
-				dead += 1
+						reason = "INELIGIBLE"
+				return {
+					"found": true,
+					"entity_id": ent.entity_id,
+					"eligible_for_focus_target": eligible,
+					"ineligible_reason": reason,
+					"lifecycle_status": status,
+					"record": _serialize_monster_entity_presentation_record(ent, status)
+				}
 
-	var b_status: String = "NONE"
-	if found_boss != null:
-		b_status = "DEFEATED" if found_boss.is_dead() else "ACTIVE"
-	elif _battle_pending_boss_entity != null:
-		b_status = "DEFEATED" if _battle_boss_spawned else "PENDING"
+	if _has_unspawned_pending_boss() and _battle_pending_boss_entity.entity_id == req_id:
+		var pb: MonsterEntity = _battle_pending_boss_entity
+		return {
+			"found": true,
+			"entity_id": pb.entity_id,
+			"eligible_for_focus_target": false,
+			"ineligible_reason": "ENTITY_PENDING_BOSS" if in_battle else "NOT_IN_BATTLE",
+			"lifecycle_status": "PENDING_BOSS",
+			"record": _serialize_monster_entity_presentation_record(pb, "PENDING_BOSS")
+		}
 
 	return {
-		"using_individual_combat": _is_individual_combat_active(),
-		"wave": _current_wave_num,
-		"seed": _battle_wave_seed,
-		"total": total,
-		"alive": alive,
-		"dead": dead,
-		"basic_alive": basic_alive,
-		"elite_alive": elite_alive,
-		"boss_status": b_status,
-		"remaining_threat": CombatEngine.calculate_individual_remaining_threat(_battle_monster_entities),
-		"by_lane": by_lane,
-		"last_discarded_excess_damage": _battle_last_discarded_excess
+		"found": false,
+		"entity_id": req_id,
+		"eligible_for_focus_target": false,
+		"ineligible_reason": "NOT_FOUND" if in_battle else "NOT_IN_BATTLE",
+		"lifecycle_status": "",
+		"record": {}
 	}
+
+
+## Perintah FOCUS_TARGET khusus exact entity_id dengan validasi populasi penuh & tanpa silent fallback.
+func command_focus_target_entity_id(source_id: String, exact_entity_id: String) -> Dictionary:
+	var lookup: Dictionary = lookup_battle_monster_entity(exact_entity_id)
+	if not bool(lookup.get("found", false)):
+		return {
+			"ok": false,
+			"entity_id": exact_entity_id.strip_edges(),
+			"reason": str(lookup.get("ineligible_reason", "NOT_FOUND")),
+			"lifecycle_status": "",
+			"record": {}
+		}
+	if not bool(lookup.get("eligible_for_focus_target", false)):
+		return {
+			"ok": false,
+			"entity_id": str(lookup.get("entity_id", exact_entity_id.strip_edges())),
+			"reason": str(lookup.get("ineligible_reason", "INELIGIBLE")),
+			"lifecycle_status": str(lookup.get("lifecycle_status", "")),
+			"record": (lookup.get("record", {}) as Dictionary).duplicate(true)
+		}
+
+	var exact_id: String = str(lookup["entity_id"])
+	var cmd := CommanderCommand.new(CommanderCommand.TYPE_FOCUS_TARGET, source_id, exact_id, 0, "", exact_id)
+	var ok: bool = send_commander_command(cmd)
+	return {
+		"ok": ok,
+		"entity_id": exact_id,
+		"reason": "" if ok else "COMMAND_REJECTED",
+		"lifecycle_status": str(lookup.get("lifecycle_status", "ACTIVE")),
+		"record": (lookup.get("record", {}) as Dictionary).duplicate(true)
+	}
+
+
+func _build_individual_monster_snapshot_bundle() -> Dictionary:
+	var limit: int = GameStateSnapshot.MONSTER_DISPLAY_LIMIT
+	var summary: Dictionary = GameStateSnapshot.create_empty_monster_entities_summary(
+		_is_individual_combat_active(),
+		_current_wave_num,
+		_battle_wave_seed
+	)
+	var counts_by_lane: Dictionary = {"LEFT": 0, "CENTER": 0, "RIGHT": 0}
+	var counts_by_zone: Dictionary = {0: 0, 1: 0, 2: 0, 3: 0, 4: 0, 5: 0, 6: 0}
+
+	var total_count: int = 0
+	var alive_count: int = 0
+	var active_count: int = 0
+	var queued_count: int = 0
+	var pending_boss_count: int = 0
+	var dead_count: int = 0
+	var basic_alive: int = 0
+	var elite_alive: int = 0
+	var found_boss: MonsterEntity = null
+	var seen_ids: Dictionary = {}
+	var sort_candidates: Array[Dictionary] = []
+
+	for item in _battle_monster_entities:
+		if not (item is MonsterEntity):
+			continue
+		var e: MonsterEntity = item as MonsterEntity
+		if seen_ids.has(e.entity_id):
+			continue
+		seen_ids[e.entity_id] = true
+		total_count += 1
+
+		var status: String = _resolve_entity_lifecycle_status(e, false)
+		if e.is_boss or e.monster_class == MonsterTaxonomy.CLASS_BOSS:
+			found_boss = e
+
+		if status == "DEAD":
+			dead_count += 1
+		else:
+			alive_count += 1
+			if status == "QUEUED":
+				queued_count += 1
+			else:
+				active_count += 1
+			if not e.is_boss and e.monster_class != MonsterTaxonomy.CLASS_BOSS:
+				if e.monster_class == MonsterTaxonomy.CLASS_ELITE:
+					elite_alive += 1
+				else:
+					basic_alive += 1
+			if counts_by_lane.has(e.lane):
+				counts_by_lane[e.lane] = int(counts_by_lane[e.lane]) + 1
+			var z_key: int = clampi(e.tactical_zone, 0, 6)
+			counts_by_zone[z_key] = int(counts_by_zone[z_key]) + 1
+
+		sort_candidates.append({
+			"entity": e,
+			"status": status,
+			"l_rank": _lifecycle_sort_rank(status),
+			"lane_rank": _lane_sort_rank(e.lane),
+			"tz": e.tactical_zone,
+			"app": e.approach_distance,
+			"pos": e.position_in_lane,
+			"id": e.entity_id
+		})
+
+	if _has_unspawned_pending_boss(seen_ids):
+		var pb: MonsterEntity = _battle_pending_boss_entity
+		seen_ids[pb.entity_id] = true
+		total_count += 1
+		alive_count += 1
+		pending_boss_count += 1
+		if counts_by_lane.has(pb.lane):
+			counts_by_lane[pb.lane] = int(counts_by_lane[pb.lane]) + 1
+		counts_by_zone[0] = int(counts_by_zone[0]) + 1
+		sort_candidates.append({
+			"entity": pb,
+			"status": "PENDING_BOSS",
+			"l_rank": _lifecycle_sort_rank("PENDING_BOSS"),
+			"lane_rank": _lane_sort_rank(pb.lane),
+			"tz": 0,
+			"app": pb.approach_distance,
+			"pos": pb.position_in_lane,
+			"id": pb.entity_id
+		})
+
+	sort_candidates.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
+		if int(a["l_rank"]) != int(b["l_rank"]):
+			return int(a["l_rank"]) < int(b["l_rank"])
+		if int(a["lane_rank"]) != int(b["lane_rank"]):
+			return int(a["lane_rank"]) < int(b["lane_rank"])
+		if int(a["tz"]) != int(b["tz"]):
+			return int(a["tz"]) > int(b["tz"])
+		if int(a["app"]) != int(b["app"]):
+			return int(a["app"]) < int(b["app"])
+		if not is_equal_approx(float(a["pos"]), float(b["pos"])):
+			return float(a["pos"]) > float(b["pos"])
+		return str(a["id"]) < str(b["id"])
+	)
+
+	var display_count: int = mini(total_count, limit)
+	var records: Array = []
+	for i in range(display_count):
+		var c: Dictionary = sort_candidates[i]
+		records.append(_serialize_monster_entity_presentation_record(c["entity"] as MonsterEntity, str(c["status"])))
+
+	var b_status: String = "NONE"
+	var b_entity_id: String = ""
+	if found_boss != null:
+		b_status = "DEAD" if found_boss.is_dead() else "ACTIVE"
+		b_entity_id = found_boss.entity_id
+	elif _battle_pending_boss_entity != null:
+		b_status = "DEAD" if _battle_boss_spawned else "PENDING"
+		b_entity_id = _battle_pending_boss_entity.entity_id
+
+	var rem_threat: float = CombatEngine.calculate_individual_remaining_threat(_battle_monster_entities)
+	summary["total_count"] = total_count
+	summary["alive_count"] = alive_count
+	summary["active_count"] = active_count
+	summary["queued_count"] = queued_count
+	summary["pending_boss_count"] = pending_boss_count
+	summary["dead_count"] = dead_count
+	summary["displayed_count"] = display_count
+	summary["is_truncated"] = total_count > limit
+	summary["truncation_limit"] = limit
+	summary["remaining_threat"] = rem_threat
+	summary["boss_status"] = b_status
+	summary["boss_entity_id"] = b_entity_id
+	summary["counts_by_lane"] = counts_by_lane.duplicate(true)
+	summary["counts_by_zone"] = counts_by_zone.duplicate(true)
+	# M3 backward-compatibility aliases
+	summary["total"] = total_count
+	summary["alive"] = alive_count
+	summary["dead"] = dead_count
+	summary["basic_alive"] = basic_alive
+	summary["elite_alive"] = elite_alive
+	summary["by_lane"] = counts_by_lane.duplicate(true)
+	summary["last_discarded_excess_damage"] = _battle_last_discarded_excess
+
+	return {
+		"summary": summary,
+		"records": records
+	}
+
+
+func get_battle_monster_entities_summary() -> Dictionary:
+	if not _is_individual_combat_active():
+		return GameStateSnapshot.create_empty_monster_entities_summary(false, _current_wave_num, _battle_wave_seed)
+	return (_build_individual_monster_snapshot_bundle()["summary"] as Dictionary).duplicate(true)
+
+
+func get_battle_monster_entities_data() -> Array:
+	if not _is_individual_combat_active():
+		return []
+	return (_build_individual_monster_snapshot_bundle()["records"] as Array).duplicate(true)
 
 
 ## Read-model telemetry khusus halaman DEBUG (Section 20 Phase 8D + M3 Individual Combat).

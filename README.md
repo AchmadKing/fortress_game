@@ -57,7 +57,7 @@ Tujuan tahap ini adalah membuat proyek mudah dikembangkan, mudah dipahami AI, mu
 - **Fase Aktif & Berikutnya**:
   - `Phase 9 — Visual / UI / Pixel Art Integration`: **IN PROGRESS (Planning & Validation Only)**
     - `Phase 9A — Visual Foundation & Asset Audit`: **APPROVED** (`plans/PHASE_9A_VISUAL_FOUNDATION.md`, `plans/PHASE_9_ASSET_INVENTORY.md`)
-    - `Phase 9B — Visual Layout & Technical Validation`: **IN PROGRESS** (`plans/PHASE_9B_VISUAL_LAYOUT.md` — validasi tata letak Camera B, framing viewport, kepadatan unit, spesifikasi koordinat, serta migrasi arsitektur **Setiap Monster = Entitas Individual**: M1–M3 **APPROVED** di `dfce87e`, M4 dalam tahap **PLANNING** [`M4A` kontrak 512 display & full-population targeting **LOCKED**, implementasi **NOT STARTED**; `M4B`/`M4C` terencana], M5 **NOT STARTED**)
+    - `Phase 9B — Visual Layout & Technical Validation`: **IN PROGRESS** (`plans/PHASE_9B_VISUAL_LAYOUT.md` — validasi tata letak Camera B, framing viewport, kepadatan unit, spesifikasi koordinat, serta migrasi arsitektur **Setiap Monster = Entitas Individual**: M1–M3 **APPROVED** di `dfce87e`, **M4A** *Implemented & Automated Verified* [`14/14 PASS`, menunggu review & GUI verification developer], **M4B/M4C/M5** **NOT STARTED**)
     - `Phase 9C dan seterusnya`: **LOCKED / NOT STARTED**
   - `Phase 10 — Save/Load, Mobile Optimization & Polish`: **LOCKED**
 
