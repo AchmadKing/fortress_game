@@ -1344,12 +1344,12 @@ func _test_h03_wall_and_gate_levels_1_to_5_structural_hp() -> bool:
 	var c := _new_coordinator()
 	_grant_abundant(c)
 	var w0: int = c._fortress.wall_max_hp
-	var g0: int = c._fortress.gate_max_hp
 	for i in range(4):
 		c.upgrade_fortress()
 		if not c.upgrade_building("wall_outer") or not c.upgrade_building("gate_main"):
 			return false
-	return c._fortress.wall_max_hp == w0 + 600 and c._fortress.gate_max_hp == g0 + 400 \
+	# Wall-only HP: 4x fortress (+1000) + 4x wall_outer (+600) + 4x gate_main (+400) = +2000 pada Wall HP tunggal
+	return c._fortress.wall_max_hp == w0 + 2000 and c._fortress.gate_max_hp == w0 + 2000 \
 		and (not c.upgrade_building("wall_outer")) and (not c.upgrade_building("gate_main"))
 
 

@@ -474,9 +474,9 @@ func _test_f4_population_cannot_become_negative() -> bool:
 
 func _test_g1_pressure_in_wall_zone_damages_wall_hp() -> bool:
 	var engine := CombatEngine.new()
-	var fort := FortressModel.new(1000, 40, 500, 300)
+	var fort := FortressModel.new(1000, 0)
 	var res = engine.route_damage_to_fortress(fort, BattlefieldZone.ZONE_WALL, 50)
-	return res["target"] == "WALL" and res["damage"] == 50 and fort.wall_hp == 450
+	return res["target"] == "WALL" and res["damage"] == 50 and fort.wall_hp == 950
 
 
 func _test_g2_wall_damage_cannot_be_negative() -> bool:
@@ -488,52 +488,53 @@ func _test_g2_wall_damage_cannot_be_negative() -> bool:
 
 func _test_g3_wall_hp_cannot_drop_below_zero() -> bool:
 	var engine := CombatEngine.new()
-	var fort := FortressModel.new(1000, 40, 100, 300)
+	var fort := FortressModel.new(100, 0)
 	engine.route_damage_to_fortress(fort, BattlefieldZone.ZONE_WALL, 500)
-	return fort.wall_hp == 0
+	return fort.wall_hp == 0 and fort.is_wall_destroyed()
 
 
 func _test_g4_wall_breach_detected_when_wall_hp_zero() -> bool:
 	var engine := CombatEngine.new()
-	var fort := FortressModel.new(1000, 40, 100, 300)
+	var fort := FortressModel.new(100, 0)
 	var res = engine.route_damage_to_fortress(fort, BattlefieldZone.ZONE_WALL, 100)
-	return res["breached"] == true and fort.is_wall_breached()
+	return res["breached"] == true and fort.is_wall_breached() and fort.is_wall_destroyed()
 
 
 # ==============================================================================
-# GROUP H: GATE DAMAGE (Tests 29-32)
+# GROUP H: GATE ZONE ROUTES TO WALL (WALL-ONLY HP) (Tests 29-32)
 # ==============================================================================
 
 func _test_h1_pressure_in_gate_zone_damages_gate_hp() -> bool:
 	var engine := CombatEngine.new()
-	var fort := FortressModel.new(1000, 40, 500, 300)
+	var fort := FortressModel.new(1000, 0)
+	# Wall-only HP: tekanan di ZONE_GATE (center rear) langsung mengenai WALL
 	var res = engine.route_damage_to_fortress(fort, BattlefieldZone.ZONE_GATE, 40)
-	return res["target"] == "GATE" and res["damage"] == 40 and fort.gate_hp == 260
+	return res["target"] == "WALL" and res["damage"] == 40 and fort.wall_hp == 960 and fort.gate_hp == 960
 
 
 func _test_h2_gate_damage_cannot_be_negative() -> bool:
 	var engine := CombatEngine.new()
 	var fort := FortressModel.new()
 	var res = engine.route_damage_to_fortress(fort, BattlefieldZone.ZONE_GATE, -50)
-	return res["damage"] == 0 and fort.gate_hp == fort.gate_max_hp
+	return res["damage"] == 0 and fort.wall_hp == fort.wall_max_hp
 
 
 func _test_h3_gate_hp_cannot_drop_below_zero() -> bool:
 	var engine := CombatEngine.new()
-	var fort := FortressModel.new(1000, 40, 500, 100)
+	var fort := FortressModel.new(100, 0)
 	engine.route_damage_to_fortress(fort, BattlefieldZone.ZONE_GATE, 999)
-	return fort.gate_hp == 0
+	return fort.wall_hp == 0 and fort.gate_hp == 0 and fort.is_wall_destroyed()
 
 
 func _test_h4_gate_breach_detected_when_gate_hp_zero() -> bool:
 	var engine := CombatEngine.new()
-	var fort := FortressModel.new(1000, 40, 500, 100)
+	var fort := FortressModel.new(100, 0)
 	var res = engine.route_damage_to_fortress(fort, BattlefieldZone.ZONE_GATE, 100)
-	return res["breached"] == true and fort.is_gate_breached()
+	return res["target"] == "WALL" and res["breached"] == true and fort.is_wall_destroyed() and fort.is_gate_breached()
 
 
 # ==============================================================================
-# GROUP I: FORTRESS DAMAGE ROUTING (Tests 33-36)
+# GROUP I: WALL-ONLY DAMAGE ROUTING (Tests 33-36)
 # ==============================================================================
 
 func _test_i1_pressure_in_outer_zones_causes_zero_fortress_damage() -> bool:
@@ -542,26 +543,23 @@ func _test_i1_pressure_in_outer_zones_causes_zero_fortress_damage() -> bool:
 	var r1 = engine.route_damage_to_fortress(fort, BattlefieldZone.ZONE_OUTER_FIELD, 200)
 	var r2 = engine.route_damage_to_fortress(fort, BattlefieldZone.ZONE_CENTER_APPROACH, 200)
 	var r3 = engine.route_damage_to_fortress(fort, BattlefieldZone.ZONE_LEFT_FLANK, 200)
-	return r1["damage"] == 0 and r2["damage"] == 0 and r3["damage"] == 0 and fort.current_hp == fort.max_hp
+	return r1["damage"] == 0 and r2["damage"] == 0 and r3["damage"] == 0 and fort.wall_hp == fort.wall_max_hp
 
 
 func _test_i2_unbreached_gate_and_wall_shield_fortress_hp() -> bool:
 	var engine := CombatEngine.new()
-	var fort := FortressModel.new(1000, 40, 500, 300)
-	engine.route_damage_to_fortress(fort, BattlefieldZone.ZONE_GATE, 50)
-	engine.route_damage_to_fortress(fort, BattlefieldZone.ZONE_WALL, 50)
-	# Gate & Wall menahan kerusakan, Fortress HP tetap 1000
-	return fort.current_hp == 1000
+	var fort := FortressModel.new(1000, 0)
+	# Wall-only HP: tidak ada shield Gate/Fortress terpisah; ZONE_GATE & ZONE_WALL keduanya langsung mengurangi Wall HP tunggal
+	var r_g = engine.route_damage_to_fortress(fort, BattlefieldZone.ZONE_GATE, 50)
+	var r_w = engine.route_damage_to_fortress(fort, BattlefieldZone.ZONE_WALL, 50)
+	return r_g["target"] == "WALL" and r_w["target"] == "WALL" and fort.wall_hp == 900 and fort.current_hp == 900
 
 
 func _test_i3_breached_gate_routes_pressure_to_fortress_hp() -> bool:
 	var engine := CombatEngine.new()
-	var fort := FortressModel.new(1000, 40, 500, 100)
-	# Hancurkan gerbang
-	fort.gate_hp = 0
+	var fort := FortressModel.new(1000, 0)
 	var res = engine.route_damage_to_fortress(fort, BattlefieldZone.ZONE_GATE, 100)
-	# Rute tembus ke Fortress HP
-	return res["target"] == "FORTRESS" and fort.current_hp < 1000
+	return res["target"] == "WALL" and fort.wall_hp == 900 and fort.current_hp == 900
 
 
 func _test_i4_fortress_armor_reduces_raw_fortress_damage() -> bool:

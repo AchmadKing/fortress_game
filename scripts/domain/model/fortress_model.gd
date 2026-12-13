@@ -2,125 +2,166 @@ class_name FortressModel
 extends RefCounted
 
 ## FortressModel
-## Model integritas struktural benteng, dinding pertahanan, dan gerbang (domain layer).
-## HP persisten antar-wave dan kondisi Game Over jika HP <= 0.
+## Model integritas pertahanan berbasis Wall-only HP (Single Source of Truth, domain layer).
+##
+## Keputusan Desain Final:
+## - WALL adalah SATU-SATUNYA objek HP pertahanan (`_wall_hp` / `_wall_max_hp`).
+## - TIDAK ada Gate HP terpisah dan TIDAK ada Fortress HP terpisah sebagai sumber Game Over.
+## - Kondisi Game Over: `wall_hp <= 0` (`is_wall_destroyed()`).
+## - Alias legacy (`current_hp`, `max_hp`, `gate_hp`, `gate_max_hp`, `take_damage`, `repair`,
+##   `is_destroyed`, `is_wall_breached`, `is_gate_breached`) seluruhnya menunjuk pada sumber
+##   kebenaran `_wall_hp` / `_wall_max_hp` yang sama tanpa menyimpan HP kedua.
+## - `damage_gate()` dan `repair_gate()` dipertahankan sebagai deprecated no-op (return 0)
+##   agar tidak pernah menimbulkan Gate damage atau sumber HP terpisah.
 
-var max_hp: int = 1000
-var current_hp: int = 1000
+# Single Authoritative Defense HP Source of Truth (Wall-only)
+var _wall_max_hp: int = 1000
+var _wall_hp: int = 1000
+
 var armor: int = 40
 var upgrade_tier: int = 1
 
-# Phase 5 Defense Foundation: Wall & Gate
-var wall_max_hp: int = 500
-var wall_hp: int = 500
-var gate_max_hp: int = 300
-var gate_hp: int = 300
+# Primary Wall HP API
+var wall_max_hp: int:
+	get:
+		return _wall_max_hp
+	set(value):
+		_wall_max_hp = value
+
+var wall_hp: int:
+	get:
+		return _wall_hp
+	set(value):
+		_wall_hp = value
+
+# Legacy Compatibility Aliases (ZERO independent storage — selalu membaca/menulis Wall HP)
+var max_hp: int:
+	get:
+		return _wall_max_hp
+	set(value):
+		_wall_max_hp = value
+
+var current_hp: int:
+	get:
+		return _wall_hp
+	set(value):
+		_wall_hp = value
+
+# Read-only compatibility aliases for legacy Gate readers (setter no-op agar Gate tidak pernah
+# dapat membuat HP independen atau merusak Wall HP secara tidak sengaja)
+var gate_max_hp: int:
+	get:
+		return _wall_max_hp
+	set(_value):
+		pass
+
+var gate_hp: int:
+	get:
+		return _wall_hp
+	set(_value):
+		pass
 
 
-func _init(p_max_hp: int = 1000, p_armor: int = 40, p_wall_max_hp: int = 500, p_gate_max_hp: int = 300) -> void:
-	max_hp = maxi(100, p_max_hp)
-	current_hp = max_hp
+func _init(p_max_hp: int = 1000, p_armor: int = 40, _p_legacy_wall_max_hp: int = -1, _p_legacy_gate_max_hp: int = -1) -> void:
+	_wall_max_hp = maxi(100, p_max_hp)
+	_wall_hp = _wall_max_hp
 	armor = maxi(0, p_armor)
 	upgrade_tier = 1
-	wall_max_hp = maxi(50, p_wall_max_hp)
-	wall_hp = wall_max_hp
-	gate_max_hp = maxi(50, p_gate_max_hp)
-	gate_hp = gate_max_hp
 
 
+## Satu-satunya kondisi kehancuran pertahanan / Game Over: Wall HP <= 0.
+func is_wall_destroyed() -> bool:
+	return _wall_hp <= 0
+
+
+## Alias kompatibilitas untuk is_wall_destroyed() (selalu memeriksa wall_hp <= 0).
 func is_destroyed() -> bool:
-	return current_hp <= 0
+	return is_wall_destroyed()
 
 
+## Alias kompatibilitas untuk is_wall_destroyed() (selalu memeriksa wall_hp <= 0).
 func is_wall_breached() -> bool:
-	return wall_hp <= 0
+	return is_wall_destroyed()
 
 
+## Alias kompatibilitas legacy — tidak ada Gate HP terpisah.
 func is_gate_breached() -> bool:
-	return gate_hp <= 0
+	return is_wall_destroyed()
 
 
-func take_damage(raw_damage: int) -> int:
-	if is_destroyed() or raw_damage <= 0:
+## Menerapkan damage serangan musuh ke Wall HP dengan mitigasi armor pertahanan.
+func take_wall_damage(raw_damage: int) -> int:
+	if is_wall_destroyed() or raw_damage <= 0:
 		return 0
-	# Penyerapan armor benteng: armor / (armor + 150)
+	# Penyerapan armor pertahanan: armor / (armor + 150)
 	var reduction_pct: float = float(armor) / float(armor + 150)
 	var absorbed: float = float(raw_damage) * (1.0 - reduction_pct)
 	var actual_damage: int = maxi(1, int(floor(absorbed)))
-	current_hp = clampi(current_hp - actual_damage, 0, max_hp)
+	_wall_hp = clampi(_wall_hp - actual_damage, 0, _wall_max_hp)
 	return actual_damage
 
 
-func repair(repaired_hp: int) -> int:
-	if is_destroyed() or repaired_hp <= 0:
-		return 0
-	var needed: int = max_hp - current_hp
-	var actual_repair: int = mini(needed, maxi(0, repaired_hp))
-	current_hp += actual_repair
-	return actual_repair
+## Alias kompatibilitas untuk take_wall_damage().
+func take_damage(raw_damage: int) -> int:
+	return take_wall_damage(raw_damage)
 
 
+## Menerapkan damage langsung (unarmored) ke Wall HP (clamped ke [0, wall_max_hp]).
 func damage_wall(amount: int) -> int:
-	if amount <= 0:
+	if is_wall_destroyed() or amount <= 0:
 		return 0
-	var actual: int = mini(wall_hp, amount)
-	wall_hp = clampi(wall_hp - actual, 0, wall_max_hp)
+	var actual: int = mini(_wall_hp, amount)
+	_wall_hp = clampi(_wall_hp - actual, 0, _wall_max_hp)
 	return actual
 
 
+## Memulihkan Wall HP hingga batas maksimum wall_max_hp.
 func repair_wall(amount: int) -> int:
-	if amount <= 0:
+	if is_wall_destroyed() or amount <= 0:
 		return 0
-	var needed: int = wall_max_hp - wall_hp
+	var needed: int = _wall_max_hp - _wall_hp
 	var actual: int = mini(needed, amount)
-	wall_hp = clampi(wall_hp + actual, 0, wall_max_hp)
+	_wall_hp = clampi(_wall_hp + actual, 0, _wall_max_hp)
 	return actual
 
 
-func damage_gate(amount: int) -> int:
-	if amount <= 0:
-		return 0
-	var actual: int = mini(gate_hp, amount)
-	gate_hp = clampi(gate_hp - actual, 0, gate_max_hp)
-	return actual
+## Alias kompatibilitas untuk repair_wall().
+func repair(repaired_hp: int) -> int:
+	return repair_wall(repaired_hp)
 
 
-func repair_gate(amount: int) -> int:
-	if amount <= 0:
-		return 0
-	var needed: int = gate_max_hp - gate_hp
-	var actual: int = mini(needed, amount)
-	gate_hp = clampi(gate_hp + actual, 0, gate_max_hp)
-	return actual
+## Deprecated compatibility no-op: tidak ada Gate HP terpisah dan tidak boleh ada Gate damage.
+func damage_gate(_amount: int) -> int:
+	return 0
 
 
-func upgrade_fortress(hp_bonus: int = 350, armor_bonus: int = 15) -> void:
-	max_hp += hp_bonus
-	current_hp += hp_bonus
-	armor += armor_bonus
-	upgrade_tier += 1
+## Deprecated compatibility no-op: tidak ada jalur repair Gate terpisah.
+func repair_gate(_amount: int) -> int:
+	return 0
 
 
 func upgrade_wall(hp_bonus: int = 150) -> void:
 	if hp_bonus <= 0:
 		return
-	wall_max_hp += hp_bonus
-	wall_hp = clampi(wall_hp + hp_bonus, 0, wall_max_hp)
+	_wall_max_hp += hp_bonus
+	_wall_hp = clampi(_wall_hp + hp_bonus, 0, _wall_max_hp)
 
 
+func upgrade_fortress(hp_bonus: int = 350, armor_bonus: int = 15) -> void:
+	if hp_bonus > 0:
+		_wall_max_hp += hp_bonus
+		_wall_hp = clampi(_wall_hp + hp_bonus, 0, _wall_max_hp)
+	armor += maxi(0, armor_bonus)
+	upgrade_tier += 1
+
+
+## Upgrade fasilitas Gate memperkuat kapasitas Wall HP tunggal tanpa membuat HP pool kedua.
 func upgrade_gate(hp_bonus: int = 100) -> void:
-	if hp_bonus <= 0:
-		return
-	gate_max_hp += hp_bonus
-	gate_hp = clampi(gate_hp + hp_bonus, 0, gate_max_hp)
+	upgrade_wall(hp_bonus)
 
 
 func validate_invariants() -> bool:
-	if max_hp <= 0 or current_hp < 0 or current_hp > max_hp:
-		return false
-	if wall_max_hp <= 0 or wall_hp < 0 or wall_hp > wall_max_hp:
-		return false
-	if gate_max_hp <= 0 or gate_hp < 0 or gate_hp > gate_max_hp:
+	if _wall_max_hp <= 0 or _wall_hp < 0 or _wall_hp > _wall_max_hp:
 		return false
 	if armor < 0 or upgrade_tier < 1:
 		return false
@@ -128,9 +169,7 @@ func validate_invariants() -> bool:
 
 
 func clone() -> FortressModel:
-	var f := FortressModel.new(max_hp, armor, wall_max_hp, gate_max_hp)
-	f.current_hp = current_hp
-	f.wall_hp = wall_hp
-	f.gate_hp = gate_hp
+	var f := FortressModel.new(_wall_max_hp, armor)
+	f._wall_hp = _wall_hp
 	f.upgrade_tier = upgrade_tier
 	return f

@@ -2391,7 +2391,7 @@ func start_battle(enable_tactical_sim: bool = false) -> bool:
 	_time_accumulator = 0.0
 	_battle_paused = false
 	_current_state.battle_phase_name = "RANGED_VOLLEY"
-	_battle_initial_wall_hp = _fortress.current_hp if _fortress != null else 1000
+	_battle_initial_wall_hp = _fortress.wall_hp if _fortress != null else 1000
 	_battle_initial_deployment_counts.clear()
 	for comp in _active_deployments:
 		if comp is DeploymentComposition:
@@ -2844,7 +2844,7 @@ func step_simulation() -> bool:
 					_available_soldiers = maxi(0, _population.get_total_soldiers() - get_total_deployed_soldiers())
 
 		if _fortress != null:
-			_battle_casualties["fortress_damage"] = maxi(0, _battle_initial_wall_hp - _fortress.current_hp)
+			_battle_casualties["fortress_damage"] = maxi(0, _battle_initial_wall_hp - _fortress.wall_hp)
 
 		# Proses event kematian pahlawan (Permadeath & gear return exactly once)
 		for ev in step_res.get("events", []):
@@ -2863,7 +2863,7 @@ func step_simulation() -> bool:
 							p1.remove_member(h_id)
 						h_obj.clear_party_assignment()
 
-		var wall_destroyed: bool = bool(step_res.get("game_over", false)) or (_fortress != null and _fortress.is_destroyed())
+		var wall_destroyed: bool = bool(step_res.get("game_over", false)) or (_fortress != null and _fortress.is_wall_destroyed())
 		var all_enemies_dead: bool = bool(step_res.get("all_enemies_defeated", false)) or _are_all_battle_enemies_defeated()
 		var finished_now: bool = bool(step_res.get("is_finished", false)) or wall_destroyed or all_enemies_dead
 		var victory_now: bool = all_enemies_dead and (not wall_destroyed)
@@ -2905,7 +2905,7 @@ func _finalize_tactical_battle(is_victory: bool, is_wall_destroyed: bool) -> voi
 
 	var threat_budget: int = int(_current_wave_data.get("threat_budget", 50))
 	var wave_enemies: Dictionary = (_current_wave_data.get("enemies", {}) as Dictionary).duplicate(true)
-	var wall_damage_taken: int = maxi(0, _battle_initial_wall_hp - (_fortress.current_hp if _fortress != null else 0))
+	var wall_damage_taken: int = maxi(0, _battle_initial_wall_hp - (_fortress.wall_hp if _fortress != null else 0))
 
 	var role_casualties: Dictionary = {
 		"SWORDSMAN": int(_battle_casualties.get("SWORDSMAN", 0)),
@@ -3041,7 +3041,9 @@ func _finalize_tactical_battle(is_victory: bool, is_wall_destroyed: bool) -> voi
 		"enemies_defeated_total": total_defeated_count,
 		"reward_eligibility": bool(rewards.get("reward_eligibility", false)),
 		"initial_fortress_hp": _battle_initial_wall_hp,
-		"final_fortress_hp": _fortress.current_hp if _fortress != null else 0,
+		"final_fortress_hp": _fortress.wall_hp if _fortress != null else 0,
+		"initial_wall_hp": _battle_initial_wall_hp,
+		"final_wall_hp": _fortress.wall_hp if _fortress != null else 0,
 		"fortress_damage_taken": wall_damage_taken,
 		"wall_damage_taken": wall_damage_taken,
 		"total_dead_soldiers": total_dead_soldiers,
@@ -3100,7 +3102,7 @@ func proceed_from_result() -> bool:
 	if _state_machine.current_state != GameplayStateMachine.STATE_RESULT:
 		return false
 		
-	var is_fortress_dead: bool = _fortress.is_destroyed() or bool(_last_battle_result.get("game_over", false))
+	var is_fortress_dead: bool = _fortress.is_wall_destroyed() or bool(_last_battle_result.get("game_over", false))
 	
 	if is_fortress_dead:
 		# Fortress hancur: Transisi langsung ke GAME_OVER
@@ -3612,26 +3614,21 @@ func upgrade_fortress() -> bool:
 	return upgrade_building("fortress_main")
 
 
-## Validasi kelayakan perbaikan struktur fisik benteng (Fortress, Wall, Gate)
+## Validasi kelayakan perbaikan Wall (Wall-only defense HP; "FORTRESS" diterima sebagai alias ke "WALL", "GATE" ditolak).
 func can_repair_structure(target: String, hp_amount: int) -> bool:
 	if _state_machine.current_state == GameplayStateMachine.STATE_BATTLE or is_game_over():
 		return false
 	if hp_amount <= 0 or _fortress == null or _economy == null:
 		return false
+	if _fortress.is_wall_destroyed():
+		return false
 	var t: String = target.to_upper().strip_edges()
-	if not (t in ["FORTRESS", "WALL", "GATE"]):
+	if not (t in ["WALL", "FORTRESS"]):
 		return false
 	var rep_workers: int = _worker_model.repair_workers if _worker_model != null else _economy.repair_workers
 	if rep_workers <= 0:
 		return false
-	var needed: int = 0
-	match t:
-		"FORTRESS":
-			needed = _fortress.max_hp - _fortress.current_hp
-		"WALL":
-			needed = _fortress.wall_max_hp - _fortress.wall_hp
-		"GATE":
-			needed = _fortress.gate_max_hp - _fortress.gate_hp
+	var needed: int = _fortress.wall_max_hp - _fortress.wall_hp
 	if needed <= 0:
 		return false
 	var actual_repair: int = mini(needed, hp_amount)
@@ -3639,39 +3636,24 @@ func can_repair_structure(target: String, hp_amount: int) -> bool:
 	return can_afford_resource(ResourceLedger.RESOURCE_GOLD, cost)
 
 
-## Eksekusi perbaikan struktur fisik benteng (Fortress, Wall, Gate) secara atomik
+## Eksekusi perbaikan Wall secara atomik (Wall-only defense HP; tanpa jalur repair Gate/Fortress terpisah).
 func repair_structure(target: String, hp_amount: int) -> bool:
 	if not can_repair_structure(target, hp_amount):
 		return false
-	var t: String = target.to_upper().strip_edges()
-	var needed: int = 0
-	match t:
-		"FORTRESS":
-			needed = _fortress.max_hp - _fortress.current_hp
-		"WALL":
-			needed = _fortress.wall_max_hp - _fortress.wall_hp
-		"GATE":
-			needed = _fortress.gate_max_hp - _fortress.gate_hp
+	var needed: int = _fortress.wall_max_hp - _fortress.wall_hp
 	var actual_repair: int = mini(needed, hp_amount)
 	var cost: int = int(ceil(float(actual_repair) * 0.15))
-	
+
 	if not spend_resource(ResourceLedger.RESOURCE_GOLD, cost):
 		return false
 
-	var repaired: int = 0
-	match t:
-		"FORTRESS":
-			repaired = _fortress.repair(actual_repair)
-		"WALL":
-			repaired = _fortress.repair_wall(actual_repair)
-		"GATE":
-			repaired = _fortress.repair_gate(actual_repair)
+	var repaired: int = _fortress.repair_wall(actual_repair)
 	if repaired <= 0:
 		add_resource(ResourceLedger.RESOURCE_GOLD, cost)
 		return false
-	
+
 	_active_repair = {
-		"target": t,
+		"target": "WALL",
 		"repaired_hp": repaired,
 		"cost": cost
 	}
@@ -3767,45 +3749,35 @@ func get_next_wave_intel() -> Dictionary:
 	}
 
 
-## Read-model terpadu Wall (1 HP pool otoritatif dari FortressModel tanpa sistem HP kedua)
+## Read-model terpadu Wall (Wall-only HP otoritatif dari FortressModel tanpa sistem HP kedua)
 func get_wall_summary() -> Dictionary:
-	var cur_hp: int = _fortress.current_hp if _fortress != null else 0
-	var max_hp: int = _fortress.max_hp if _fortress != null else 1000
-	var wall_dmg: int = (_fortress.wall_max_hp - _fortress.wall_hp) if _fortress != null else 0
-	var gate_dmg: int = (_fortress.gate_max_hp - _fortress.gate_hp) if _fortress != null else 0
+	var cur_hp: int = _fortress.wall_hp if _fortress != null else 0
+	var max_hp: int = _fortress.wall_max_hp if _fortress != null else 1000
 	var missing_hp: int = maxi(0, max_hp - cur_hp)
-	var target: String = "FORTRESS"
-	var needed: int = missing_hp
-	if needed <= 0 and wall_dmg > 0:
-		target = "WALL"
-		needed = wall_dmg
-	elif needed <= 0 and gate_dmg > 0:
-		target = "GATE"
-		needed = gate_dmg
-	var est_hp: int = mini(50, needed)
+	var est_hp: int = mini(50, missing_hp)
 	var est_cost: int = int(ceil(float(est_hp) * 0.15)) if est_hp > 0 else 0
 	var rep_workers: int = _worker_model.repair_workers if _worker_model != null else (_economy.repair_workers if _economy != null else 0)
-	var status: String = "DESTROYED" if cur_hp <= 0 else ("DAMAGED" if (missing_hp > 0 or wall_dmg > 0 or gate_dmg > 0) else "INTACT")
+	var status: String = "DESTROYED" if cur_hp <= 0 else ("DAMAGED" if missing_hp > 0 else "INTACT")
 	return {
+		"wall_hp": cur_hp,
+		"wall_max_hp": max_hp,
 		"current_hp": cur_hp,
 		"max_hp": max_hp,
 		"missing_hp": missing_hp,
-		"outer_damage_total": wall_dmg + gate_dmg,
+		"outer_damage_total": 0,
 		"status": status,
 		"repair_workers": rep_workers,
-		"next_repair_target": target,
+		"next_repair_target": "WALL",
 		"next_repair_hp": est_hp,
 		"next_repair_gold_cost": est_cost,
 		"material_cost": 0,
-		"can_repair": can_repair_structure(target, est_hp) if est_hp > 0 else false
+		"can_repair": can_repair_structure("WALL", est_hp) if est_hp > 0 else false
 	}
 
 
-## Reparasi terpadu Wall (mendelegasikan langsung ke repair_structure eksisting)
+## Reparasi terpadu Wall (mendelegasikan langsung ke repair_structure("WALL", hp_amount))
 func repair_wall(hp_amount: int = 50) -> bool:
-	var summary: Dictionary = get_wall_summary()
-	var target: String = str(summary.get("next_repair_target", "FORTRESS"))
-	return repair_structure(target, hp_amount)
+	return repair_structure("WALL", hp_amount)
 
 
 ## Backward-compatible alias untuk get_wall_summary()
@@ -3984,14 +3956,11 @@ func _init_default_domain_models() -> void:
 							_buildings[bid] = restored_b
 		if not _current_state.fortress_data.is_empty() and _fortress != null:
 			var fd: Dictionary = _current_state.fortress_data
-			_fortress.max_hp = maxi(100, int(fd.get("max_hp", _fortress.max_hp)))
-			_fortress.current_hp = clampi(int(fd.get("current_hp", _fortress.max_hp)), 0, _fortress.max_hp)
+			var restored_max: int = maxi(100, int(fd.get("wall_max_hp", fd.get("max_hp", _fortress.wall_max_hp))))
+			_fortress.wall_max_hp = restored_max
+			_fortress.wall_hp = clampi(int(fd.get("wall_hp", fd.get("current_hp", restored_max))), 0, restored_max)
 			_fortress.armor = maxi(0, int(fd.get("armor", _fortress.armor)))
 			_fortress.upgrade_tier = maxi(1, int(fd.get("upgrade_tier", get_fortress_level())))
-			_fortress.wall_max_hp = maxi(50, int(fd.get("wall_max_hp", _fortress.wall_max_hp)))
-			_fortress.wall_hp = clampi(int(fd.get("wall_hp", _fortress.wall_max_hp)), 0, _fortress.wall_max_hp)
-			_fortress.gate_max_hp = maxi(50, int(fd.get("gate_max_hp", _fortress.gate_max_hp)))
-			_fortress.gate_hp = clampi(int(fd.get("gate_hp", _fortress.gate_max_hp)), 0, _fortress.gate_max_hp)
 		if not _current_state.population_data.is_empty() and _population != null:
 			var pd: Dictionary = _current_state.population_data
 			_population.housing_capacity = maxi(10, int(pd.get("housing_capacity", ProgressionRules.get_housing_capacity(get_fortress_level()))))
@@ -4038,18 +4007,21 @@ func _update_snapshot() -> void:
 	_current_state.battle_tick = _battle_tick
 
 	if _fortress != null:
+		var auth_wall_hp: int = _fortress.wall_hp
+		var auth_wall_max: int = _fortress.wall_max_hp
+		var auth_wall_dead: bool = _fortress.is_wall_destroyed()
 		_current_state.fortress_data = {
-			"current_hp": _fortress.current_hp,
-			"max_hp": _fortress.max_hp,
+			"wall_hp": auth_wall_hp,
+			"wall_max_hp": auth_wall_max,
+			"current_hp": auth_wall_hp,
+			"max_hp": auth_wall_max,
 			"armor": _fortress.armor,
 			"upgrade_tier": _fortress.upgrade_tier,
-			"is_destroyed": _fortress.is_destroyed(),
-			"wall_hp": _fortress.wall_hp,
-			"wall_max_hp": _fortress.wall_max_hp,
-			"gate_hp": _fortress.gate_hp,
-			"gate_max_hp": _fortress.gate_max_hp,
-			"is_wall_breached": _fortress.is_wall_breached(),
-			"is_gate_breached": _fortress.is_gate_breached()
+			"is_destroyed": auth_wall_dead,
+			"gate_hp": auth_wall_hp,
+			"gate_max_hp": auth_wall_max,
+			"is_wall_breached": auth_wall_dead,
+			"is_gate_breached": auth_wall_dead
 		}
 
 	if _population != null:
@@ -4285,9 +4257,12 @@ func _update_snapshot() -> void:
 	_current_state.battle_zone_pressure = _battle_zone_pressure.duplicate(true)
 	_current_state.accumulated_pressure = _accumulated_pressure.duplicate(true)
 	_current_state.battle_casualties = _battle_casualties.duplicate(true)
-	_current_state.wall_hp = _fortress.wall_hp if _fortress != null else 500
-	_current_state.gate_hp = _fortress.gate_hp if _fortress != null else 300
-	_current_state.fortress_hp = _fortress.current_hp if _fortress != null else 1000
+	var snap_wall_hp: int = _fortress.wall_hp if _fortress != null else 1000
+	var snap_wall_max: int = _fortress.wall_max_hp if _fortress != null else 1000
+	_current_state.wall_hp = snap_wall_hp
+	_current_state.wall_max_hp = snap_wall_max
+	_current_state.gate_hp = snap_wall_hp
+	_current_state.fortress_hp = snap_wall_hp
 	_current_state.battle_heroes_killed = _battle_heroes_killed.duplicate(true)
 	_current_state.battle_is_finished = _battle_is_finished
 	_current_state.battle_victory = _battle_victory
@@ -4311,7 +4286,7 @@ func init_battlefield(wave_data: Dictionary = {}) -> void:
 	_release_battle_monster_identities()
 	_battlefield_active = true
 	_current_wave_data = wave_data.duplicate(true)
-	_battle_initial_wall_hp = _fortress.current_hp if _fortress != null else 1000
+	_battle_initial_wall_hp = _fortress.wall_hp if _fortress != null else 1000
 	_battle_initial_deployment_counts.clear()
 	for comp in _active_deployments:
 		if comp is DeploymentComposition:
@@ -4580,7 +4555,7 @@ func init_phase8d_battlefield(wave_num: int = -1, seed_val: int = -1, config: Di
 
 	_current_wave_data = _build_phase8d_wave_dictionary(wave_content, target_seed)
 
-	_battle_initial_wall_hp = _fortress.current_hp if _fortress != null else 1000
+	_battle_initial_wall_hp = _fortress.wall_hp if _fortress != null else 1000
 	_battle_initial_deployment_counts.clear()
 	for comp in _active_deployments:
 		if comp is DeploymentComposition:
@@ -4875,7 +4850,10 @@ func get_wave_debug_telemetry() -> Dictionary:
 		"total_entities": total_entities_c,
 		"alive_entities": alive_entities_c,
 		"dead_entities": dead_entities_c,
-		"last_discarded_excess_damage": _battle_last_discarded_excess
+		"last_discarded_excess_damage": _battle_last_discarded_excess,
+		"wall_hp": _fortress.wall_hp if _fortress != null else 1000,
+		"wall_max_hp": _fortress.wall_max_hp if _fortress != null else 1000,
+		"wall_destroyed": _fortress.is_wall_destroyed() if _fortress != null else false
 	}
 
 

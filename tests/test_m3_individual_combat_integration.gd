@@ -64,6 +64,12 @@ func _init() -> void:
 	_run_test("test_28_adapter_apply_damage_with_mechanics_no_spillover", _test_28_adapter_apply_damage_with_mechanics_no_spillover)
 	_run_test("test_29_adapter_blood_drain_and_read_model_never_create_dual_truth", _test_29_adapter_blood_drain_and_read_model_never_create_dual_truth)
 	_run_test("test_30_adapter_individual_reward_claimed_strictly_once", _test_30_adapter_individual_reward_claimed_strictly_once)
+	_run_test("test_31_wall_hp_is_single_defense_hp_source_of_truth", _test_31_wall_hp_is_single_defense_hp_source_of_truth)
+	_run_test("test_32_monsters_in_zones_4_5_6_all_attack_wall_zero_gate_damage", _test_32_monsters_in_zones_4_5_6_all_attack_wall_zero_gate_damage)
+	_run_test("test_33_no_separate_fortress_or_gate_hp_controls_game_over", _test_33_no_separate_fortress_or_gate_hp_controls_game_over)
+	_run_test("test_34_wall_hp_zero_game_over_and_beats_same_tick_victory", _test_34_wall_hp_zero_game_over_and_beats_same_tick_victory)
+	_run_test("test_35_repair_restores_wall_hp_within_max_and_rejects_gate_repair", _test_35_repair_restores_wall_hp_within_max_and_rejects_gate_repair)
+	_run_test("test_36_snapshot_and_debug_telemetry_read_same_wall_hp", _test_36_snapshot_and_debug_telemetry_read_same_wall_hp)
 
 	MonsterEntity.reset_id_registry_for_testing()
 	print("================================================================")
@@ -1211,3 +1217,233 @@ func _test_30_adapter_individual_reward_claimed_strictly_once() -> bool:
 	if int(rew4.get("total_monster_cores", -1)) != 0:
 		return false
 	return true
+
+
+# ==============================================================================
+# TEST 31–36: WALL-ONLY DEFENSE HP SINGLE SOURCE OF TRUTH REGRESSION
+# ==============================================================================
+
+func _test_31_wall_hp_is_single_defense_hp_source_of_truth() -> bool:
+	var fort := FortressModel.new(1000, 40, 500, 300)
+	# Satu sumber kebenaran: wall_hp == current_hp == gate_hp == 1000
+	if fort.wall_max_hp != 1000 or fort.wall_hp != 1000:
+		return false
+	if fort.max_hp != 1000 or fort.current_hp != 1000:
+		return false
+	if fort.gate_max_hp != 1000 or fort.gate_hp != 1000:
+		return false
+
+	# damage_gate & repair_gate adalah deprecated no-op (tidak boleh membuat Gate HP atau mengubah Wall HP)
+	if fort.damage_gate(250) != 0 or fort.wall_hp != 1000:
+		return false
+	fort.gate_hp = 0 # Setter no-op -> tidak boleh merusak Wall HP!
+	if fort.wall_hp != 1000 or fort.is_wall_destroyed() or fort.is_destroyed():
+		return false
+
+	# Damage ke Wall mengurangi wall_hp & semua alias membaca nilai Wall yang sama
+	var dealt: int = fort.damage_wall(120)
+	if dealt != 120 or fort.wall_hp != 880 or fort.current_hp != 880 or fort.gate_hp != 880:
+		return false
+	if fort.repair_gate(50) != 0 or fort.wall_hp != 880:
+		return false
+	if fort.repair_wall(60) != 60 or fort.wall_hp != 940 or fort.current_hp != 940:
+		return false
+	return fort.validate_invariants()
+
+
+func _test_32_monsters_in_zones_4_5_6_all_attack_wall_zero_gate_damage() -> bool:
+	var reg := _make_registry()
+	var orc_data = reg.get_enemy(Phase8BMonsterCatalog.ID_ORC)
+	var engine := CombatEngine.new()
+
+	var zone_lane_pairs: Array[Dictionary] = [
+		{"tz": 4, "lane": MonsterEntity.LANE_LEFT, "eid": "t32_z4"},
+		{"tz": 5, "lane": MonsterEntity.LANE_CENTER, "eid": "t32_z5"},
+		{"tz": 6, "lane": MonsterEntity.LANE_RIGHT, "eid": "t32_z6"}
+	]
+
+	for pair in zone_lane_pairs:
+		var fort := FortressModel.new(500, 0)
+		var m := MonsterEntity.from_enemy_content(orc_data, str(pair["lane"]), 1, str(pair["eid"]))
+		m.tactical_zone = int(pair["tz"])
+		m.at_wall = true
+
+		var res := engine.step_simulation_tick(0, {
+			"monster_entities": [m],
+			"deployments": [],
+			"party_heroes": [],
+			"fortress": fort,
+			"party_tactical_zone": 1, # Defender berada di front, rear zone kosong
+			"battle_seed": 42 + int(pair["tz"])
+		})
+		var w_dmg: int = int(res.get("wall_damage", 0))
+		if w_dmg <= 0 or fort.wall_hp != 500 - w_dmg:
+			return false
+		# Tidak ada Gate HP terpisah yang menyimpang dari Wall HP
+		if fort.gate_hp != fort.wall_hp or fort.current_hp != fort.wall_hp:
+			return false
+		# Semua event damage bertarget "WALL" (bukan "GATE" / "FORTRESS")
+		var found_wall_ev: bool = false
+		for ev in res.get("events", []):
+			if str(ev.get("type", "")) == "WALL_DAMAGE":
+				if str(ev.get("target", "")) != "WALL" or int(ev.get("tactical_zone", 0)) != int(pair["tz"]):
+					return false
+				if int(ev.get("wall_hp", -1)) != fort.wall_hp:
+					return false
+				found_wall_ev = true
+			if str(ev.get("target", "")) == "GATE":
+				return false
+		if not found_wall_ev:
+			return false
+	return true
+
+
+func _test_33_no_separate_fortress_or_gate_hp_controls_game_over() -> bool:
+	var reg := _make_registry()
+	var goblin_data = reg.get_enemy(Phase8BMonsterCatalog.ID_GOBLIN)
+	var engine := CombatEngine.new()
+
+	var fort := FortressModel.new(200, 0)
+	fort.gate_hp = 0 # No-op: tidak boleh memicu Game Over sementara Wall HP > 0
+	var m := MonsterEntity.from_enemy_content(goblin_data, MonsterEntity.LANE_CENTER, 1, "t33_g")
+	m.tactical_zone = 5
+	m.at_wall = true
+
+	# Wall masih punya 200 HP -> 1 tick goblin (~4 dmg) -> Wall HP masih positif -> BUKAN Game Over!
+	var res_alive := engine.step_simulation_tick(0, {
+		"monster_entities": [m],
+		"deployments": [],
+		"party_heroes": [],
+		"fortress": fort,
+		"party_tactical_zone": 1,
+		"battle_seed": 111
+	})
+	if fort.wall_hp <= 0 or fort.is_wall_destroyed() or bool(res_alive.get("game_over", true)) or bool(res_alive.get("is_finished", true)):
+		return false
+
+	# Turunkan Wall HP ke 1 lalu 1 serangan lagi -> Wall HP 0 -> Game Over!
+	fort.damage_wall(fort.wall_hp - 1)
+	var res_dead := engine.step_simulation_tick(1, {
+		"monster_entities": [m],
+		"deployments": [],
+		"party_heroes": [],
+		"fortress": fort,
+		"party_tactical_zone": 1,
+		"battle_seed": 112
+	})
+	if fort.wall_hp != 0 or not fort.is_wall_destroyed() or not bool(res_dead.get("game_over", false)) or not bool(res_dead.get("is_finished", false)):
+		return false
+	return not bool(res_dead.get("victory", true))
+
+
+func _test_34_wall_hp_zero_game_over_and_beats_same_tick_victory() -> bool:
+	var reg := _make_registry()
+	var engine := CombatEngine.new()
+	var fort := FortressModel.new(100, 0)
+	fort.damage_wall(96) # Wall HP tersisa 4
+
+	# Musuh 1 di Zone 5 menghancurkan sisa 4 Wall HP; Musuh 2 di Zone 2 dibunuh Hero pada tick SAMA!
+	var m_wall := MonsterEntity.from_enemy_content(reg.get_enemy(Phase8BMonsterCatalog.ID_ORC), MonsterEntity.LANE_CENTER, 1, "t34_w")
+	m_wall.tactical_zone = 5
+	m_wall.at_wall = true
+	var m_kill := MonsterEntity.from_enemy_content(reg.get_enemy(Phase8BMonsterCatalog.ID_GOBLIN), MonsterEntity.LANE_CENTER, 1, "t34_k")
+	m_kill.tactical_zone = 2
+	var hero := HeroModel.new("h34", "Slayer", 1, 5, HeroRole.KNIGHT, HeroLifecycleState.BATTLE_ACTIVE)
+	hero.base_atk = 500
+
+	var res := engine.step_simulation_tick(0, {
+		"monster_entities": [m_wall, m_kill],
+		"deployments": [],
+		"party_heroes": [hero],
+		"fortress": fort,
+		"party_tactical_zone": 2,
+		"battle_seed": 34
+	})
+	if fort.wall_hp != 0 or not fort.is_wall_destroyed():
+		return false
+	if not bool(res.get("game_over", false)) or bool(res.get("victory", true)) or not bool(res.get("is_finished", false)):
+		return false
+
+	# Verifikasi exact tie: seluruh musuh sudah mati saat Wall HP == 0 -> Game Over tetap mengalahkan Victory
+	m_wall.apply_damage(m_wall.max_hp, 1)
+	var tie := engine.step_simulation_tick(1, {
+		"monster_entities": [m_wall, m_kill],
+		"deployments": [],
+		"party_heroes": [hero],
+		"fortress": fort,
+		"party_tactical_zone": 2,
+		"battle_seed": 35
+	})
+	return bool(tie.get("all_enemies_defeated", false)) and bool(tie.get("game_over", false)) and (not bool(tie.get("victory", true)))
+
+
+func _test_35_repair_restores_wall_hp_within_max_and_rejects_gate_repair() -> bool:
+	var coord := GameCoordinator.new()
+	coord.start_new_session("t35_repair", 42)
+	coord.set_treasury_gold(500)
+	coord.allocate_workers(2, 0, 0)
+
+	# Kurangi Wall HP 120 -> 880 / 1000
+	coord._fortress.damage_wall(120)
+	if coord._fortress.wall_hp != 880:
+		return false
+
+	# Jalur repair GATE ditolak (tidak ada Gate HP terpisah)
+	if coord.can_repair_structure("GATE", 50) or coord.repair_structure("GATE", 50):
+		return false
+	if coord._fortress.wall_hp != 880:
+		return false
+
+	# repair_wall(50) memulihkan Wall HP -> 930
+	if not coord.repair_wall(50) or coord._fortress.wall_hp != 930:
+		return false
+
+	# Over-repair 200 -> hanya memulihkan 70 hingga cap wall_max_hp (1000)
+	if not coord.repair_wall(200) or coord._fortress.wall_hp != 1000:
+		return false
+
+	# Sudah penuh -> repair ditolak
+	if coord.can_repair_structure("WALL", 10) or coord.repair_wall(10):
+		return false
+	return true
+
+
+func _test_36_snapshot_and_debug_telemetry_read_same_wall_hp() -> bool:
+	var coord := GameCoordinator.new()
+	coord.start_new_session("t36_sync", 77)
+	coord.set_treasury_gold(500)
+	coord.allocate_workers(2, 0, 0)
+
+	# 1. Awal sesi: semua sumber baca = 1000
+	var s0 := coord.get_current_state()
+	var t0 := coord.get_wave_debug_telemetry()
+	if s0.wall_hp != 1000 or s0.wall_max_hp != 1000 or s0.fortress_hp != 1000 or s0.gate_hp != 1000:
+		return false
+	if int(s0.fortress_data.get("wall_hp", -1)) != 1000 or int(s0.fortress_data.get("current_hp", -1)) != 1000:
+		return false
+	if int(t0.get("wall_hp", -1)) != 1000 or int(t0.get("wall_max_hp", -1)) != 1000:
+		return false
+
+	# 2. Masuk battle, biarkan musuh maju hingga menyerang Wall (hingga 30 tick untuk family lambat seperti Golem)
+	_advance_to_wave_preview(coord, 1)
+	coord.start_battle(true)
+	for _i in range(30):
+		if not coord.is_battle_finished():
+			coord.step_simulation()
+			if coord._fortress.wall_hp < 1000:
+				break
+	if coord._fortress.wall_hp >= 1000:
+		return false
+
+	var s1 := coord.get_current_state()
+	var t1 := coord.get_wave_debug_telemetry()
+	var expected_hp: int = coord._fortress.wall_hp
+	if s1.wall_hp != expected_hp or s1.fortress_hp != expected_hp or s1.gate_hp != expected_hp:
+		return false
+	if int(s1.fortress_data.get("wall_hp", -1)) != expected_hp or int(s1.fortress_data.get("current_hp", -1)) != expected_hp:
+		return false
+	if int(t1.get("wall_hp", -1)) != expected_hp:
+		return false
+	# Roundtrip GameStateSnapshot tetap konsisten
+	var rt := GameStateSnapshot.from_dictionary(s1.to_dictionary())
+	return rt.wall_hp == expected_hp and rt.wall_max_hp == coord._fortress.wall_max_hp and rt.fortress_hp == expected_hp

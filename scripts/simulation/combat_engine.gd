@@ -293,7 +293,7 @@ func step_simulation_tick(current_tick: int, battle_context: Dictionary = {}) ->
 								hero_obj,
 								net_press,
 								100,
-								fortress != null and fortress.is_destroyed(),
+								fortress != null and fortress.is_wall_destroyed(),
 								next_tick,
 								battle_seed
 							)
@@ -306,14 +306,9 @@ func step_simulation_tick(current_tick: int, battle_context: Dictionary = {}) ->
 									"tick": next_tick
 								})
 			elif tz in [4, 5, 6] and fortress != null:
-				# Tidak ada player unit di Rear Zone (4/5/6): musuh langsung menghantam WALL!
+				# Tidak ada player unit di Rear Zone (4/5/6): seluruh musuh menyerang WALL (Wall-only HP).
 				var wall_raw: int = maxi(1, int(ceil(float(surviving_press) * 0.45)))
-				var actual_wall_dmg: int = fortress.take_damage(wall_raw)
-				# Sinkronkan telemetri struktural internal (hanya untuk Debug / backward compatibility)
-				if canonical_z == BattlefieldZoneScript.ZONE_WALL and fortress.wall_hp > 0:
-					fortress.damage_wall(mini(fortress.wall_hp, actual_wall_dmg))
-				elif canonical_z == BattlefieldZoneScript.ZONE_GATE and fortress.gate_hp > 0:
-					fortress.damage_gate(mini(fortress.gate_hp, actual_wall_dmg))
+				var actual_wall_dmg: int = fortress.take_wall_damage(wall_raw)
 
 				if actual_wall_dmg > 0:
 					wall_damage_this_tick += actual_wall_dmg
@@ -322,7 +317,8 @@ func step_simulation_tick(current_tick: int, battle_context: Dictionary = {}) ->
 						"target": "WALL",
 						"damage": actual_wall_dmg,
 						"tactical_zone": tz,
-						"destroyed": fortress.is_destroyed(),
+						"wall_hp": fortress.wall_hp,
+						"destroyed": fortress.is_wall_destroyed(),
 						"tick": next_tick
 					})
 					# Blood Drain saat mengenai Wall: heal HANYA dari porsi actual_wall_dmg yang dihasilkan grup ini sendiri
@@ -403,7 +399,7 @@ func step_simulation_tick(current_tick: int, battle_context: Dictionary = {}) ->
 	if pending_boss != null and not boss_already_spawned:
 		all_enemies_defeated = false
 
-	var wall_destroyed: bool = fortress != null and fortress.is_destroyed()
+	var wall_destroyed: bool = fortress != null and fortress.is_wall_destroyed()
 	var is_finished: bool = all_enemies_defeated or wall_destroyed
 	var is_victory: bool = all_enemies_defeated and not wall_destroyed
 	var is_game_over: bool = wall_destroyed
@@ -889,66 +885,28 @@ func calculate_zone_defender_power(
 ## - Zona luar (FIELD, APPROACH, FLANK) -> TIDAK menghasilkan damage langsung ke struktur benteng.
 func route_damage_to_fortress(fortress: FortressModel, enemy_zone: String, raw_damage: int) -> Dictionary:
 	if fortress == null or raw_damage <= 0:
-		return {"target": "NONE", "damage": 0, "breached": false, "destroyed": false}
+		return {"target": "NONE", "damage": 0, "breached": false, "destroyed": fortress != null and fortress.is_wall_destroyed()}
 
 	var z: String = enemy_zone.to_upper().strip_edges()
 	match z:
-		BattlefieldZoneScript.ZONE_GATE:
-			if fortress.gate_hp > 0:
-				var dmg: int = fortress.damage_gate(raw_damage)
-				var breached: bool = fortress.is_gate_breached()
-				return {
-					"target": "GATE",
-					"damage": dmg,
-					"breached": breached,
-					"destroyed": fortress.is_destroyed()
-				}
-			else:
-				# Gerbang sudah jebol: damage tembus ke HP benteng utama!
-				var dmg: int = fortress.take_damage(raw_damage)
-				return {
-					"target": "FORTRESS",
-					"damage": dmg,
-					"breached": true,
-					"destroyed": fortress.is_destroyed()
-				}
-
-		BattlefieldZoneScript.ZONE_WALL:
-			if fortress.wall_hp > 0:
-				var dmg: int = fortress.damage_wall(raw_damage)
-				var breached: bool = fortress.is_wall_breached()
-				return {
-					"target": "WALL",
-					"damage": dmg,
-					"breached": breached,
-					"destroyed": fortress.is_destroyed()
-				}
-			else:
-				# Tembok sudah runtuh: damage tembus ke HP benteng utama!
-				var dmg: int = fortress.take_damage(raw_damage)
-				return {
-					"target": "FORTRESS",
-					"damage": dmg,
-					"breached": true,
-					"destroyed": fortress.is_destroyed()
-				}
-
-		BattlefieldZoneScript.ZONE_FORTRESS:
-			var dmg: int = fortress.take_damage(raw_damage)
+		BattlefieldZoneScript.ZONE_GATE, BattlefieldZoneScript.ZONE_WALL, BattlefieldZoneScript.ZONE_FORTRESS:
+			# Wall-only defense HP: seluruh serangan pada garis pertahanan belakang langsung mengenai Wall.
+			var dmg: int = fortress.take_wall_damage(raw_damage)
+			var destroyed: bool = fortress.is_wall_destroyed()
 			return {
-				"target": "FORTRESS",
+				"target": "WALL",
 				"damage": dmg,
-				"breached": true,
-				"destroyed": fortress.is_destroyed()
+				"breached": destroyed,
+				"destroyed": destroyed
 			}
 
 		_:
-			# Musuh di OUTER_FIELD, APPROACH, atau FLANK belum menyentuh struktur pertahanan
+			# Musuh di OUTER_FIELD, APPROACH, atau FLANK belum menyentuh Wall
 			return {
 				"target": "NONE",
 				"damage": 0,
 				"breached": false,
-				"destroyed": fortress.is_destroyed()
+				"destroyed": fortress.is_wall_destroyed()
 			}
 
 
@@ -1041,7 +999,7 @@ func simulate_battle(population: PopulationModel, heroes: Array, warehouse_equip
 	assert(wave.has("enemies"), "wave harus memiliki dictionary enemies")
 	
 	var enemies: Dictionary = (wave["enemies"] as Dictionary).duplicate(true)
-	var initial_fortress_hp: int = fortress.current_hp
+	var initial_fortress_hp: int = fortress.wall_hp
 	var threat_budget: int = int(wave.get("threat_budget", 50))
 	var wave_num: int = int(wave.get("wave", 1))
 	
@@ -1133,7 +1091,7 @@ func simulate_battle(population: PopulationModel, heroes: Array, warehouse_equip
 	
 	var actual_damage_taken: int = 0
 	if breach_threat > 0:
-		actual_damage_taken = fortress.take_damage(breach_threat)
+		actual_damage_taken = fortress.take_wall_damage(breach_threat)
 		
 	# === FASE 5: RESOLUSI KORBAN, EQUIPMENT LOSS, HERO DEATH, EXP, & LOOT ===
 	var casualties: Dictionary = {
@@ -1162,7 +1120,7 @@ func simulate_battle(population: PopulationModel, heroes: Array, warehouse_equip
 	var eq_loss_summary: Dictionary = _resolve_equipment_wear_and_loss(warehouse_equipment, casualties, casualty_severity, seed_val)
 	
 	# 5.B: Evaluasi Kelangsungan Hidup Hero Deterministik (Hero Survival & Death)
-	var hero_death_summary: Dictionary = _resolve_hero_survival_and_death(heroes, breach_threat, threat_budget, fortress.is_destroyed(), wave_num, seed_val)
+	var hero_death_summary: Dictionary = _resolve_hero_survival_and_death(heroes, breach_threat, threat_budget, fortress.is_wall_destroyed(), wave_num, seed_val)
 	
 	# 5.C: Perolehan EXP Hero yang masih hidup
 	var total_battle_exp: int = calculate_battle_exp(wave_num)
@@ -1182,7 +1140,7 @@ func simulate_battle(population: PopulationModel, heroes: Array, warehouse_equip
 			h_b.add_chemistry(h_a.hero_id, 2)
 			
 	# 5.E: Hasil Pertempuran & Perhitungan Hadiah (Phase 7B)
-	var is_victory: bool = not fortress.is_destroyed() and (breach_threat <= int(fortress.max_hp * 0.40))
+	var is_victory: bool = not fortress.is_wall_destroyed() and (breach_threat <= int(fortress.wall_max_hp * 0.40))
 	if is_victory:
 		population.morale = clampi(population.morale + 2, 50, 150)
 	else:
@@ -1228,7 +1186,7 @@ func simulate_battle(population: PopulationModel, heroes: Array, warehouse_equip
 					boss_eg.current_hp_pool = 0
 					auto_records.append({"group": boss_eg, "initial_quantity": 1})
 
-			var classified_auto: Dictionary = calculate_classified_battle_rewards(auto_records, true, fortress.is_destroyed())
+			var classified_auto: Dictionary = calculate_classified_battle_rewards(auto_records, true, fortress.is_wall_destroyed())
 			cores_by_class = (classified_auto.get("monster_cores", {}) as Dictionary).duplicate(true)
 			materials_by_id = (classified_auto.get("monster_materials", {}) as Dictionary).duplicate(true)
 	else:
@@ -1259,25 +1217,27 @@ func simulate_battle(population: PopulationModel, heroes: Array, warehouse_equip
 		threat_budget,
 		defeated_enemies,
 		is_victory,
-		fortress.is_destroyed()
+		fortress.is_wall_destroyed()
 	)
 	var agg_core_final: int = int(rewards.get("loot_monster_core", 0))
-	if is_phase8d_wave and is_victory and not fortress.is_destroyed():
+	if is_phase8d_wave and is_victory and not fortress.is_wall_destroyed():
 		agg_core_final = int(cores_by_class.get(MonsterTaxonomyScript.CORE_BASIC, 0)) \
 			+ int(cores_by_class.get(MonsterTaxonomyScript.CORE_ELITE, 0)) \
 			+ int(cores_by_class.get(MonsterTaxonomyScript.CORE_BOSS, 0))
 
 	return {
 		"victory": is_victory,
-		"defeat": not is_victory and not fortress.is_destroyed(),
-		"game_over": fortress.is_destroyed(),
+		"defeat": not is_victory and not fortress.is_wall_destroyed(),
+		"game_over": fortress.is_wall_destroyed(),
 		"wave": wave_num,
 		"threat_budget": threat_budget,
 		"enemy_casualties": defeated_enemies,
 		"enemies_defeated_total": total_defeated_count,
 		"reward_eligibility": bool(rewards.get("reward_eligibility", false)),
 		"initial_fortress_hp": initial_fortress_hp,
-		"final_fortress_hp": fortress.current_hp,
+		"final_fortress_hp": fortress.wall_hp,
+		"initial_wall_hp": initial_fortress_hp,
+		"final_wall_hp": fortress.wall_hp,
 		"fortress_damage_taken": actual_damage_taken,
 		"total_dead_soldiers": total_dead_soldiers,
 		"casualties_by_role": casualties,
@@ -2172,7 +2132,7 @@ func step_individual_simulation_tick(current_tick: int, battle_context: Dictiona
 								hero_obj,
 								net_press,
 								100,
-								fortress != null and fortress.is_destroyed(),
+								fortress != null and fortress.is_wall_destroyed(),
 								next_tick,
 								battle_seed
 							)
@@ -2185,12 +2145,9 @@ func step_individual_simulation_tick(current_tick: int, battle_context: Dictiona
 									"tick": next_tick
 								})
 			elif tz in [4, 5, 6] and fortress != null:
+				# Wall-only defense HP: seluruh monster pada tactical zone 4, 5, dan 6 menyerang Wall.
 				var wall_raw: int = maxi(1, int(ceil(float(surviving_press) * 0.45)))
-				var actual_wall_dmg: int = fortress.take_damage(wall_raw)
-				if canonical_z == BattlefieldZoneScript.ZONE_WALL and fortress.wall_hp > 0:
-					fortress.damage_wall(mini(fortress.wall_hp, actual_wall_dmg))
-				elif canonical_z == BattlefieldZoneScript.ZONE_GATE and fortress.gate_hp > 0:
-					fortress.damage_gate(mini(fortress.gate_hp, actual_wall_dmg))
+				var actual_wall_dmg: int = fortress.take_wall_damage(wall_raw)
 
 				if actual_wall_dmg > 0:
 					wall_damage_this_tick += actual_wall_dmg
@@ -2199,7 +2156,8 @@ func step_individual_simulation_tick(current_tick: int, battle_context: Dictiona
 						"target": "WALL",
 						"damage": actual_wall_dmg,
 						"tactical_zone": tz,
-						"destroyed": fortress.is_destroyed(),
+						"wall_hp": fortress.wall_hp,
+						"destroyed": fortress.is_wall_destroyed(),
 						"tick": next_tick
 					})
 					if not blood_drain_entries.is_empty():
@@ -2267,7 +2225,7 @@ func step_individual_simulation_tick(current_tick: int, battle_context: Dictiona
 	if pending_boss_entity != null and not boss_already_spawned:
 		all_enemies_defeated = false
 
-	var wall_destroyed: bool = fortress != null and fortress.is_destroyed()
+	var wall_destroyed: bool = fortress != null and fortress.is_wall_destroyed()
 	var is_finished: bool = all_enemies_defeated or wall_destroyed
 	var is_victory: bool = all_enemies_defeated and not wall_destroyed
 	var is_game_over: bool = wall_destroyed

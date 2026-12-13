@@ -250,7 +250,7 @@ func _test_b2_wall_repair_spends_gold_from_ledger() -> bool:
 
 	coord.set_resource(ResourceLedger.RESOURCE_GOLD, 100)
 	coord.allocate_workers(2, 0, 0)
-	coord._fortress.damage_wall(80) # Wall HP 420/500
+	coord._fortress.damage_wall(80) # Wall HP 920/1000
 
 	# 40 HP repair = ceil(40 * 0.15) = 6 Gold
 	var ok: bool = coord.repair_structure("WALL", 40)
@@ -258,7 +258,7 @@ func _test_b2_wall_repair_spends_gold_from_ledger() -> bool:
 	var gold_end: int = coord.get_resource(ResourceLedger.RESOURCE_GOLD)
 
 	_cleanup_session(session)
-	return ok and wall_hp == 460 and gold_end == 94
+	return ok and wall_hp == 960 and gold_end == 94
 
 
 func _test_b3_gate_repair_spends_gold_from_ledger() -> bool:
@@ -267,15 +267,14 @@ func _test_b3_gate_repair_spends_gold_from_ledger() -> bool:
 
 	coord.set_resource(ResourceLedger.RESOURCE_GOLD, 100)
 	coord.allocate_workers(2, 0, 0)
-	coord._fortress.damage_gate(60) # Gate HP 240/300
-
-	# 20 HP repair = ceil(20 * 0.15) = 3 Gold
-	var ok: bool = coord.repair_structure("GATE", 20)
-	var gate_hp: int = coord._fortress.gate_hp
+	# Wall-only HP: damage_gate no-op & repair_structure("GATE") ditolak tanpa memotong Gold
+	var gate_dmg: int = coord._fortress.damage_gate(60)
+	coord._fortress.damage_wall(60) # Wall HP 940/1000
+	var ok_gate_rep: bool = coord.repair_structure("GATE", 20)
 	var gold_end: int = coord.get_resource(ResourceLedger.RESOURCE_GOLD)
 
 	_cleanup_session(session)
-	return ok and gate_hp == 260 and gold_end == 97
+	return gate_dmg == 0 and (not ok_gate_rep) and coord._fortress.wall_hp == 940 and gold_end == 100
 
 
 func _test_b4_structure_repair_insufficient_gold_fails_atomically() -> bool:

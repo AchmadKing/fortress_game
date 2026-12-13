@@ -195,11 +195,12 @@ func _cleanup_session(s: Dictionary) -> void:
 
 func _test_a1_fortress_initial_state_valid() -> bool:
 	var f := FortressModel.new(1000, 40, 500, 300)
-	var ok: bool = (f.max_hp == 1000 and f.current_hp == 1000)
+	# Wall-only HP: satu sumber kebenaran 1000 HP; semua alias legacy menunjuk nilai Wall HP yang sama
+	var ok: bool = (f.wall_max_hp == 1000 and f.wall_hp == 1000)
+	ok = ok and (f.max_hp == 1000 and f.current_hp == 1000)
 	ok = ok and (f.armor == 40 and f.upgrade_tier == 1)
-	ok = ok and (f.wall_max_hp == 500 and f.wall_hp == 500)
-	ok = ok and (f.gate_max_hp == 300 and f.gate_hp == 300)
-	ok = ok and (not f.is_destroyed() and not f.is_wall_breached() and not f.is_gate_breached())
+	ok = ok and (f.gate_max_hp == 1000 and f.gate_hp == 1000)
+	ok = ok and (not f.is_wall_destroyed() and not f.is_destroyed() and not f.is_wall_breached() and not f.is_gate_breached())
 	return ok
 
 
@@ -246,24 +247,24 @@ func _test_a5_fortress_destruction_detection() -> bool:
 
 
 func _test_a6_wall_initial_state_and_invariants() -> bool:
-	var f := FortressModel.new(1000, 40, 600, 350)
-	var ok: bool = (f.wall_hp == 600 and f.wall_max_hp == 600)
-	ok = ok and (not f.is_wall_breached())
+	var f := FortressModel.new(600, 40)
+	var ok: bool = (f.wall_hp == 600 and f.wall_max_hp == 600 and f.current_hp == 600)
+	ok = ok and (not f.is_wall_breached() and not f.is_wall_destroyed())
 	ok = ok and f.validate_invariants()
 	return ok
 
 
 func _test_a7_wall_damage_reduces_hp_accurately() -> bool:
-	var f := FortressModel.new(1000, 40, 500, 300)
+	var f := FortressModel.new(500, 40)
 	var dmg: int = f.damage_wall(200)
-	var ok: bool = (dmg == 200 and f.wall_hp == 300)
+	var ok: bool = (dmg == 200 and f.wall_hp == 300 and f.current_hp == 300)
 	var dmg_excess: int = f.damage_wall(400) # Only 300 left
-	ok = ok and (dmg_excess == 300 and f.wall_hp == 0)
+	ok = ok and (dmg_excess == 300 and f.wall_hp == 0 and f.is_wall_destroyed())
 	return ok
 
 
 func _test_a8_wall_repair_caps_at_wall_max_hp() -> bool:
-	var f := FortressModel.new(1000, 40, 500, 300)
+	var f := FortressModel.new(500, 40)
 	f.wall_hp = 400
 	var rep: int = f.repair_wall(50)
 	var ok: bool = (rep == 50 and f.wall_hp == 450)
@@ -273,56 +274,55 @@ func _test_a8_wall_repair_caps_at_wall_max_hp() -> bool:
 
 
 func _test_a9_wall_breach_detection() -> bool:
-	var f := FortressModel.new(1000, 40, 500, 300)
-	var ok: bool = (not f.is_wall_breached())
+	var f := FortressModel.new(500, 40)
+	var ok: bool = (not f.is_wall_breached() and not f.is_wall_destroyed())
 	f.damage_wall(500)
-	ok = ok and f.is_wall_breached()
+	ok = ok and f.is_wall_breached() and f.is_wall_destroyed()
 	return ok
 
 
 func _test_a10_gate_initial_state_and_invariants() -> bool:
-	var f := FortressModel.new(1000, 40, 500, 300)
-	var ok: bool = (f.gate_hp == 300 and f.gate_max_hp == 300)
+	var f := FortressModel.new(1000, 40)
+	# Wall-only HP: gate_hp & gate_max_hp adalah alias read-only ke Wall HP (tanpa HP pool ke-2)
+	var ok: bool = (f.gate_hp == f.wall_hp and f.gate_max_hp == f.wall_max_hp and f.gate_hp == 1000)
 	ok = ok and (not f.is_gate_breached())
 	ok = ok and f.validate_invariants()
 	return ok
 
 
 func _test_a11_gate_damage_reduces_hp_accurately() -> bool:
-	var f := FortressModel.new(1000, 40, 500, 300)
+	var f := FortressModel.new(1000, 40)
+	# Wall-only HP: damage_gate() adalah deprecated no-op (tidak boleh ada Gate damage)
 	var dmg: int = f.damage_gate(120)
-	var ok: bool = (dmg == 120 and f.gate_hp == 180)
-	var dmg_excess: int = f.damage_gate(300) # Only 180 left
-	ok = ok and (dmg_excess == 180 and f.gate_hp == 0)
+	var ok: bool = (dmg == 0 and f.wall_hp == 1000 and f.gate_hp == 1000)
 	return ok
 
 
 func _test_a12_gate_repair_caps_at_gate_max_hp() -> bool:
-	var f := FortressModel.new(1000, 40, 500, 300)
-	f.gate_hp = 250
+	var f := FortressModel.new(1000, 40)
+	f.damage_wall(100)
+	# Wall-only HP: repair_gate() adalah deprecated no-op (tidak ada jalur repair Gate terpisah)
 	var rep: int = f.repair_gate(30)
-	var ok: bool = (rep == 30 and f.gate_hp == 280)
-	var rep_over: int = f.repair_gate(50) # Only 20 needed to reach 300
-	ok = ok and (rep_over == 20 and f.gate_hp == 300)
-	return ok
+	return rep == 0 and f.wall_hp == 900 and f.gate_hp == 900
 
 
 func _test_a13_gate_breach_detection() -> bool:
-	var f := FortressModel.new(1000, 40, 500, 300)
+	var f := FortressModel.new(500, 40)
 	var ok: bool = (not f.is_gate_breached())
-	f.damage_gate(300)
-	ok = ok and f.is_gate_breached()
+	f.damage_wall(500)
+	# Alias is_gate_breached() mencerminkan status Wall hancur (Wall-only)
+	ok = ok and f.is_wall_destroyed() and f.is_gate_breached()
 	return ok
 
 
 func _test_a14_negative_damage_and_repair_rejected() -> bool:
-	var f := FortressModel.new(1000, 40, 500, 300)
-	var ok: bool = (f.take_damage(-50) == 0 and f.current_hp == 1000)
-	ok = ok and (f.repair(-50) == 0 and f.current_hp == 1000)
-	ok = ok and (f.damage_wall(-50) == 0 and f.wall_hp == 500)
-	ok = ok and (f.repair_wall(-50) == 0 and f.wall_hp == 500)
-	ok = ok and (f.damage_gate(-50) == 0 and f.gate_hp == 300)
-	ok = ok and (f.repair_gate(-50) == 0 and f.gate_hp == 300)
+	var f := FortressModel.new(1000, 40)
+	var ok: bool = (f.take_damage(-50) == 0 and f.wall_hp == 1000)
+	ok = ok and (f.repair(-50) == 0 and f.wall_hp == 1000)
+	ok = ok and (f.damage_wall(-50) == 0 and f.wall_hp == 1000)
+	ok = ok and (f.repair_wall(-50) == 0 and f.wall_hp == 1000)
+	ok = ok and (f.damage_gate(-50) == 0 and f.gate_hp == 1000)
+	ok = ok and (f.repair_gate(-50) == 0 and f.gate_hp == 1000)
 	return ok
 
 
@@ -730,9 +730,9 @@ func _test_e3_repair_valid_structure_gate() -> bool:
 	var s := _create_test_session()
 	var coord: GameCoordinator = s["coordinator"]
 	coord.allocate_workers(2, 0, 0)
-	coord._fortress.gate_hp = 200
-	var ok: bool = coord.repair_structure("GATE", 40)
-	ok = ok and (coord._fortress.gate_hp == 240)
+	coord._fortress.damage_wall(200)
+	# Wall-only HP: jalur repair "GATE" ditolak (tidak ada Gate HP terpisah)
+	var ok: bool = (not coord.repair_structure("GATE", 40)) and (coord._fortress.wall_hp == 800)
 	_cleanup_session(s)
 	return ok
 
@@ -823,7 +823,7 @@ func _test_e11_repair_active_data_recorded_in_snapshot() -> bool:
 	coord.repair_structure("FORTRESS", 50)
 	var snap: GameStateSnapshot = coord.get_current_state()
 	var ok: bool = (not snap.active_repair_data.is_empty())
-	ok = ok and (snap.active_repair_data.get("target") == "FORTRESS" and snap.active_repair_data.get("repaired_hp") == 50)
+	ok = ok and (snap.active_repair_data.get("target") == "WALL" and snap.active_repair_data.get("repaired_hp") == 50)
 	_cleanup_session(s)
 	return ok
 

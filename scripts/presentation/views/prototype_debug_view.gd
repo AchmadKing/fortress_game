@@ -4402,11 +4402,11 @@ func _get_zone_status(zone_id: String, snapshot: GameStateSnapshot) -> String:
 	if enemy_count == 0 and friendly_count > 0:
 		return "[FRIENDLY]"
 
-	if zone_id == "WALL" and snapshot.wall_hp < 500:
+	if zone_id == "WALL" and snapshot.wall_hp < snapshot.wall_max_hp:
 		return "[DAMAGED]"
-	if zone_id == "GATE" and snapshot.gate_hp < 300:
+	if zone_id == "GATE" and snapshot.gate_hp < snapshot.wall_max_hp:
 		return "[DAMAGED]"
-	if zone_id == "FORTRESS" and snapshot.fortress_hp < 1000:
+	if zone_id == "FORTRESS" and snapshot.fortress_hp < snapshot.wall_max_hp:
 		return "[DAMAGED]"
 
 	return "[EMPTY]"

@@ -444,16 +444,17 @@ func _test_e3_wall_and_gate_upgrades_increase_max_hp() -> bool:
 	coord.upgrade_fortress() # Lv 2
 
 	var wall_pre: int = coord._fortress.wall_max_hp
-	var gate_pre: int = coord._fortress.gate_max_hp
 
 	var ok_w: bool = coord.upgrade_building("wall_outer")
 	var ok_g: bool = coord.upgrade_building("gate_main")
 
+	# Wall-only HP: upgrade wall_outer (+150) & gate_main (+100) memperkuat Wall HP tunggal yang sama
+	var expected_wall_max: int = wall_pre + ProgressionRules.PROVISIONAL_WALL_HP_BONUS_PER_LEVEL + ProgressionRules.PROVISIONAL_GATE_HP_BONUS_PER_LEVEL
 	var ok: bool = ok_w and ok_g \
-		and coord._fortress.wall_max_hp == wall_pre + ProgressionRules.PROVISIONAL_WALL_HP_BONUS_PER_LEVEL \
-		and coord._fortress.wall_hp == wall_pre + ProgressionRules.PROVISIONAL_WALL_HP_BONUS_PER_LEVEL \
-		and coord._fortress.gate_max_hp == gate_pre + ProgressionRules.PROVISIONAL_GATE_HP_BONUS_PER_LEVEL \
-		and coord._fortress.gate_hp == gate_pre + ProgressionRules.PROVISIONAL_GATE_HP_BONUS_PER_LEVEL
+		and coord._fortress.wall_max_hp == expected_wall_max \
+		and coord._fortress.wall_hp == expected_wall_max \
+		and coord._fortress.gate_max_hp == expected_wall_max \
+		and coord._fortress.gate_hp == expected_wall_max
 	_cleanup_session(s)
 	return ok
 

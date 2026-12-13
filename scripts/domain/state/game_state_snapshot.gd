@@ -65,8 +65,9 @@ var monster_entities_data: Array = []
 var battle_zone_pressure: Dictionary = {}
 var accumulated_pressure: Dictionary = {}
 var battle_casualties: Dictionary = {}
-var wall_hp: int = 500
-var gate_hp: int = 300
+var wall_hp: int = 1000
+var wall_max_hp: int = 1000
+var gate_hp: int = 1000
 var fortress_hp: int = 1000
 var battle_heroes_killed: Array = []
 var battle_is_finished: bool = false
@@ -184,6 +185,7 @@ func clone() -> GameStateSnapshot:
 	copy.accumulated_pressure = accumulated_pressure.duplicate(true)
 	copy.battle_casualties = battle_casualties.duplicate(true)
 	copy.wall_hp = wall_hp
+	copy.wall_max_hp = wall_max_hp
 	copy.gate_hp = gate_hp
 	copy.fortress_hp = fortress_hp
 	copy.battle_heroes_killed = battle_heroes_killed.duplicate(true)
@@ -245,6 +247,7 @@ func to_dictionary() -> Dictionary:
 		"accumulated_pressure": accumulated_pressure.duplicate(true),
 		"battle_casualties": battle_casualties.duplicate(true),
 		"wall_hp": wall_hp,
+		"wall_max_hp": wall_max_hp,
 		"gate_hp": gate_hp,
 		"fortress_hp": fortress_hp,
 		"battle_heroes_killed": battle_heroes_killed.duplicate(true),
@@ -340,9 +343,10 @@ static func from_dictionary(data: Dictionary) -> GameStateSnapshot:
 		snapshot.accumulated_pressure = (data["accumulated_pressure"] as Dictionary).duplicate(true)
 	if data.has("battle_casualties") and data["battle_casualties"] is Dictionary:
 		snapshot.battle_casualties = (data["battle_casualties"] as Dictionary).duplicate(true)
-	snapshot.wall_hp = int(data.get("wall_hp", 500))
-	snapshot.gate_hp = int(data.get("gate_hp", 300))
-	snapshot.fortress_hp = int(data.get("fortress_hp", 1000))
+	snapshot.wall_hp = int(data.get("wall_hp", data.get("fortress_hp", 1000)))
+	snapshot.wall_max_hp = int(data.get("wall_max_hp", 1000))
+	snapshot.gate_hp = int(data.get("gate_hp", snapshot.wall_hp))
+	snapshot.fortress_hp = int(data.get("fortress_hp", snapshot.wall_hp))
 	if data.has("battle_heroes_killed") and data["battle_heroes_killed"] is Array:
 		snapshot.battle_heroes_killed = (data["battle_heroes_killed"] as Array).duplicate(true)
 	snapshot.battle_is_finished = bool(data.get("battle_is_finished", false))
