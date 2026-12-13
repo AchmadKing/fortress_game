@@ -636,7 +636,7 @@ Apabila hasil profiling menunjukkan beban tinggi pada skenario 300–1.000+ mons
 > | **M1** | Pure-Domain `MonsterEntity` Foundation (`scripts/domain/model/monster_entity.gd`) & Unit Tests (`tests/test_m1_monster_entity_foundation.gd`) | **YES** *(Final audit ownership registry + generation-checked O(1) ownership & M3 individual mechanics)* | **YES (`36/36 PASS`, `0 FAILED`, `0 LEAKS`)** | **YES (Active runtime via M3 CombatEngine & GameCoordinator)** | **YES** *(Approved at `dfce87e`)* |
 > | **M2** | Pure-Domain `IndividualSpawnManifest` & `IndividualSpawnEntry` (`scripts/domain/model/individual_spawn_manifest.gd`, `individual_spawn_entry.gd`) & Unit Tests (`tests/test_m2_individual_spawn_manifest.gd`) | **YES** *(Gate 1 hardened: 16-check entry-by-entry validator, rollback, double-release & GC safety, optional concurrent namespace)* | **YES (`15/15 PASS`, `0 FAILED`, `0 LEAKS`; W99 `3.700` & W100 `2.467` verified)** | **YES (Active runtime via M3 `GameCoordinator.init_phase8d_battlefield()`)** | **YES** *(Approved at `dfce87e`)* |
 > | **M3** | `CombatEngine` & `GameCoordinator` Individual Combat Integration + `EnemyGroupEntityAdapter` (strict Option A) + Wall-only defense HP & capped overkill accounting (`FortressModel`, `CombatEngine`, `GameCoordinator`, `GameStateSnapshot`) + `tests/test_m3_individual_combat_integration.gd` | **YES** *(Approved baseline at `dfce87e`)* | **YES (`38/38 PASS`, Full Regression `44/44 suites / 1.701 tests PASS + Smoke ALL PASS`, `0 FAILED`, `0 LEAKS`)** | **YES (Desktop Headless runtime & Smoke Playtest PASS; laptop 4 GB / Android profiling di M5)** | **YES** *(Approved at `dfce87e`)* |
-> | **M4** | Snapshot & Debug UI Migration (**M4A**), Late-Game Scaling & Allocation Optimization (**M4B**), Legacy Compatibility Audit & Safe Cleanup (**M4C**) — lihat §12.8 | **NOT STARTED (PLANNING)** | **NO** | **NO** | **NO (Waiting Developer Plan Approval)** |
+> | **M4** | Snapshot & Debug UI Migration (**M4A** — 512 presentation cap & full-population `entity_id` targeting contract **LOCKED**), Late-Game Scaling & Allocation Optimization (**M4B**), Legacy Compatibility Audit & Safe Cleanup (**M4C**) — lihat §12.7 | **NOT STARTED (PLANNING — M4A Doc Contract Locked)** | **NO** | **NO** | **NO (Waiting Developer Review of Locked M4A Doc & Plan Go-Ahead)** |
 > | **M5** | Runtime Profiling (`100–1.000` / W99–W100 pada 4 GB RAM & Android) & Visual Integration Readiness | **NOT STARTED** | **NO** | **NO** | **NO** |
 >
 > **Keputusan Overflow Damage (LOCKED)**: **OPTION A — EXCESS DAMAGE IS DISCARDED** (`actual_damage = min(incoming_damage, target.current_hp)`; kelebihan damage dibuang, tidak diteruskan ke monster lain).
@@ -735,12 +735,16 @@ MonsterEntity (Pure Domain Model — Implemented M1 Hardened):
 - **Risiko Regresi Utama**:
   1. **Kompatibilitas 10 Test Suites Existing (362 referensi `EnemyGroup`)**: Perubahan tanda tangan fungsi `CombatEngine`/`GameCoordinator` dapat mematahkan test Phase 6 & Phase 8 bila tidak dijaga adapter atau dimigrasi terstruktur.
   2. **Kebijakan Overflow Damage (LOCKED — OPTION A)**: **EXCESS DAMAGE IS DISCARDED** (`actual_damage = min(incoming_damage, target.current_hp)`). Sisa damage dibuang, tidak diteruskan ke monster lain, tidak memicu serangan tambahan otomatis, dan ditolak aman bila `<= 0`, `NaN`, atau `Infinity`. Sudah diimplementasikan dan diverifikasi pada M3.
-  3. **Beban Memori & CPU di Simulasi Wave 99/100 (Terukur di M3 Desktop Headless Benchmark — Godot v4.7.2, `OS.get_static_memory_usage()`)**:
-     - Wave 1 (Goblin, `185` entitas): manifest `48.20 ms`, target all `3.25 ms`, individual tick avg `5.59 ms` (legacy `0.85 ms`), delta memori `1.928,5 KB` (`1.88 MB`).
-     - Wave 10 (Skeleton + Dullahan, `247` entitas): manifest `61.46 ms`, target all `3.88 ms`, individual tick avg `4.48 ms` (legacy `0.49 ms`), delta memori `2.251,0 KB` (`2.20 MB`).
-     - Wave 100 (Skeleton + Dullahan, `2.467` entitas): manifest `585.58 ms`, target all `40.04 ms`, individual tick avg `46.11 ms` (legacy `0.50 ms`), delta memori `19.221,0 KB` (`18.77 MB`).
-     - Wave 99 (Goblin worst-case, `3.700` entitas serentak di tick 0): manifest `848.00 ms`, target all `58.62 ms`, individual tick avg `110.16 ms` (legacy `0.62 ms`), delta memori `38.398,1 KB` (`37.50 MB`).
-     - **Catatan Batas Klaim Mobile/4 GB RAM**: Hasil di atas adalah pengukuran **Desktop Headless saja** (laptop developer 4 GB & perangkat Android belum dijalankan pada tahap ini). Jangan menyimpulkan kesiapan Android dari angka desktop headless; optimasi late-game (`3.700` entitas serentak) menjadi cakupan **M4** dan profiling perangkat nyata menjadi cakupan **M5**.
+  3. **Beban Memori & CPU di Simulasi Wave 99/100 (Rekaman Historis M3 Desktop Headless Benchmark — `tests/test_m3_individual_combat_integration.gd::_test_22`, Godot v4.7.2 Windows, rata-rata 5 tick single-run + `OS.get_static_memory_usage()`)**:
+     - *Commit `a6521c8` (Wall-only HP refactor — diteruskan tanpa pengukuran ulang pada `dfce87e`)*:
+       - Wave 1 (Goblin, `185` entitas): manifest `48.20 ms`, target all `3.25 ms`, individual tick avg `5.59 ms` (legacy `0.85 ms`), delta memori `1.928,5 KB` (`1.88 MB`).
+       - Wave 10 (Skeleton + Dullahan, `247` entitas): manifest `61.46 ms`, target all `3.88 ms`, individual tick avg `4.48 ms` (legacy `0.49 ms`), delta memori `2.251,0 KB` (`2.20 MB`).
+       - Wave 100 (Skeleton + Dullahan, `2.467` entitas): manifest `585.58 ms`, target all `40.04 ms`, individual tick avg `46.11 ms` (legacy `0.50 ms`), delta memori `19.221,0 KB` (`18.77 MB`).
+       - Wave 99 (Goblin worst-case, `3.700` entitas serentak di tick 0): manifest `848.00 ms`, target all `58.62 ms`, individual tick avg `110.16 ms` (legacy `0.62 ms`), delta memori `38.398,1 KB` (`37.50 MB`).
+     - *Commit `16d0470` (Adapter Option A fix — fungsi uji & definisi identik, run terpisah)*:
+       - Wave 100 (`2.467` entitas): manifest `635.19 ms`, target all `41.15 ms`, individual tick avg `47.63 ms` (legacy `0.52 ms`), delta memori `19.221,0 KB` (`18.77 MB`).
+       - Wave 99 (`3.700` entitas): manifest `935.42 ms`, target all `61.87 ms`, individual tick avg `115.16 ms` (legacy `0.62 ms`), delta memori `38.398,1 KB` (`37.50 MB`).
+     - **Catatan Rekonsiliasi & Batas Klaim Mobile/4 GB RAM**: Perbedaan `46.11 ms` vs `47.63 ms` (Wave 100) dan `110.16 ms` vs `115.16 ms` (Wave 99) berasal dari dua run single-trial berbeda pada commit berbeda (`a6521c8` vs `16d0470`, plus jitter CPU/OS Windows), bukan kesalahan transkripsi; delta memori statis identik (`19.221,0 KB` / `38.398,1 KB`). Rincian rekonsiliasi penuh dan syarat *fresh reproducible pre-M4B baseline* tercantum pada **§12.7.2.A**. Seluruh angka ini adalah **Desktop Headless saja** — jangan menyimpulkan kesiapan laptop 4 GB RAM atau Android (gerbang wajib **M5**).
   4. **Desync Snapshot / UI**: Menyalin ribuan `Dictionary` setiap tick ke `GameStateSnapshot` akan memicu spike RAM/GC jika tidak memakai struktur ringkas atau pembaruan inkremental.
 - **Strategi Pengujian Wajib Saat Migrasi**:
   1. Unit test murni `MonsterEntity` (identitas unik, HP, mitigasi, trait, resurrect, guard `reward_settled` 1×).
@@ -753,7 +757,7 @@ MonsterEntity (Pure Domain Model — Implemented M1 Hardened):
 1. **Tahap M1 — Pure-Domain `MonsterEntity` & Unit Tests** — **`IMPLEMENTED` / `AUTOMATED TESTS PASSED (36/36)` / `RUNTIME VERIFIED: YES (via M3)` / `DEVELOPER APPROVED: YES` (`dfce87e`)**: `scripts/domain/model/monster_entity.gd` + `tests/test_m1_monster_entity_foundation.gd` selesai melewati final audit ownership registry, generation-checked O(1) ownership, dan perluasan mekanik individual M3 (`Option A`, resurrection, Phase 2, aura, Blood Drain, `claim_death_reward_once`).
 2. **Tahap M2 — Hardened `IndividualSpawnManifest` & Unit Tests** — **`IMPLEMENTED` / `AUTOMATED TESTS PASSED (15/15)` / `RUNTIME VERIFIED: YES (via M3)` / `DEVELOPER APPROVED: YES` (`dfce87e`)**: `scripts/domain/model/individual_spawn_entry.gd` + `scripts/domain/model/individual_spawn_manifest.gd` + `tests/test_m2_individual_spawn_manifest.gd` lolos Gate 1 hardening (16 pemeriksaan validator entry-by-entry, rollback kegagalan parsial, double-release & GC cleanup, serta boundary Wave 99 `3.700` Goblin & Wave 100 `2.467` Skeleton + Dullahan) tanpa memodifikasi formula `WaveGenerator`.
 3. **Tahap M3 — `CombatEngine` & `GameCoordinator` Individual Combat Integration** — **`IMPLEMENTED` / `AUTOMATED TESTS PASSED (38/38 + 44/44 Full Regression / 1.701 tests + Smoke ALL PASS)` / `RUNTIME VERIFIED: YES (Desktop Headless)` / `DEVELOPER APPROVED: YES` (`dfce87e`)**: `CombatEngine.step_individual_simulation_tick()`, `GameCoordinator` (single source of truth `_battle_monster_entities` + `_battle_pending_boss_entity`), `EnemyGroupEntityAdapter` (read-through compatibility boundary tanpa dual HP pool dengan penegakan ketat single-target Option A), konsistensi **Wall-only defense HP** (`FortressModel._wall_hp`/`_wall_max_hp`, `take_wall_damage()` dibatasi `min(calculated_damage, wall_hp_before)`, zona 4/5/6 serang Wall, Game Over berbasis `wall_hp <= 0`, tanpa Gate/Fortress HP terpisah), `GameStateSnapshot` (`wall_hp`, `wall_max_hp`, `monster_entities_summary`, `monster_entities_data`), dan `tests/test_m3_individual_combat_integration.gd` mengimplementasikan **Option A (Excess Damage Discarded)**, seluruh mekanik individual, delayed Boss `≤50%`, Wall HP & Game Over tie-breaker, Pause/1x/2x/4x, reward tepat 1× per final death, serta benchmark Wave 1/10/99/100.
-4. **Tahap M4 — Snapshot/Debug UI Full Migration, Late-Game Scaling Optimization & Safe Legacy Cleanup (`M4A` / `M4B` / `M4C`)** — **`NOT STARTED / PLANNING (Waiting Developer Plan Approval)`**: Rencana detail berbasis audit kode penuh diuraikan pada **§12.7**. Tidak ada kode runtime yang diubah sebelum developer menyetujui paket kerja M4A/M4B/M4C.
+4. **Tahap M4 — Snapshot/Debug UI Full Migration, Late-Game Scaling Optimization & Safe Legacy Cleanup (`M4A` / `M4B` / `M4C`)** — **`NOT STARTED / PLANNING (M4A Documentation Contract Locked; Waiting Developer Review Before Implementation)`**: Rencana detail berbasis audit kode penuh serta kontrak terkunci 512-entity display & full-population `entity_id` targeting diuraikan pada **§12.7**. Tidak ada kode runtime yang diubah sebelum developer meninjau koreksi dokumentasi ini dan memberi persetujuan mulai M4A.
 5. **Tahap M5 — Runtime Profiling & Visual Integration Readiness** — **`NOT STARTED`**: Jalankan benchmark `100 / 300 / 500 / 1.000 / 2.467 / 3.700` di laptop 4 GB RAM & perangkat Android untuk menentukan parameter Sprite Scaling, LOD, Animation Optimization, Viewport Culling, dan pooling visual/VFX sebelum produksi penuh aset Phase 9C.
 
 ---
@@ -796,35 +800,74 @@ MonsterEntity (Pure Domain Model — Implemented M1 Hardened):
    - `CombatEngine._select_defender_target_entity()` (`combat_engine.gd:2284–2296`) **sudah** mendukung pencocokan target `entity_id` individual, `monster_id`, atau `"BOSS"`.
    - `GameController` (`scripts/presentation/controllers/game_controller.gd:603`) masih mengekspos `get_battle_enemy_groups()` yang mengembalikan referensi adapter; perlu accessor read-only detached (`get_battle_monster_entities_summary()` dan `get_battle_monster_entities_data()`) di M4A.
 
-##### B. Kontrak Detached Snapshot Target (M4A)
-- **`monster_entities_summary` (Dictionary read-only)**:
-  - `total_count`, `alive_count`, `active_count`, `queued_count`, `dead_count`, `displayed_count`, `is_truncated` (`bool`), `truncation_limit` (`int`), `remaining_threat` (`float`), `boss_status` (`"NONE" | "PENDING" | "ACTIVE" | "DEAD"`), `boss_entity_id` (`String`), `counts_by_lane` (`{"LEFT": ..., "CENTER": ..., "RIGHT": ...}`), `counts_by_zone` (`{0..6}`).
-- **`monster_entities_data` (Array of detached primitive Dictionaries)**:
-  - Setiap entri memuat: `entity_id`, `monster_id`, `display_name`, `family_id`, `monster_type`, `monster_class`, `movement_domain`, `is_boss`, `lifecycle_status` (`"QUEUED" | "ACTIVE" | "PENDING_BOSS" | "DEAD"`), `is_alive`, `current_hp`, `max_hp`, `lane`, `tactical_zone`, `approach_distance`, `position_in_lane`, `lateral_offset`, `arrival_delay_ticks`, `at_wall`, `movement_state`, `combat_state`, `target_kind`, `target_id`, `threat_cost`, `revive_count`, `phase_2_active`.
-  - `_battle_pending_boss_entity` (jika ada & belum spawn) disertakan dengan `lifecycle_status = "PENDING_BOSS"` dan `tactical_zone = 0` agar UI dapat menampilkan status Boss tertunda secara konsisten tanpa duplikasi saat berubah ke `"ACTIVE"`.
-  - **Aturan Sort Deterministik**: diurutkan berdasarkan `(lifecycle_rank [ACTIVE=0, PENDING_BOSS=1, QUEUED=2, DEAD=3], lane_order [LEFT=0, CENTER=1, RIGHT=2], -tactical_zone, approach_distance, -position_in_lane, entity_id)` sehingga daftar target & tampilan zona 100% stabil antar tick dan antar seed.
-- **Wall-Only HP Presentation**: seluruh label & bar HP pertahanan di `PrototypeDebugView` membaca `snapshot.wall_hp` / `snapshot.wall_max_hp`; opsi `PROTECT`/`FOCUS_TARGET` hanya menampilkan `WALL` sebagai struktur pertahanan tunggal (tanpa `GATE` atau `FORTRESS` HP terpisah).
+##### B. Kontrak Detached Snapshot & 512-Entity Presentation Limit (M4A — LOCKED BY DEVELOPER)
+
+> [!IMPORTANT]
+> **Keputusan Developer (LOCKED untuk M4A)**:
+> Batas maksimum monster yang ditampilkan pada daftar Debug UI adalah **512 entitas** (`truncation_limit = 512`). Batas ini **murni batas presentasi**, **BUKAN batas simulasi**. Seluruh monster tetap eksis dan diproses penuh pada state simulasi otoritatif (`_battle_monster_entities` & `_battle_pending_boss_entity`). Pemotongan daftar presentasi **tidak boleh** menghapus, menonaktifkan, melewatkan, atau memodifikasi `MonsterEntity` mana pun, serta tidak boleh memengaruhi combat, movement, targeting, reward, Wall damage, boss mechanics, ataupun telemetri.
+
+1. **Kontrak `monster_entities_summary` (Dictionary Read-Only — Dihitung dari Populasi Otoritatif Penuh)**:
+   - `total_count`: jumlah **seluruh** entitas monster otoritatif (bukan hanya yang ditampilkan).
+   - `displayed_count`: tepat `min(total_count, 512)` saat daftar presentasi dibatasi 512.
+   - `is_truncated`: `true` **hanya** apabila `total_count > 512` (`false` jika `total_count <= 512`).
+   - `truncation_limit`: konstanta eksplisit `512`.
+   - Seluruh angka ringkasan (`alive_count`, `active_count`, `queued_count`, `dead_count`, `remaining_threat`, `boss_status` [`"NONE" | "PENDING" | "ACTIVE" | "DEAD"`], `boss_entity_id`, `counts_by_lane` [`LEFT / CENTER / RIGHT`], `counts_by_zone` [`0..6`]) **wajib dihitung dari populasi entitas otoritatif penuh**, bukan hanya dari subset `≤ 512` yang ditampilkan.
+2. **Kontrak `monster_entities_data` (Array of Detached Primitive Dictionaries — Maksimal 512 Record)**:
+   - Berisi paling banyak **512** record presentasi datar yang sepenuhnya *detached* (tidak ada referensi `MonsterEntity` yang dapat dimutasi dari UI).
+   - Setiap record memuat: `entity_id`, `monster_id`, `display_name`, `family_id`, `monster_type`, `monster_class`, `movement_domain`, `is_boss`, `lifecycle_status` (`"QUEUED" | "ACTIVE" | "PENDING_BOSS" | "DEAD"`), `is_alive`, `current_hp`, `max_hp`, `lane`, `tactical_zone`, `approach_distance`, `position_in_lane`, `lateral_offset`, `arrival_delay_ticks`, `at_wall`, `movement_state`, `combat_state`, `target_kind`, `target_id`, `threat_cost`, `revive_count`, `phase_2_active`.
+   - `_battle_pending_boss_entity` (bila ada & belum spawn) muncul tepat **satu kali** dengan `lifecycle_status = "PENDING_BOSS"` dan `tactical_zone = 0`, lalu bertransisi bersih menjadi `"ACTIVE"` saat muncul tanpa entri duplikat.
+   - **Pengurutan Deterministik**: diurutkan berdasarkan `(lifecycle_rank [ACTIVE=0, PENDING_BOSS=1, QUEUED=2, DEAD=3], lane_order [LEFT=0, CENTER=1, RIGHT=2], -tactical_zone, approach_distance, -position_in_lane, entity_id)` sebelum pemotongan ke 512, sehingga 512 entitas yang ditampilkan 100% stabil dan deterministik antar tick dan antar seed.
+3. **Pemisahan Tegas Presentasi (≤ 512) vs Full-Population Entity Targeting (`FOCUS_TARGET`)**:
+   - **Presentation Data (`monster_entities_data`)**: sengaja dibatasi maksimal **512** record untuk kestabilan tampilan UI.
+   - **Target Lookup (Authoritative Full Population)**: pencarian & validasi target `FOCUS_TARGET` **TIDAK BOLEH** hanya membaca `monster_entities_data`. Lookup harus mengakses populasi entitas otoritatif penuh di `GameCoordinator` (terindeks atau dicari berdasarkan `entity_id` eksak) **tanpa membuat second source of truth** untuk state monster.
+   - **Aturan Wajib Full-Population Targeting**:
+     1. Setiap monster hidup yang *active* & *eligible* harus dapat ditemukan dan ditarget menggunakan `entity_id` eksaknya, termasuk entitas di luar 512 record yang ditampilkan.
+     2. Target lookup tidak boleh bergantung pada truncation presentasi (`is_truncated` / `512`).
+     3. Target yang dipilih wajib divalidasi terhadap state entitas otoritatif sebelum perintah diterapkan.
+     4. Entitas `DEAD`, `QUEUED`, atau `PENDING_BOSS` wajib tetap mengikuti aturan kelayakan (*combat eligibility*) eksisting — **dilarang** menjadikannya dapat ditarget hanya demi memenuhi kebutuhan tampilan UI.
+     5. Apabila target mati atau menjadi tidak layak setelah dipilih, jalankan perilaku *invalid-target / deterministic fallback* eksisting tanpa perubahan aturan combat.
+     6. Jangan memperkenalkan sumber kebenaran kedua (*second source of truth*) untuk state monster.
+     7. Debug UI wajib menyediakan interaksi praktis untuk mencari/menarget entitas di luar 512 record pertama (mis. input pencarian/lookup `entity_id` eksak atau interaksi setara) — **jangan** memaksa pengguna menggulir ribuan item dropdown.
+4. **Wall-Only HP Presentation**: seluruh label & bar HP pertahanan di `PrototypeDebugView` membaca `snapshot.wall_hp` / `snapshot.wall_max_hp`; opsi `PROTECT`/`FOCUS_TARGET` hanya menampilkan `WALL` sebagai struktur pertahanan tunggal (tanpa HP `GATE` atau `FORTRESS` terpisah).
 
 ##### C. Ruang Lingkup & Kriteria Penerimaan M4A
 - **File yang Diubah**: `scripts/domain/state/game_state_snapshot.gd`, `scripts/application/coordinators/game_coordinator.gd`, `scripts/presentation/controllers/game_controller.gd`, `scripts/presentation/views/prototype_debug_view.gd`.
-- **Test Baru**: `tests/test_m4a_snapshot_debug_ui_migration.gd` — verifikasi detach/immutability snapshot, konsistensi status `QUEUED`/`ACTIVE`/`PENDING_BOSS`/`DEAD`, metadata `is_truncated`/`displayed_count`/`total_count` saat >512 entitas, pengurutan deterministik, `FOCUS_TARGET` ke `entity_id` individual (termasuk fallback saat target mati), serta tampilan Wall-only tanpa HP `GATE`/`FORTRESS` terpisah.
-- **Kriteria Penerimaan**: `PrototypeDebugView` tidak membaca `quantity`/`current_hp_pool` sebagai state otoritatif; tab tersembunyi tidak di-render ulang selama battle tick; seluruh 44/44 suite existing + test M4A + Smoke Playtest PASS dengan `0 FAILED`, `0 LEAKS`.
+- **Test Baru**: `tests/test_m4a_snapshot_debug_ui_migration.gd` — verifikasi detach/immutability snapshot, batas keras `≤ 512` record pada `monster_entities_data` + `displayed_count = min(total_count, 512)` + `is_truncated = (total_count > 512)` + `truncation_limit = 512`, akurasi summary populasi penuh (termasuk saat `> 512` entitas), konsistensi status `QUEUED`/`ACTIVE`/`PENDING_BOSS`/`DEAD`, pengurutan deterministik, pencarian & `FOCUS_TARGET` berdasarkan `entity_id` eksak pada entitas **di luar** 512 record pertama (serta penolakan/fallback deterministik untuk entitas `DEAD`/`QUEUED`/`PENDING_BOSS`), dan tampilan Wall-only tanpa HP `GATE`/`FORTRESS` terpisah.
+- **Kriteria Penerimaan Wajib M4A**:
+  1. Paling banyak **512** record monster pada daftar presentasi `monster_entities_data`.
+  2. `monster_entities_summary` melaporkan `total_count`, `displayed_count`, `is_truncated`, `truncation_limit = 512`, serta seluruh status/lane/zone/remaining threat/boss status secara eksak dari populasi otoritatif penuh.
+  3. Seluruh monster aktif yang layak (*eligible active living*) dapat dicari dan ditarget via `entity_id` eksak — **termasuk entitas yang terpotong dari 512 daftar tampil** — dengan validasi langsung terhadap state otoritatif tanpa *second source of truth*.
+  4. Urutan daftar presentasi 100% deterministik.
+  5. Tidak ada referensi `MonsterEntity` yang dapat dimutasi (*mutable reference*) yang diekspos ke lapisan presentasi.
+  6. Tampilan & targeting struktur pertahanan sepenuhnya **Wall-only HP** (tanpa HP `GATE`/`FORTRESS` terpisah).
+  7. Pending Boss muncul tepat **satu kali** dan bertransisi bersih menjadi aktif tanpa duplikasi.
+  8. **Nol perubahan** pada gameplay, formula wave, reward, movement, atau perilaku combat (`PrototypeDebugView` tidak lagi memakai `quantity`/`current_hp_pool` sebagai otoritas; tab tersembunyi tidak di-render ulang saat battle tick).
+  9. Seluruh `44/44` regression suites existing (`1.701` tests), test baru M4A, dan Smoke Playtest lulus wajib (`0 FAILED`, `0 LEAKS`).
 - **Strategi Rollback**: Revert atomik 1 commit M4A (tidak menyentuh logika combat/wave/save).
 
 ---
 
 #### 12.7.2 M4B — Late-Game Scaling & Allocation Optimization
 
-##### A. Baseline Pengukuran Aktual (Desktop Headless ONLY — Commit `dfce87e`, Godot v4.7.2, Windows)
+##### A. Rekonsiliasi Baseline Historis (Desktop Headless ONLY — Bukan Laptop 4 GB / Android)
 > [!WARNING]
-> Angka di bawah ini adalah pengukuran **Desktop Headless saja** (bukan laptop 4 GB RAM dan bukan perangkat Android). Hasil Desktop Headless **tidak boleh** digunakan untuk mengklaim kesiapan mobile/Android. Verifikasi laptop 4 GB & Android tetap menjadi gerbang wajib **M5**.
+> **Peringatan Baseline & Lingkungan Pengukuran**:
+> 1. Seluruh angka historis di bawah berasal dari pengukuran **Desktop Headless saja** (Godot v4.7.2, Windows) menggunakan fungsi `tests/test_m3_individual_combat_integration.gd::_test_22_wave_1_10_99_100_performance_and_memory_benchmarks()` (rata-rata 5 tick simulasi berturut-turut via `Time.get_ticks_usec()` dalam **1 kali run tunggal tanpa warmup/median multi-run**, plus delta `OS.get_static_memory_usage()`).
+> 2. **Rekonsiliasi Perbedaan Angka Historis (`110.16 ms` vs `115.16 ms` pada Wave 99; `46.11 ms` vs `47.63 ms` pada Wave 100)**:
+>    - Audit riwayat Git memastikan kedua set angka menggunakan **definisi pengujian yang sama** (`test_22`, 5-tick avg) namun dijalankan pada **commit berbeda** (*bukan kesalahan transkripsi*):
+>      - **Commit `16d0470`** (*enforce single-target damage in compatibility adapter*): Wave 100 = **`47.63 ms`** (manifest `635.19 ms`, target `41.15 ms`, mem delta `19.221,0 KB`), Wave 99 = **`115.16 ms`** (manifest `935.42 ms`, target `61.87 ms`, mem delta `38.398,1 KB`).
+>      - **Commit `a6521c8`** (*enforce wall-only defense hp*): Wave 100 = **`46.11 ms`** (manifest `585.58 ms`, target `40.04 ms`, mem delta `19.221,0 KB`), Wave 99 = **`110.16 ms`** (manifest `848.00 ms`, target `58.62 ms`, mem delta `38.398,1 KB`).
+>      - *(Sebagai catatan historis awal, commit pertama M3 `b0dff08` mencatat Wave 100 = `77.69 ms` / Wave 99 = `161.12 ms` sebelum penyempurnaan lanjutan M3.)*
+>    - **Koreksi Atribusi Commit**: Commit `dfce87e` (*cap wall damage to remaining hp*) tidak memperbarui tabel benchmark di `plans/PHASE_9B_VISUAL_LAYOUT.md`; label sebelumnya yang menyebut angka `a6521c8` sebagai baseline `dfce87e` dikoreksi di sini.
+>    - **Status Baseline M4B (Wajib Pengukuran Ulang)**: Karena variansi wall-clock single-run (`46.11–47.63 ms` untuk Wave 100; `110.16–115.16 ms` untuk Wave 99 — sementara delta static RAM deterministik identik di `19.221,0 KB` dan `38.398,1 KB`), kedua rekaman historis dipertahankan secara transparan dan **M4B WAJIB menjalankan fresh reproducible multi-run benchmark pada commit pra-M4B yang eksak sebelum membandingkan peningkatan performa M4B**. Tidak ada benchmark yang dijalankan ulang pada tugas koreksi dokumentasi ini.
+> 3. **Batas Klaim Mobile**: Hasil Desktop Headless **tidak membuktikan** kesiapan laptop 4 GB RAM maupun perangkat Android; keduanya tetap menjadi gerbang verifikasi nyata pada **M5**.
 
-| Skenario Wave (Baseline `dfce87e`) | Jumlah Entitas | Manifest Gen | Target Selection (All) | Avg Tick (Individual vs Legacy) | Delta Static RAM (`OS.get_static_memory_usage`) |
-| :--- | :---: | :---: | :---: | :---: | :---: |
-| Wave 1 (Goblin) | `185` | `48.20 ms` | `3.25 ms` | `5.59 ms` vs `0.85 ms` | `1.928,5 KB` (`1.88 MB`) |
-| Wave 10 (Skeleton + Dullahan) | `247` | `61.46 ms` | `3.88 ms` | `4.48 ms` vs `0.49 ms` | `2.251,0 KB` (`2.20 MB`) |
-| Wave 100 (Skeleton + Dullahan) | `2.467` | `585.58 ms` | `40.04 ms` | `46.11 ms` vs `0.50 ms` | `19.221,0 KB` (`18.77 MB`) |
-| Wave 99 (Goblin worst-case) | `3.700` | `848.00 ms` | `58.62 ms` | `110.16 ms` vs `0.62 ms` | `38.398,1 KB` (`37.50 MB`) |
+| Skenario Wave (Rekaman Historis Desktop Headless — `test_22`, 5-tick single run) | Entitas | Commit `16d0470` (Gen / Target / Tick Avg) | Commit `a6521c8` *(terakhir dicatat; belum diukur ulang di `dfce87e`)* (Gen / Target / Tick Avg) | Delta Static RAM (`OS.get_static_memory_usage`, identik di kedua run) |
+| :--- | :---: | :---: | :---: | :---: |
+| Wave 1 (Goblin) | `185` | `48.66 ms` / `3.39 ms` / `5.62 ms` *(leg `0.97 ms`)* | `48.20 ms` / `3.25 ms` / `5.59 ms` *(leg `0.85 ms`)* | `1.928,5 KB` (`1.88 MB`) |
+| Wave 10 (Skeleton + Dullahan) | `247` | `64.05 ms` / `4.01 ms` / `4.82 ms` *(leg `0.51 ms`)* | `61.46 ms` / `3.88 ms` / `4.48 ms` *(leg `0.49 ms`)* | `2.251,0 KB` (`2.20 MB`) |
+| Wave 100 (Skeleton + Dullahan) | `2.467` | `635.19 ms` / `41.15 ms` / **`47.63 ms`** *(leg `0.52 ms`)* | `585.58 ms` / `40.04 ms` / **`46.11 ms`** *(leg `0.50 ms`)* | `19.221,0 KB` (`18.77 MB`) |
+| Wave 99 (Goblin worst-case) | `3.700` | `935.42 ms` / `61.87 ms` / **`115.16 ms`** *(leg `0.62 ms`)* | `848.00 ms` / `58.62 ms` / **`110.16 ms`** *(leg `0.62 ms`)* | `38.398,1 KB` (`37.50 MB`) |
 
 ##### B. Bottleneck Nyata yang Teridentifikasi & Rencana Optimasi Terbukti
 1. **Per-Entity Deep-Copy Metadata Statis (~10,4 KB/entitas = 37,5 MB pada Wave 99)**:
@@ -889,11 +932,11 @@ Audit grep penuh terhadap `EnemyGroup`, `EnemyGroupEntityAdapter`, `current_hp_p
 
 | Item | M4A — Snapshot & Debug UI | M4B — Late-Game Scaling | M4C — Legacy Safe Cleanup |
 | :--- | :--- | :--- | :--- |
-| **Prasyarat** | Approval developer atas rencana M4 | M4A PASS & disetujui | M4A + M4B PASS & disetujui |
+| **Prasyarat** | Review & izin mulai developer atas kontrak M4A terkunci | M4A PASS, fresh pre-M4B baseline, & izin developer | M4A + M4B PASS & izin developer |
 | **File Eksak** | `game_state_snapshot.gd`, `game_coordinator.gd`, `game_controller.gd`, `prototype_debug_view.gd` | `monster_entity.gd`, `individual_spawn_manifest.gd` *(opsional B2)*, `combat_engine.gd`, `game_coordinator.gd`, `game_state_snapshot.gd` | `game_coordinator.gd`, `game_state_snapshot.gd`, `prototype_debug_view.gd` |
 | **Suite Existing Wajib Hijau** | `44/44` suites (`1.701` tests) + Smoke Playtest | `44/44` suites + M4A + Smoke Playtest | `44/44` suites + M4A + M4B + Smoke Playtest |
 | **Test Baru Wajib** | `tests/test_m4a_snapshot_debug_ui_migration.gd` | `tests/test_m4b_lategame_scaling_benchmark.gd` (`100/300/500/1.000/2.467/3.700`) | `tests/test_m4c_legacy_compatibility_guard.gd` |
-| **Verifikasi Runtime** | Desktop Headless + Manual Debug UI inspection (Wall-only, `FOCUS_TARGET` `entity_id`, Pending Boss, >512 truncation metadata) | Desktop Headless automated benchmark (`100..3.700`) + deterministic parity check *(laptop 4 GB & Android tetap di M5)* | Desktop Headless full regression + lazy adapter verification + Smoke Playtest |
+| **Verifikasi Runtime** | Desktop Headless + Manual Debug UI inspection (≤512 list + full summary, searchable full-population `FOCUS_TARGET` `entity_id`, Wall-only, Pending Boss 1×) | Fresh reproducible pre-M4B & post-M4B Desktop Headless benchmark (`100..3.700`) + deterministic parity *(laptop 4 GB & Android tetap di M5)* | Desktop Headless full regression + lazy adapter verification + Smoke Playtest |
 | **Strategi Rollback** | Revert 1 commit terisolasi M4A | Revert 1 commit terisolasi M4B | Revert 1 commit terisolasi M4C |
 | **Kesulitan (1–10)** | `5 / 10` | `7 / 10` | `4 / 10` |
 | **Risiko Utama** | Regresi UI wireframe/tab visibility atau format telemetry yang dibaca `test_prototype_wireframe_ui` / `test_phase6f` | Kebocoran mutasi shared static profile (melanggar M1 `test_20`–`test_23`) atau perubahan urutan deterministik jika partisi/stagger salah | Memutus caller compatibility lama yang mengasumsikan `snapshot.enemy_groups_data` selalu terisi eager pada tick 0 |
@@ -902,9 +945,9 @@ Audit grep penuh terhadap `EnemyGroup`, `EnemyGroupEntityAdapter`, `current_hp_p
 
 ### 12.8 Keputusan yang Masih Memerlukan Persetujuan Developer
 1. **Status Persetujuan M1–M3 (CLOSED / APPROVED)**: M1, M2, dan M3 telah **disetujui developer** pada commit `dfce87e9882eb05d406538de7bed8f5ae2f72b6f`. Tidak ada perubahan ulang pada baseline M1–M3.
-2. **Persetujuan Rencana Kerja M4 (`M4A → M4B → M4C` pada §12.7)** sebelum implementasi **M4A** dimulai.
-3. **Keputusan Desain M4A — Kebijakan Truncation / Pagination Daftar Entitas di Snapshot UI**: Apakah batas tampilan `monster_entities_data` untuk UI tetap `512` entitas aktif teratas (dengan metadata eksplisit `is_truncated`, `displayed_count`, `total_count` + summary penuh untuk seluruh `3.700` entitas), atau menggunakan batas berbeda / pagination on-demand dari UI debug?
-4. **Keputusan Desain M4B — Staggered Arrival (`Opsi B1` vs `Opsi B2`)**: Apakah M4B dibatasi pada **Opsi B1** (*pure runtime optimization*: flyweight static profile + partisi `active/queued/dead` + dirty snapshot, zero perubahan pacing arrival) terlebih dahulu, atau **Opsi B2** juga mengizinkan jadwal kedatangan bertahap deterministik untuk wave berpopulasi tinggi (mengubah pacing kedatangan tanpa mengubah TB/TC/90-10/jumlah monster/reward)?
+2. **Keputusan Desain M4A — 512-Entity Display Limit & Full-Population `entity_id` Targeting (LOCKED / APPROVED)**: Batas presentasi Debug UI dikunci di maksimal **512** record (`truncation_limit = 512`, `displayed_count = min(total_count, 512)`, `is_truncated = (total_count > 512)`), summary dihitung dari populasi otoritatif penuh, dan `FOCUS_TARGET` tetap mencari/memvalidasi seluruh entitas hidup yang layak menggunakan `entity_id` eksak secara independen dari truncation presentasi (§12.7.1.B).
+3. **Persetujuan Mulai Implementasi M4A**: Menunggu review developer atas dokumentasi M4A yang telah dikunci sebelum memulai implementasi M4A (serta persetujuan bertahap untuk M4B dan M4C).
+4. **Keputusan Desain M4B — Staggered Arrival (`Opsi B1` vs `Opsi B2`)**: Apakah M4B dibatasi pada **Opsi B1** (*pure runtime optimization*: flyweight static profile + partisi `active/queued/dead` + dirty snapshot, zero perubahan pacing arrival) terlebih dahulu, atau **Opsi B2** juga mengizinkan jadwal kedatangan bertahap deterministik untuk wave berpopulasi tinggi (mengubah pacing kedatangan tanpa mengubah TB/TC/90-10/jumlah monster/reward)? *(Sebelum membandingkan hasil M4B, wajib menjalankan fresh reproducible multi-run benchmark pada commit pra-M4B.)*
 5. **Keputusan Desain M4C — Kebijakan Proyeksi Adapter Legacy**: Konfirmasi bahwa `enemy_groups_data` pada jalur battle default boleh diubah menjadi *lazy on-demand* di M4C (tetap 100% tersedia saat diminta caller/test compatibility) sambil mempertahankan kelas `EnemyGroup`/`EnemyArchetype`/`EnemyGroupEntityAdapter` (Kategori E) hingga pasca-M4.
 6. **Konfirmasi Arah Optimasi Visual Non-Gameplay (§12.4)**: Sprite Scaling (Basic vs Elite vs Boss via uji keterbacaan), LOD, Animation Optimization, Viewport Culling, dan penggunaan count indicator hanya sebagai informasi HUD tambahan (diuji di M5).
 7. **Konfirmasi Status Soldier (`DeploymentComposition`)**: Tetap menggunakan model regu agregat untuk saat ini (terpisah dari keputusan monster individual) atau akan direview secara terpisah.
