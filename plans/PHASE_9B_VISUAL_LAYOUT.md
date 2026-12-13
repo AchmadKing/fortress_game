@@ -624,16 +624,19 @@ Apabila hasil profiling menunjukkan beban tinggi pada skenario 300–1.000+ mons
 
 ---
 
-### 12.6 Individual Monster Architecture Migration Plan *(Status: M1 & M2 Hardened; M3 IN PROGRESS — Waiting Developer Review; M4–M5 NOT STARTED)*
+### 12.6 Individual Monster Architecture Migration Plan *(Status: M1–M3 Developer Approved at `dfce87e`; M4 PLANNING — Waiting Developer Plan Approval; M5 NOT STARTED)*
 
 > [!NOTE]
+> **Keputusan Persetujuan Developer (Commit `dfce87e9882eb05d406538de7bed8f5ae2f72b6f`)**:
+> Developer telah menyetujui secara eksplisit **M1 (`MonsterEntity` Foundation)**, **M2 (`IndividualSpawnManifest`)**, dan **M3 (`Individual Monster Combat Integration`)**. Implementasi M1–M3 yang sudah disetujui **tidak ditulis ulang atau diubah** pada tahap persiapan M4.
+>
 > **Status Pelaksanaan Migrasi (Memisahkan `Implemented`, `Automated Test Passed`, `Runtime Verified`, dan `Developer Approved`)**:
 > | Tahap | Ruang Lingkup | Implemented | Automated Test Passed | Runtime Verified | Developer Approved |
 > | :---: | :--- | :---: | :---: | :---: | :---: |
-> | **M1** | Pure-Domain `MonsterEntity` Foundation (`scripts/domain/model/monster_entity.gd`) & Unit Tests (`tests/test_m1_monster_entity_foundation.gd`) | **YES** *(Final audit ownership registry + generation-checked O(1) ownership & M3 individual mechanics)* | **YES (`36/36 PASS`, `0 FAILED`, `0 LEAKS`)** | **YES (Active runtime via M3 CombatEngine & GameCoordinator)** | **NO (Pending Developer Final Review)** |
-> | **M2** | Pure-Domain `IndividualSpawnManifest` & `IndividualSpawnEntry` (`scripts/domain/model/individual_spawn_manifest.gd`, `individual_spawn_entry.gd`) & Unit Tests (`tests/test_m2_individual_spawn_manifest.gd`) | **YES** *(Gate 1 hardened: 16-check entry-by-entry validator, rollback, double-release & GC safety, optional concurrent namespace)* | **YES (`15/15 PASS`, `0 FAILED`, `0 LEAKS`; W99 `3.700` & W100 `2.467` verified)** | **YES (Active runtime via M3 `GameCoordinator.init_phase8d_battlefield()`)** | **NO (Pending Developer Final Review)** |
-> | **M3** | `CombatEngine` & `GameCoordinator` Individual Combat Integration + `EnemyGroupEntityAdapter` (strict Option A) + Wall-only defense HP & capped overkill accounting (`FortressModel`, `CombatEngine`, `GameCoordinator`, `GameStateSnapshot`) + `tests/test_m3_individual_combat_integration.gd` | **YES (`IN PROGRESS` — menunggu review developer)** | **YES (`38/38 PASS`, Full Regression `44/44 suites / 1.701 tests PASS + Smoke ALL PASS`, `0 FAILED`, `0 LEAKS`)** | **YES (Desktop Headless runtime & Smoke Playtest PASS; laptop 4 GB / Android profiling di M5)** | **NO (Waiting Developer Review)** |
-> | **M4** | Snapshot/Debug UI Full Migration, Staggered Arrival / Pooling Optimization & Legacy Cleanup Readiness | **NOT STARTED** | **NO** | **NO** | **NO** |
+> | **M1** | Pure-Domain `MonsterEntity` Foundation (`scripts/domain/model/monster_entity.gd`) & Unit Tests (`tests/test_m1_monster_entity_foundation.gd`) | **YES** *(Final audit ownership registry + generation-checked O(1) ownership & M3 individual mechanics)* | **YES (`36/36 PASS`, `0 FAILED`, `0 LEAKS`)** | **YES (Active runtime via M3 CombatEngine & GameCoordinator)** | **YES** *(Approved at `dfce87e`)* |
+> | **M2** | Pure-Domain `IndividualSpawnManifest` & `IndividualSpawnEntry` (`scripts/domain/model/individual_spawn_manifest.gd`, `individual_spawn_entry.gd`) & Unit Tests (`tests/test_m2_individual_spawn_manifest.gd`) | **YES** *(Gate 1 hardened: 16-check entry-by-entry validator, rollback, double-release & GC safety, optional concurrent namespace)* | **YES (`15/15 PASS`, `0 FAILED`, `0 LEAKS`; W99 `3.700` & W100 `2.467` verified)** | **YES (Active runtime via M3 `GameCoordinator.init_phase8d_battlefield()`)** | **YES** *(Approved at `dfce87e`)* |
+> | **M3** | `CombatEngine` & `GameCoordinator` Individual Combat Integration + `EnemyGroupEntityAdapter` (strict Option A) + Wall-only defense HP & capped overkill accounting (`FortressModel`, `CombatEngine`, `GameCoordinator`, `GameStateSnapshot`) + `tests/test_m3_individual_combat_integration.gd` | **YES** *(Approved baseline at `dfce87e`)* | **YES (`38/38 PASS`, Full Regression `44/44 suites / 1.701 tests PASS + Smoke ALL PASS`, `0 FAILED`, `0 LEAKS`)** | **YES (Desktop Headless runtime & Smoke Playtest PASS; laptop 4 GB / Android profiling di M5)** | **YES** *(Approved at `dfce87e`)* |
+> | **M4** | Snapshot & Debug UI Migration (**M4A**), Late-Game Scaling & Allocation Optimization (**M4B**), Legacy Compatibility Audit & Safe Cleanup (**M4C**) — lihat §12.8 | **NOT STARTED (PLANNING)** | **NO** | **NO** | **NO (Waiting Developer Plan Approval)** |
 > | **M5** | Runtime Profiling (`100–1.000` / W99–W100 pada 4 GB RAM & Android) & Visual Integration Readiness | **NOT STARTED** | **NO** | **NO** | **NO** |
 >
 > **Keputusan Overflow Damage (LOCKED)**: **OPTION A — EXCESS DAMAGE IS DISCARDED** (`actual_damage = min(incoming_damage, target.current_hp)`; kelebihan damage dibuang, tidak diteruskan ke monster lain).
@@ -655,8 +658,8 @@ Apabila hasil profiling menunjukkan beban tinggi pada skenario 300–1.000+ mons
   6. `scripts/presentation/views/prototype_debug_view.gd` — menampilkan daftar `enemy_groups_data` (`quantity`, `current_hp_pool`) & tombol `FOCUS_TARGET` berbasis `group_id`.
   7. `scripts/domain/model/enemy_archetype.gd` — mapper legacy wave → `EnemyGroup` (kompatibilitas test lama).
   8. `scripts/domain/content/wave_content_data.gd` — metadata agregat komposisi wave.
-  9. `scripts/application/controllers/game_controller.gd` — command wrapper yang meneruskan target ID ke coordinator.
-- **Test Suites (10 file, 362 referensi)**: `test_phase8e_content_integration.gd` (92), `test_phase8b_enemy_boss_content.gd` (44), `test_phase8f_balance_verification.gd` (44), `test_phase8d_wave_hidden_stage.gd` (40), `test_phase6a_battlefield_enemy_foundation.gd` (39), `test_battle_flow_correction.gd` (25), `test_phase6e_fortress_damage_casualty.gd` (21), `test_phase6b_simulation_tick_pacing.gd` (6), `test_phase6f_tactical_battle_ui.gd` (6), `test_phase8c_hero_content.gd` (5).
+  9. `scripts/presentation/controllers/game_controller.gd` — command wrapper yang meneruskan target ID ke coordinator (juga mengekspos `get_battle_enemy_groups()` untuk kompatibilitas).
+- **Test Suites (audit terbaru M4C: 21 file — lihat klasifikasi lengkap pada §12.7.3)**: mencakup 18 suite legacy Phase 5–8 (`test_phase8e_content_integration.gd`, `test_phase8b_enemy_boss_content.gd`, `test_phase8f_balance_verification.gd`, `test_phase8d_wave_hidden_stage.gd`, `test_phase6a_battlefield_enemy_foundation.gd`, `test_phase6e_fortress_damage_casualty.gd`, `test_battle_flow_correction.gd`, `test_phase6f_tactical_battle_ui.gd`, `test_phase5_fortress_management.gd`, `test_phase6b_simulation_tick_pacing.gd`, `test_phase6d_battle_commands_engagement.gd`, `test_phase7e_fortress_hero_progression.gd`, `test_phase8c_hero_content.gd`, `test_phase7g_full_verification.gd`, `test_prototype_refinement_v2.gd`, `test_prototype_wireframe_ui.gd`, `test_mathematical_prototype.gd`, `test_phase6c_battle_formation_party.gd`) + 3 suite guard/adapter M1–M3 (`test_m1_monster_entity_foundation.gd`, `test_m2_individual_spawn_manifest.gd`, `test_m3_individual_combat_integration.gd`).
 
 #### 2. Komponen yang Masih Dapat Digunakan (Zero Rewrite)
 - **Seluruh Data Statis & Katalog Phase 8A–8C**: `ContentId`, `MonsterTaxonomy`, `EnemyContentData`, `BossContentData`, `HeroContentData`, `WaveContentData`, `ProgressionStageData`, `ContentRegistry`, `Phase8BMonsterCatalog`, `Phase8CHeroCatalog`.
@@ -664,13 +667,17 @@ Apabila hasil profiling menunjukkan beban tinggi pada skenario 300–1.000+ mons
 - **Sistem Ekonomi, Benteng, Hero & Defender**: `ResourceLedger` (termasuk `settle_classified_battle_loot()`), `FortressModel` (Wall-only HP), `PartyModel` (`MAX_MEMBERS = 3`), `HeroModel`, `DeploymentComposition`, `CommanderCommand`, `GameplayStateMachine`, `BattlefieldZone`, dan `MerchantModel`.
 
 #### 3. Komponen yang Harus Diganti atau Direfaktor
-- **Baru (Implemented di M1 & M2 — Standalone, Menunggu Review/Approval Developer)**:
-  - `scripts/domain/model/monster_entity.gd` (`MonsterEntity` — entitas monster individual murni dengan ownership-token ID registry anti-duplikat & zero-leak, getter-only static data + defensive deep-copy, dan strict deserialization validation) + `tests/test_m1_monster_entity_foundation.gd` (`36/36 PASS`).
-  - `scripts/domain/model/individual_spawn_entry.gd` & `scripts/domain/model/individual_spawn_manifest.gd` (`IndividualSpawnEntry` & `IndividualSpawnManifest` — ekspansi deterministik hasil Phase 8D `WaveGenerator.generate_phase8_wave()` menjadi daftar `MonsterEntity` individual tervalidasi tanpa memodifikasi `WaveGenerator`) + `tests/test_m2_individual_spawn_manifest.gd` (`15/15 PASS`).
-- **Direfaktor (M3–M4 — Belum Dimulai)**: `combat_engine.gd` (loop simulasi per-entitas individual + spatial partitioning + tally kematian aktual), `game_coordinator.gd` (menyimpan daftar/pool `MonsterEntity` aktif & antrean spawn + `pending_boss_entity`), `game_state_snapshot.gd` (menyediakan ringkasan agregat read-only untuk UI + data entitas individual untuk view), `prototype_debug_view.gd` (dan kelak `BattlefieldIsoView`), serta `game_controller.gd` (`FOCUS_TARGET` mendukung target entitas individual).
-- **Dipertahankan Sementara Sebagai Adapter Kompatibilitas**: `enemy_group.gd` & `enemy_archetype.gd` tidak dihapus mendadak agar runtime & test legacy Phase 6–8 tetap berjalan aman selama fase transisi.
+- **Sudah Diimplementasikan & Disetujui Developer (M1–M3, Commit `dfce87e`)**:
+  - `scripts/domain/model/monster_entity.gd` (`MonsterEntity`) + `tests/test_m1_monster_entity_foundation.gd` (`36/36 PASS`).
+  - `scripts/domain/model/individual_spawn_entry.gd` & `scripts/domain/model/individual_spawn_manifest.gd` (`IndividualSpawnEntry` & `IndividualSpawnManifest`) + `tests/test_m2_individual_spawn_manifest.gd` (`15/15 PASS`).
+  - `scripts/simulation/combat_engine.gd` (`step_individual_simulation_tick()`), `scripts/application/coordinators/game_coordinator.gd` (`_battle_monster_entities` + `_battle_pending_boss_entity`), `scripts/domain/model/enemy_group_entity_adapter.gd` (read-through compatibility adapter, strict Option A), `scripts/domain/model/fortress_model.gd` (Wall-only defense HP + capped overkill), & `tests/test_m3_individual_combat_integration.gd` (`38/38 PASS`).
+- **Direncanakan untuk M4 (PLANNING — Menunggu Persetujuan Rencana M4A/M4B/M4C di §12.7)**:
+  - **M4A**: `game_state_snapshot.gd`, `game_coordinator.gd` (detached snapshot contract), `game_controller.gd`, dan `prototype_debug_view.gd` (full individual entity display, Wall-only UI, `FOCUS_TARGET` berbasis `entity_id`).
+  - **M4B**: `monster_entity.gd` (shared immutable static profile flyweight), `combat_engine.gd` & `game_coordinator.gd` (active/queued/dead partitioning & dirty-section snapshot updates).
+  - **M4C**: `game_coordinator.gd`, `game_state_snapshot.gd`, dan `prototype_debug_view.gd` (lazy adapter projection & penghapusan branch UI legacy aman tanpa menghapus kelas kompatibilitas yang masih dipakai suite Phase 5–8).
+- **Dipertahankan Sebagai Lapisan Kompatibilitas (Dilarang Dihapus pada M4)**: `enemy_group.gd`, `enemy_archetype.gd`, dan `enemy_group_entity_adapter.gd` tetap dipertahankan hingga suite test legacy Phase 5–8 selesai dimigrasi/dipensiunkan pasca-M4.
 
-#### 4. Model Data Monster Individual (`MonsterEntity` — Implemented di M1, Menunggu Final Approval Developer)
+#### 4. Model Data Monster Individual (`MonsterEntity` — Implemented & Approved di M1–M3)
 Diimplementasikan sebagai `RefCounted` ringan di `scripts/domain/model/monster_entity.gd` (tanpa node Godot, serializable ketat via `to_dictionary()` / `validate_dictionary()` / `from_dictionary_validated()` / `from_dictionary()` tanpa sanitasi diam-diam, `clone(false)` untuk ID baru, `clone_with_ownership_transfer()` untuk transfer kepemilikan atomik, `release_identity()` untuk retirement aman, validasi invarian termasuk ownership aktif, serta tanpa `quantity`/`current_hp_pool`):
 ```text
 MonsterEntity (Pure Domain Model — Implemented M1 Hardened):
@@ -743,16 +750,162 @@ MonsterEntity (Pure Domain Model — Implemented M1 Hardened):
   5. Full regression seluruh `40+` test suites (`0 FAILED`, `0 LEAKS`) + `test_playtest_smoke.gd` + benchmark profiling `100 / 300 / 500 / 1.000` + Wave 99/100 pada laptop 4 GB RAM & Android.
 
 #### 10. Tahapan Implementasi & Status Terkini
-1. **Tahap M1 — Pure-Domain `MonsterEntity` & Unit Tests** — **`IMPLEMENTED` / `AUTOMATED TESTS PASSED (36/36)` / `RUNTIME VERIFIED: YES (via M3)` / `DEVELOPER APPROVED: NO (Pending Final Review)`**: `scripts/domain/model/monster_entity.gd` + `tests/test_m1_monster_entity_foundation.gd` selesai melewati final audit ownership registry, generation-checked O(1) ownership, dan perluasan mekanik individual M3 (`Option A`, resurrection, Phase 2, aura, Blood Drain, `claim_death_reward_once`).
-2. **Tahap M2 — Hardened `IndividualSpawnManifest` & Unit Tests** — **`IMPLEMENTED` / `AUTOMATED TESTS PASSED (15/15)` / `RUNTIME VERIFIED: YES (via M3)` / `DEVELOPER APPROVED: NO (Pending Final Review)`**: `scripts/domain/model/individual_spawn_entry.gd` + `scripts/domain/model/individual_spawn_manifest.gd` + `tests/test_m2_individual_spawn_manifest.gd` lolos Gate 1 hardening (16 pemeriksaan validator entry-by-entry, rollback kegagalan parsial, double-release & GC cleanup, serta boundary Wave 99 `3.700` Goblin & Wave 100 `2.467` Skeleton + Dullahan) tanpa memodifikasi formula `WaveGenerator`.
-3. **Tahap M3 — `CombatEngine` & `GameCoordinator` Individual Combat Integration** — **`IN PROGRESS` / `AUTOMATED TESTS PASSED (38/38 + 44/44 Full Regression / 1.701 tests + Smoke ALL PASS)` / `RUNTIME VERIFIED: YES (Desktop Headless)` / `DEVELOPER APPROVED: NO (Waiting Developer Review)`**: `CombatEngine.step_individual_simulation_tick()`, `GameCoordinator` (single source of truth `_battle_monster_entities` + `_battle_pending_boss_entity`), `EnemyGroupEntityAdapter` (read-through compatibility boundary tanpa dual HP pool dengan penegakan ketat single-target Option A), konsistensi **Wall-only defense HP** (`FortressModel._wall_hp`/`_wall_max_hp`, `take_wall_damage()` dibatasi `min(calculated_damage, wall_hp_before)`, zona 4/5/6 serang Wall, Game Over berbasis `wall_hp <= 0`, tanpa Gate/Fortress HP terpisah), `GameStateSnapshot` (`wall_hp`, `wall_max_hp`, `monster_entities_summary`, `monster_entities_data`), dan `tests/test_m3_individual_combat_integration.gd` mengimplementasikan **Option A (Excess Damage Discarded)**, seluruh mekanik individual, delayed Boss `≤50%`, Wall HP & Game Over tie-breaker, Pause/1x/2x/4x, reward tepat 1× per final death, serta benchmark Wave 1/10/99/100.
-4. **Tahap M4 — Snapshot/Debug UI Full Migration & Late-Game Scaling Optimization** — **`NOT STARTED`**: Migrasikan UI debug/battle view agar menampilkan entitas individual secara penuh, optimalkan staggered arrival / active pool / shared immutable catalog metadata untuk Wave 99/100 mobile.
-5. **Tahap M5 — Runtime Profiling & Visual Integration Readiness** — **`NOT STARTED`**: Jalankan benchmark `100 / 300 / 500 / 1.000` + Wave 99/100 di laptop 4 GB RAM & perangkat Android untuk menentukan parameter Sprite Scaling, LOD, Animation Optimization, Viewport Culling, dan pooling sebelum produksi penuh aset Phase 9C.
+1. **Tahap M1 — Pure-Domain `MonsterEntity` & Unit Tests** — **`IMPLEMENTED` / `AUTOMATED TESTS PASSED (36/36)` / `RUNTIME VERIFIED: YES (via M3)` / `DEVELOPER APPROVED: YES` (`dfce87e`)**: `scripts/domain/model/monster_entity.gd` + `tests/test_m1_monster_entity_foundation.gd` selesai melewati final audit ownership registry, generation-checked O(1) ownership, dan perluasan mekanik individual M3 (`Option A`, resurrection, Phase 2, aura, Blood Drain, `claim_death_reward_once`).
+2. **Tahap M2 — Hardened `IndividualSpawnManifest` & Unit Tests** — **`IMPLEMENTED` / `AUTOMATED TESTS PASSED (15/15)` / `RUNTIME VERIFIED: YES (via M3)` / `DEVELOPER APPROVED: YES` (`dfce87e`)**: `scripts/domain/model/individual_spawn_entry.gd` + `scripts/domain/model/individual_spawn_manifest.gd` + `tests/test_m2_individual_spawn_manifest.gd` lolos Gate 1 hardening (16 pemeriksaan validator entry-by-entry, rollback kegagalan parsial, double-release & GC cleanup, serta boundary Wave 99 `3.700` Goblin & Wave 100 `2.467` Skeleton + Dullahan) tanpa memodifikasi formula `WaveGenerator`.
+3. **Tahap M3 — `CombatEngine` & `GameCoordinator` Individual Combat Integration** — **`IMPLEMENTED` / `AUTOMATED TESTS PASSED (38/38 + 44/44 Full Regression / 1.701 tests + Smoke ALL PASS)` / `RUNTIME VERIFIED: YES (Desktop Headless)` / `DEVELOPER APPROVED: YES` (`dfce87e`)**: `CombatEngine.step_individual_simulation_tick()`, `GameCoordinator` (single source of truth `_battle_monster_entities` + `_battle_pending_boss_entity`), `EnemyGroupEntityAdapter` (read-through compatibility boundary tanpa dual HP pool dengan penegakan ketat single-target Option A), konsistensi **Wall-only defense HP** (`FortressModel._wall_hp`/`_wall_max_hp`, `take_wall_damage()` dibatasi `min(calculated_damage, wall_hp_before)`, zona 4/5/6 serang Wall, Game Over berbasis `wall_hp <= 0`, tanpa Gate/Fortress HP terpisah), `GameStateSnapshot` (`wall_hp`, `wall_max_hp`, `monster_entities_summary`, `monster_entities_data`), dan `tests/test_m3_individual_combat_integration.gd` mengimplementasikan **Option A (Excess Damage Discarded)**, seluruh mekanik individual, delayed Boss `≤50%`, Wall HP & Game Over tie-breaker, Pause/1x/2x/4x, reward tepat 1× per final death, serta benchmark Wave 1/10/99/100.
+4. **Tahap M4 — Snapshot/Debug UI Full Migration, Late-Game Scaling Optimization & Safe Legacy Cleanup (`M4A` / `M4B` / `M4C`)** — **`NOT STARTED / PLANNING (Waiting Developer Plan Approval)`**: Rencana detail berbasis audit kode penuh diuraikan pada **§12.7**. Tidak ada kode runtime yang diubah sebelum developer menyetujui paket kerja M4A/M4B/M4C.
+5. **Tahap M5 — Runtime Profiling & Visual Integration Readiness** — **`NOT STARTED`**: Jalankan benchmark `100 / 300 / 500 / 1.000 / 2.467 / 3.700` di laptop 4 GB RAM & perangkat Android untuk menentukan parameter Sprite Scaling, LOD, Animation Optimization, Viewport Culling, dan pooling visual/VFX sebelum produksi penuh aset Phase 9C.
 
 ---
 
-### 12.7 Keputusan yang Masih Memerlukan Persetujuan Developer
-1. **Persetujuan atas Individual Monster Architecture Migration Plan (§12.6, Tahap M1–M5)** dan penentuan apakah migrasi kode dieksekusi sebagai gerbang pra-Phase 9C sebelum membangun scene visual `BattlefieldIsoView`.
-2. **Konfirmasi arah optimasi visual tanpa menggabungkan gameplay (§12.4)**: Sprite Scaling (Basic vs Elite vs Boss via uji keterbacaan), LOD, Animation Optimization, Viewport Culling, dan penggunaan count indicator hanya sebagai informasi HUD tambahan.
-3. **Konfirmasi status Soldier (`DeploymentComposition`)**: Tetap menggunakan model regu agregat untuk saat ini (terpisah dari keputusan monster individual) atau akan direview secara terpisah.
-4. **Konfirmasi rencana migrasi target viewport** dari default `1152×648` (yang tidak memadai untuk `zoom = 2.0`) ke kandidat `1280×720` (`canvas_items`, `expand`) saat Phase 9C dibuka.
+### 12.7 M4 Preparation — Audit Findings & Phased Implementation Plan (`M4A` / `M4B` / `M4C`)
+
+> [!IMPORTANT]
+> **Tahap ini adalah AUDIT & PERENCANAAN SAJA (Documentation-Only).**
+> Baseline audit: Commit `dfce87e9882eb05d406538de7bed8f5ae2f72b6f` (`M1`, `M2`, `M3` = `Developer Approved: YES`).
+> Belum ada kode `.gd`, scene `.tscn`, atau `project.godot` yang diubah untuk M4. Implementasi **M4A** baru boleh dimulai setelah developer menyetujui rencana di bawah ini.
+
+#### Dekomposisi & Urutan Eksekusi yang Direkomendasikan: `M4A → M4B → M4C`
+| Subfase | Fokus Utama | Alasan Urutan & Ketergantungan | Estimasi Kesulitan (1–10) |
+| :---: | :--- | :--- | :---: |
+| **M4A** | Snapshot Contract & Debug UI Full Migration | Dikerjakan **pertama** agar `PrototypeDebugView` tidak lagi bergantung pada `enemy_groups_data` (`quantity`/`current_hp_pool`) maupun kartu legacy `GATE`/`FORTRESS`, dan agar telemetri entitas individual + `FOCUS_TARGET` berbasis `entity_id` aktif sebagai observabilitas nyata sebelum optimasi M4B. | **5 / 10** |
+| **M4B** | Late-Game Scaling & Allocation Optimization (`Wave 99/100`) | Dikerjakan **kedua** setelah kontrak snapshot M4A terkunci, sehingga optimasi profil statis bersama (*flyweight*), partisi `active / queued / dead`, dan *dirty-section snapshot* dapat diukur secara jujur terhadap jalur UI/snapshot final tanpa mengubah hasil combat/wave/reward. | **7 / 10** |
+| **M4C** | Legacy Compatibility Audit & Safe Cleanup | Dikerjakan **terakhir** hanya setelah M4A & M4B lulus penuh, sehingga proyeksi adapter eager per-tick dan cabang UI legacy benar-benar sudah tidak punya pemanggil default sebelum dipindahkan ke *lazy on-demand* atau dibersihkan dengan risiko regresi minimal. | **4 / 10** |
+
+---
+
+#### 12.7.1 M4A — Snapshot & Debug UI Migration
+
+##### A. Hasil Audit Kode Aktual (Baseline `dfce87e`)
+1. **`scripts/domain/state/game_state_snapshot.gd` (`L60–75`, `L180–260`) & `scripts/application/coordinators/game_coordinator.gd` (`_update_snapshot`, `L4220–4278`)**:
+   - **Detached / Read-Only**: Sudah aman (berisi `Dictionary` datar primitif, tanpa referensi `MonsterEntity` yang dapat dimutasi dari UI).
+   - **Field yang Masih Kurang**: Entri `monster_entities_data` saat ini belum menyertakan `display_name`, `monster_type`, `movement_domain`, `arrival_delay_ticks`, `at_wall`, serta `lifecycle_status` eksplisit (`"QUEUED" | "ACTIVE" | "PENDING_BOSS" | "DEAD"`).
+   - **Pending Boss Tidak Masuk Daftar Entitas**: `_battle_pending_boss_entity` belum diserialisasi ke `monster_entities_data` (hanya tampil sebagai string `"PENDING"` pada `monster_entities_summary["boss_status"]`).
+   - **Pemotongan Diam-Diam 512 Entitas**: Saat `total_ents > 512`, `_update_snapshot()` memotong daftar hanya ke entitas aktif di zona `1..6` dengan batas keras `512`, **tanpa** menyertakan metadata `is_truncated`, `displayed_count`, dan `total_count` di `monster_entities_summary`.
+   - **Overhead Salin Penuh Setiap Tick**: `_update_snapshot()` membangun ulang baik `monster_entities_data` maupun `enemy_groups_data` lalu memanggil `state_changed.emit(_current_state.clone())` (`duplicate(true)` penuh terhadap `warehouse_data`, `buildings_data`, `merchant_data`, `heroes_data`, dll.) pada **setiap** tick simulasi battle.
+2. **`scripts/presentation/views/prototype_debug_view.gd` (`5.406` baris)**:
+   - **0 Referensi ke Data Individual**: `prototype_debug_view.gd` saat ini memiliki **nol** referensi ke `snapshot.monster_entities_data` maupun `snapshot.monster_entities_summary`.
+   - **4 Fungsi Masih Membaca `enemy_groups_data` (`quantity` & `current_hp_pool`)**:
+     - `_get_zone_status()` (`L4382–4387`) — menghitung status zona dari `quantity` dan `current_hp_pool`.
+     - `_get_zone_details_string()` (`L4417–4436`) — menampilkan format agregat `"%s (x%d, HP %d/%d)"`.
+     - `_refresh_command_target_entity_options()` (`L4498–4515`) — mengisi pilihan `FOCUS_TARGET` hanya dari `content_id` milik `enemy_groups_data` tanpa `entity_id` individual dan tanpa pengurutan deterministik.
+     - `_update_northern_six_zone_battlefield()` (`L5166–5198`) — membangun kartu/chip musuh dari `enemy_groups_data`.
+   - **Churn Node UI Setiap Tick**: Meskipun tidak ada polling `_process()` (bagus — murni event-driven via `_on_state_changed()` di `L1176`), `_on_state_changed()` tetap me-render ulang seluruh tab yang sedang tersembunyi (Benteng, Rakyat, Gudang, Merchant, Debug, Battle) pada setiap tick, dan `_update_northern_six_zone_battlefield()` (`L5148–5161`) memanggil `remove_child()` + `queue_free()` lalu membuat ulang `PanelContainer`/`Label` baru setiap tick.
+   - **Tampilan Legacy `WALL` / `GATE` / `FORTRESS`**: Bar utama sudah menampilkan `WALL | HP: 1000 / 1000`, namun `L3222`, `L4474`, `L4582`, `L4584`, `L4785`, dan `L5134` masih membaca alias legacy `snapshot.fortress_hp` / `f_data["current_hp"]` alih-alih field kanonikal `snapshot.wall_hp` / `f_data["wall_hp"]`; `_get_zone_status()` (`L4374–4410`) masih memisahkan cabang status `GATE` & `FORTRESS`; dan `_refresh_command_target_entity_options()` (`L4490–4495`) masih menawarkan `"FORTRESS"`, `"GATE"`, dan `"WALL"` sebagai 3 opsi terpisah.
+3. **`scripts/presentation/controllers/game_controller.gd` & `scripts/simulation/combat_engine.gd`**:
+   - `CombatEngine._select_defender_target_entity()` (`combat_engine.gd:2284–2296`) **sudah** mendukung pencocokan target `entity_id` individual, `monster_id`, atau `"BOSS"`.
+   - `GameController` (`scripts/presentation/controllers/game_controller.gd:603`) masih mengekspos `get_battle_enemy_groups()` yang mengembalikan referensi adapter; perlu accessor read-only detached (`get_battle_monster_entities_summary()` dan `get_battle_monster_entities_data()`) di M4A.
+
+##### B. Kontrak Detached Snapshot Target (M4A)
+- **`monster_entities_summary` (Dictionary read-only)**:
+  - `total_count`, `alive_count`, `active_count`, `queued_count`, `dead_count`, `displayed_count`, `is_truncated` (`bool`), `truncation_limit` (`int`), `remaining_threat` (`float`), `boss_status` (`"NONE" | "PENDING" | "ACTIVE" | "DEAD"`), `boss_entity_id` (`String`), `counts_by_lane` (`{"LEFT": ..., "CENTER": ..., "RIGHT": ...}`), `counts_by_zone` (`{0..6}`).
+- **`monster_entities_data` (Array of detached primitive Dictionaries)**:
+  - Setiap entri memuat: `entity_id`, `monster_id`, `display_name`, `family_id`, `monster_type`, `monster_class`, `movement_domain`, `is_boss`, `lifecycle_status` (`"QUEUED" | "ACTIVE" | "PENDING_BOSS" | "DEAD"`), `is_alive`, `current_hp`, `max_hp`, `lane`, `tactical_zone`, `approach_distance`, `position_in_lane`, `lateral_offset`, `arrival_delay_ticks`, `at_wall`, `movement_state`, `combat_state`, `target_kind`, `target_id`, `threat_cost`, `revive_count`, `phase_2_active`.
+  - `_battle_pending_boss_entity` (jika ada & belum spawn) disertakan dengan `lifecycle_status = "PENDING_BOSS"` dan `tactical_zone = 0` agar UI dapat menampilkan status Boss tertunda secara konsisten tanpa duplikasi saat berubah ke `"ACTIVE"`.
+  - **Aturan Sort Deterministik**: diurutkan berdasarkan `(lifecycle_rank [ACTIVE=0, PENDING_BOSS=1, QUEUED=2, DEAD=3], lane_order [LEFT=0, CENTER=1, RIGHT=2], -tactical_zone, approach_distance, -position_in_lane, entity_id)` sehingga daftar target & tampilan zona 100% stabil antar tick dan antar seed.
+- **Wall-Only HP Presentation**: seluruh label & bar HP pertahanan di `PrototypeDebugView` membaca `snapshot.wall_hp` / `snapshot.wall_max_hp`; opsi `PROTECT`/`FOCUS_TARGET` hanya menampilkan `WALL` sebagai struktur pertahanan tunggal (tanpa `GATE` atau `FORTRESS` HP terpisah).
+
+##### C. Ruang Lingkup & Kriteria Penerimaan M4A
+- **File yang Diubah**: `scripts/domain/state/game_state_snapshot.gd`, `scripts/application/coordinators/game_coordinator.gd`, `scripts/presentation/controllers/game_controller.gd`, `scripts/presentation/views/prototype_debug_view.gd`.
+- **Test Baru**: `tests/test_m4a_snapshot_debug_ui_migration.gd` — verifikasi detach/immutability snapshot, konsistensi status `QUEUED`/`ACTIVE`/`PENDING_BOSS`/`DEAD`, metadata `is_truncated`/`displayed_count`/`total_count` saat >512 entitas, pengurutan deterministik, `FOCUS_TARGET` ke `entity_id` individual (termasuk fallback saat target mati), serta tampilan Wall-only tanpa HP `GATE`/`FORTRESS` terpisah.
+- **Kriteria Penerimaan**: `PrototypeDebugView` tidak membaca `quantity`/`current_hp_pool` sebagai state otoritatif; tab tersembunyi tidak di-render ulang selama battle tick; seluruh 44/44 suite existing + test M4A + Smoke Playtest PASS dengan `0 FAILED`, `0 LEAKS`.
+- **Strategi Rollback**: Revert atomik 1 commit M4A (tidak menyentuh logika combat/wave/save).
+
+---
+
+#### 12.7.2 M4B — Late-Game Scaling & Allocation Optimization
+
+##### A. Baseline Pengukuran Aktual (Desktop Headless ONLY — Commit `dfce87e`, Godot v4.7.2, Windows)
+> [!WARNING]
+> Angka di bawah ini adalah pengukuran **Desktop Headless saja** (bukan laptop 4 GB RAM dan bukan perangkat Android). Hasil Desktop Headless **tidak boleh** digunakan untuk mengklaim kesiapan mobile/Android. Verifikasi laptop 4 GB & Android tetap menjadi gerbang wajib **M5**.
+
+| Skenario Wave (Baseline `dfce87e`) | Jumlah Entitas | Manifest Gen | Target Selection (All) | Avg Tick (Individual vs Legacy) | Delta Static RAM (`OS.get_static_memory_usage`) |
+| :--- | :---: | :---: | :---: | :---: | :---: |
+| Wave 1 (Goblin) | `185` | `48.20 ms` | `3.25 ms` | `5.59 ms` vs `0.85 ms` | `1.928,5 KB` (`1.88 MB`) |
+| Wave 10 (Skeleton + Dullahan) | `247` | `61.46 ms` | `3.88 ms` | `4.48 ms` vs `0.49 ms` | `2.251,0 KB` (`2.20 MB`) |
+| Wave 100 (Skeleton + Dullahan) | `2.467` | `585.58 ms` | `40.04 ms` | `46.11 ms` vs `0.50 ms` | `19.221,0 KB` (`18.77 MB`) |
+| Wave 99 (Goblin worst-case) | `3.700` | `848.00 ms` | `58.62 ms` | `110.16 ms` vs `0.62 ms` | `38.398,1 KB` (`37.50 MB`) |
+
+##### B. Bottleneck Nyata yang Teridentifikasi & Rencana Optimasi Terbukti
+1. **Per-Entity Deep-Copy Metadata Statis (~10,4 KB/entitas = 37,5 MB pada Wave 99)**:
+   - *Bukti*: `MonsterEntity.initialize_from_enemy_content()` (`monster_entity.gd:709–712`) melakukan deep-copy `_traits`, `_trait_definitions`, `_mechanics_config`, `aura_config`, dan `hp_threshold_buffs` untuk **setiap** instance — padahal Wave 99 hanya memiliki 2 jenis monster (`enemy.goblin`, `enemy.goblin_warlord`).
+   - *Solusi M4B*: Gunakan **shared immutable static profile flyweight** (1 profil statis per `monster_id` di-cache read-only), sementara public getter (`traits`, `trait_definitions`, `mechanics_config`) tetap mengembalikan salinan defensif saat dipanggil — menjaga seluruh kontrak M1 (`test_20`–`test_23`) 100% hijau dengan proyeksi penurunan RAM ~60–75% dan percepatan konstruksi manifest secara signifikan.
+2. **Partisi Entity `Active` / `Queued` / `Dead` di Hot Loop Simulasi**:
+   - *Bukti*: Saat ini `CombatEngine.step_individual_simulation_tick()` memindai seluruh daftar `_battle_monster_entities` termasuk entitas yang sudah `DEAD` atau masih `QUEUED` (`arrival_delay_ticks > 0`).
+   - *Solusi M4B*: Pertahankan partisi deterministik `active_entities`, `queued_entities`, dan `dead_entities` (diperbarui secara terurut di akhir fase movement/death). Entitas `DEAD` dikeluarkan dari hot loop combat sambil tetap tersimpan untuk settlement 1× & telemetri.
+3. **Evaluasi Staggered Arrival vs Runtime Active-Window**:
+   - *Bukti*: `WaveGenerator.generate_phase8_wave()` (`wave_generator.gd:355–367`) saat ini menetapkan `lane_stagger_max_ticks = 1`, sehingga seluruh `3.600` Goblin tiba dalam rentang 0–1 tick dan seluruh `3.700` entitas aktif serentak di tick 0–1.
+   - *Batasan Ketat*: Formula `ThreatBudget = ceil(wave / 5) * 200`, rasio `90% Basic / 10% Elite`, 1 family per wave, Boss kelipatan 10 di luar TB (`≤50%` trigger), Option A, Wall-only HP, dan jumlah monster/reward **tidak boleh berubah**.
+   - *Pilihan Desain (Menunggu Keputusan Developer — lihat §12.8)*:
+     - **Opsi B1 (Pure Runtime Optimization Only — Zero Pacing Change)**: Tidak mengubah `lane_stagger_max_ticks` pada `WaveGenerator`; optimasi difokuskan pada flyweight static profile, partisi `active/queued/dead`, indeks bucket `lane × zone` per-tick tanpa realokasi berulang, dan dirty-section snapshot.
+     - **Opsi B2 (Deterministic Staggered Arrival Schedule)**: Menambahkan jadwal kedatangan bertahap deterministik (staggered spawn cadence) pada `IndividualSpawnManifest` untuk wave berpopulasi tinggi (mengubah pacing kedatangan di Northern Approach tanpa mengubah total monster, TB, TC, 90/10, atau reward).
+4. **Dirty-Section Snapshot Updates pada `STATE_BATTLE`**:
+   - *Bukti*: `_update_snapshot()` saat ini menyalin `warehouse_data`, `buildings_data`, `merchant_data`, `heroes_data`, dan `enemy_groups_data` pada setiap combat tick walau hanya state battle yang berubah.
+   - *Solusi M4B*: Tandai section kotor (*dirty flags*) sehingga selama `STATE_BATTLE`, hanya battle summary/delta & Wall HP yang diperbarui tiap tick; section manajemen non-battle disalin ulang hanya bila dimutasi.
+5. **Evaluasi Jujur Object Pooling untuk `MonsterEntity` (TIDAK Direkomendasikan pada M4B)**:
+   - Wave 99 mengalokasikan entitas **sekali saat inisialisasi wave**, bukan setiap frame; sementara pooling `MonsterEntity` menimbulkan risiko tinggi terhadap ownership token M1, guard `reward_settled`, dan referensi basi (*stale reference*) di test/runtime. Oleh karena itu, **object pooling ditunda untuk sprite/VFX di M5** dan tidak diterapkan pada domain `MonsterEntity` di M4B kecuali hasil profiling pasca-flyweight masih menunjukkan lonjakan GC yang terukur.
+6. **Tanpa Multithreading**: Seluruh simulasi tetap *single-threaded* deterministik di GDScript untuk menjaga reproduksibilitas penuh dan menghindari race condition di perangkat mobile low-end.
+
+##### C. Matriks Benchmark Wajib M4B & M5
+| Skenario Uji | Jumlah Entitas | Metrik Wajib Diukur | Lingkungan M4B (Automated) | Lingkungan M5 (Real Device Gate) |
+| :--- | :---: | :--- | :---: | :---: |
+| Stress Tier 1 | `100` | Gen ms, Tick avg & p99 ms, Target ms, Snapshot ms, Peak/Delta Static RAM (MB), Leak count | Desktop Headless (Godot 4) | Laptop 4 GB RAM + Android Device |
+| Stress Tier 2 | `300` | Gen ms, Tick avg & p99 ms, Target ms, Snapshot ms, Peak/Delta Static RAM (MB), Leak count | Desktop Headless (Godot 4) | Laptop 4 GB RAM + Android Device |
+| Stress Tier 3 | `500` | Gen ms, Tick avg & p99 ms, Target ms, Snapshot ms, Peak/Delta Static RAM (MB), Leak count | Desktop Headless (Godot 4) | Laptop 4 GB RAM + Android Device |
+| Stress Tier 4 | `1.000` | Gen ms, Tick avg & p99 ms, Target ms, Snapshot ms, Peak/Delta Static RAM (MB), Leak count | Desktop Headless (Godot 4) | Laptop 4 GB RAM + Android Device |
+| Wave 100 (Skeleton + Dullahan) | `2.467` | Gen ms, Tick avg & p99 ms, Target ms, Snapshot ms, Peak/Delta Static RAM (MB), Leak count | Desktop Headless (Godot 4) | Laptop 4 GB RAM + Android Device |
+| Wave 99 (Goblin Worst-Case) | `3.700` | Gen ms, Tick avg & p99 ms, Target ms, Snapshot ms, Peak/Delta Static RAM (MB), Leak count | Desktop Headless (Godot 4) | Laptop 4 GB RAM + Android Device |
+
+##### D. Ruang Lingkup & Kriteria Penerimaan M4B
+- **File yang Diubah**: `scripts/domain/model/monster_entity.gd` (shared immutable static profile internal), `scripts/domain/model/individual_spawn_manifest.gd` (jika Opsi B2 disetujui atau optimasi konstruksi), `scripts/simulation/combat_engine.gd` (partisi `active/queued/dead` & cache bucket), `scripts/application/coordinators/game_coordinator.gd` (dirty-section snapshot & manajemen partisi), `scripts/domain/state/game_state_snapshot.gd`.
+- **Test Baru**: `tests/test_m4b_lategame_scaling_benchmark.gd` — paritas deterministik hasil battle/damage/death/reward sebelum vs sesudah optimasi, proteksi immutability static profile flyweight, serta suite benchmark otomatis `100 / 300 / 500 / 1.000 / 2.467 / 3.700` dengan laporan terukur dan `0 LEAKS`.
+- **Kriteria Penerimaan**: Penurunan terukur pada waktu manifest gen, waktu tick rata-rata/p99, dan delta static RAM pada `2.467` & `3.700` entitas di Desktop Headless; 100% paritas hasil combat/wave/reward (termasuk Option A, Boss trigger `≤50%`, Wall-only HP); `44/44` suite existing + M4A + M4B + Smoke PASS (`0 FAILED`, `0 LEAKS`).
+- **Strategi Rollback**: Revert atomik 1 commit M4B (kembali ke baseline M4A tanpa memengaruhi kontrak snapshot/UI).
+
+---
+
+#### 12.7.3 M4C — Legacy Compatibility Audit & Safe Cleanup
+
+##### A. Inventaris & Klasifikasi Referensi Legacy (Audit Penuh Commit `dfce87e`)
+Audit grep penuh terhadap `EnemyGroup`, `EnemyGroupEntityAdapter`, `current_hp_pool`, `max_hp_pool`, `enemy_groups_data`, `group_id`, `gate_hp`, dan `fortress_hp` menemukan **15 runtime scripts** dan **21 test files**, diklasifikasikan ke dalam 5 kategori tegas:
+
+| Kategori | Definisi | File / Komponen (Jumlah Referensi) | Tindakan pada M4C |
+| :---: | :--- | :--- | :--- |
+| **A** | **Still Required for Compatibility** *(diperlukan runtime compatibility / API alias)* | `enemy_group.gd` (58), `combat_engine.gd` (53 — jalur legacy `step_simulation_tick()` & `calculate_classified_battle_rewards()`), `wave_generator.gd` (36 — `build_battle_runtime_context()`), `enemy_archetype.gd` (14), `enemy_group_entity_adapter.gd` (10), `progression_rules.gd` (4), `individual_spawn_entry.gd` (3), `wave_content_data.gd` (2), `fortress_model.gd` (2 — alias `gate_hp`/`current_hp` ke `_wall_hp`), `individual_spawn_manifest.gd` (2), `headless_simulator.gd` (2), `monster_entity.gd` (1 — komentar/guard anti-pool). | **PERTAHANKAN UTUH** — jangan dihapus atau diputus. |
+| **B** | **Presentation-Only Derived Summary** *(hanya proyeksi turunan untuk tampilan)* | `prototype_debug_view.gd` (19 — dimigrasi penuh pada M4A), `game_state_snapshot.gd` (14 — `enemy_groups_data`, `gate_hp`, `fortress_hp`), `game_coordinator.gd` (bagian dari 46 ref: `_rebuild_enemy_group_adapters()`, `_sync_enemy_group_adapters()`, serialisasi `enemy_groups_data`). | **MIGRASI DI M4A**, lalu evaluasi lazy projection di M4C. |
+| **C** | **Test-Only Legacy Contract** *(hanya dikonsumsi suite regresi existing)* | **21 test files**: `test_phase8e` (95), `test_phase6a` (44), `test_phase8b` (44), `test_phase8f` (43), `test_phase8d` (39), `test_phase6e` (38), `test_m3` (37), `test_battle_flow_correction` (26), `test_phase6f` (20), `test_phase5` (11), `test_phase6b` (7), `test_phase6d` (6), `test_phase7e` (5), `test_phase8c` (4), `test_m1` (3), `test_phase7g` (2), `test_prototype_refinement_v2` (2), `test_prototype_wireframe_ui` (2), `test_m2` (1), `test_mathematical_prototype` (1), `test_phase6c` (1). | **PERTAHANKAN 100% HIJAU** — jangan menonaktifkan atau melonggarkan assertion test. |
+| **D** | **Safe Candidate for Cleanup in M4C** *(aman dibersihkan/di-lazy-kan SETELAH M4A + M4B lulus)* | (1) Sinkronisasi eager `_sync_enemy_group_adapters()` & serialisasi `enemy_groups_data` pada setiap tick battle di `game_coordinator.gd` → ubah menjadi **lazy on-demand** hanya saat compatibility caller meminta `get_battle_enemy_groups()` / `enemy_groups_data`. (2) Sisa cabang mati `GATE`/`FORTRESS` pada `_get_zone_status()` dan opsi duplikat `"FORTRESS"`/`"GATE"` di `_refresh_command_target_entity_options()` (`prototype_debug_view.gd`) jika belum tuntas di M4A. (3) Guard verifikasi bahwa tidak ada kode default runtime yang menulis balik ke `EnemyGroup` agregat. | **EKSEKUSI AMAN DI M4C** setelah M4A + M4B PASS. |
+| **E** | **Unsafe to Remove Before Later Migration** *(dilarang dihapus pada M4)* | Penghapusan file/kelas `EnemyGroup`, `EnemyArchetype`, `EnemyGroupEntityAdapter`, jalur legacy `CombatEngine`, `WaveGenerator.build_battle_runtime_context()`, serta alias kompatibilitas `FortressModel.gate_hp`/`current_hp`. | **DILARANG DIHAPUS DI M4** — menunggu rencana pensiun suite legacy pasca-M4 / Phase 9+. |
+
+##### B. Ruang Lingkup & Kriteria Penerimaan M4C
+- **File yang Diubah**: `scripts/application/coordinators/game_coordinator.gd`, `scripts/domain/state/game_state_snapshot.gd`, `scripts/presentation/views/prototype_debug_view.gd` (hanya pembersihan Kategori D).
+- **Test Baru**: `tests/test_m4c_legacy_compatibility_guard.gd` — verifikasi bahwa battle default tidak lagi menjalankan proyeksi eager `EnemyGroup` per tick, pemanggil compatibility (`get_battle_enemy_groups()`, test Phase 6–8) tetap mendapat proyeksi valid secara on-demand, dan tidak ada regresi pada seluruh 21 test suite legacy/M1–M3.
+- **Kriteria Penerimaan**: Zero eager adapter rebuild pada hot tick path; seluruh `44/44` suite existing + M4A + M4B + M4C + Smoke Playtest PASS (`0 FAILED`, `0 LEAKS`).
+- **Strategi Rollback**: Revert atomik 1 commit M4C (mengembalikan sinkronisasi eager adapter tanpa memengaruhi M4A atau M4B).
+
+---
+
+#### 12.7.4 Ringkasan Checklist Implementasi M4 (`M4A → M4B → M4C`)
+
+| Item | M4A — Snapshot & Debug UI | M4B — Late-Game Scaling | M4C — Legacy Safe Cleanup |
+| :--- | :--- | :--- | :--- |
+| **Prasyarat** | Approval developer atas rencana M4 | M4A PASS & disetujui | M4A + M4B PASS & disetujui |
+| **File Eksak** | `game_state_snapshot.gd`, `game_coordinator.gd`, `game_controller.gd`, `prototype_debug_view.gd` | `monster_entity.gd`, `individual_spawn_manifest.gd` *(opsional B2)*, `combat_engine.gd`, `game_coordinator.gd`, `game_state_snapshot.gd` | `game_coordinator.gd`, `game_state_snapshot.gd`, `prototype_debug_view.gd` |
+| **Suite Existing Wajib Hijau** | `44/44` suites (`1.701` tests) + Smoke Playtest | `44/44` suites + M4A + Smoke Playtest | `44/44` suites + M4A + M4B + Smoke Playtest |
+| **Test Baru Wajib** | `tests/test_m4a_snapshot_debug_ui_migration.gd` | `tests/test_m4b_lategame_scaling_benchmark.gd` (`100/300/500/1.000/2.467/3.700`) | `tests/test_m4c_legacy_compatibility_guard.gd` |
+| **Verifikasi Runtime** | Desktop Headless + Manual Debug UI inspection (Wall-only, `FOCUS_TARGET` `entity_id`, Pending Boss, >512 truncation metadata) | Desktop Headless automated benchmark (`100..3.700`) + deterministic parity check *(laptop 4 GB & Android tetap di M5)* | Desktop Headless full regression + lazy adapter verification + Smoke Playtest |
+| **Strategi Rollback** | Revert 1 commit terisolasi M4A | Revert 1 commit terisolasi M4B | Revert 1 commit terisolasi M4C |
+| **Kesulitan (1–10)** | `5 / 10` | `7 / 10` | `4 / 10` |
+| **Risiko Utama** | Regresi UI wireframe/tab visibility atau format telemetry yang dibaca `test_prototype_wireframe_ui` / `test_phase6f` | Kebocoran mutasi shared static profile (melanggar M1 `test_20`–`test_23`) atau perubahan urutan deterministik jika partisi/stagger salah | Memutus caller compatibility lama yang mengasumsikan `snapshot.enemy_groups_data` selalu terisi eager pada tick 0 |
+
+---
+
+### 12.8 Keputusan yang Masih Memerlukan Persetujuan Developer
+1. **Status Persetujuan M1–M3 (CLOSED / APPROVED)**: M1, M2, dan M3 telah **disetujui developer** pada commit `dfce87e9882eb05d406538de7bed8f5ae2f72b6f`. Tidak ada perubahan ulang pada baseline M1–M3.
+2. **Persetujuan Rencana Kerja M4 (`M4A → M4B → M4C` pada §12.7)** sebelum implementasi **M4A** dimulai.
+3. **Keputusan Desain M4A — Kebijakan Truncation / Pagination Daftar Entitas di Snapshot UI**: Apakah batas tampilan `monster_entities_data` untuk UI tetap `512` entitas aktif teratas (dengan metadata eksplisit `is_truncated`, `displayed_count`, `total_count` + summary penuh untuk seluruh `3.700` entitas), atau menggunakan batas berbeda / pagination on-demand dari UI debug?
+4. **Keputusan Desain M4B — Staggered Arrival (`Opsi B1` vs `Opsi B2`)**: Apakah M4B dibatasi pada **Opsi B1** (*pure runtime optimization*: flyweight static profile + partisi `active/queued/dead` + dirty snapshot, zero perubahan pacing arrival) terlebih dahulu, atau **Opsi B2** juga mengizinkan jadwal kedatangan bertahap deterministik untuk wave berpopulasi tinggi (mengubah pacing kedatangan tanpa mengubah TB/TC/90-10/jumlah monster/reward)?
+5. **Keputusan Desain M4C — Kebijakan Proyeksi Adapter Legacy**: Konfirmasi bahwa `enemy_groups_data` pada jalur battle default boleh diubah menjadi *lazy on-demand* di M4C (tetap 100% tersedia saat diminta caller/test compatibility) sambil mempertahankan kelas `EnemyGroup`/`EnemyArchetype`/`EnemyGroupEntityAdapter` (Kategori E) hingga pasca-M4.
+6. **Konfirmasi Arah Optimasi Visual Non-Gameplay (§12.4)**: Sprite Scaling (Basic vs Elite vs Boss via uji keterbacaan), LOD, Animation Optimization, Viewport Culling, dan penggunaan count indicator hanya sebagai informasi HUD tambahan (diuji di M5).
+7. **Konfirmasi Status Soldier (`DeploymentComposition`)**: Tetap menggunakan model regu agregat untuk saat ini (terpisah dari keputusan monster individual) atau akan direview secara terpisah.
+8. **Konfirmasi Rencana Migrasi Target Viewport**: Dari default `1152×648` (yang tidak memadai untuk `zoom = 2.0`) ke kandidat `1280×720` (`canvas_items`, `expand`) saat Phase 9C dibuka.
