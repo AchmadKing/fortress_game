@@ -57,7 +57,7 @@ Tujuan tahap ini adalah membuat proyek mudah dikembangkan, mudah dipahami AI, mu
 - **Fase Aktif & Berikutnya**:
   - `Phase 9 — Visual / UI / Pixel Art Integration`: **IN PROGRESS (Planning & Validation Only)**
     - `Phase 9A — Visual Foundation & Asset Audit`: **APPROVED** (`plans/PHASE_9A_VISUAL_FOUNDATION.md`, `plans/PHASE_9_ASSET_INVENTORY.md`)
-    - `Phase 9B — Visual Layout & Technical Validation`: **IN PROGRESS** (`plans/PHASE_9B_VISUAL_LAYOUT.md` — validasi tata letak Camera B, framing viewport, kepadatan unit, spesifikasi koordinat, serta migrasi arsitektur **Setiap Monster = Entitas Individual**: **M1–M3** `Developer Approved` [`dfce87e`], **M4A** `Developer Approved / CLOSED` [`9627e4f`, Manual Godot Verification PASS — detached snapshot `≤ 512`, full-population exact `entity_id` targeting, 6 tactical zones + separate `OUTER_FIELD`, Wall-only defense HP tanpa kartu `GATE`/`FORTRESS`], **M4B** `Planning / Not Started`, **M4C** & **M5** `Not Started`)
+    - `Phase 9B — Visual Layout & Technical Validation`: **IN PROGRESS** (`plans/PHASE_9B_VISUAL_LAYOUT.md` — validasi tata letak Camera B, framing viewport, kepadatan unit, spesifikasi koordinat, serta migrasi arsitektur **Setiap Monster = Entitas Individual**: **M1–M3** `Developer Approved` [`dfce87e`], **M4A** `Developer Approved / CLOSED` [`9627e4f`, Manual Godot Verification PASS — detached snapshot `≤ 512`, full-population exact `entity_id` targeting, 6 tactical zones + separate `OUTER_FIELD`, Wall-only defense HP tanpa kartu `GATE`/`FORTRESS`], **M4B** `Planning / Not Started`, **M4C** & **M5** `Not Started`; desain **Free 2D Movement & Pathfinding Architecture** dalam `plans/PHASE_9B_MOVEMENT_ARCHITECTURE.md` berstatus *Design & Audit Draft — Waiting Review*)
     - `Phase 9C dan seterusnya`: **LOCKED / NOT STARTED**
   - `Phase 10 — Save/Load, Mobile Optimization & Polish`: **LOCKED**
 
@@ -71,6 +71,7 @@ Rincian perencanaan dan aturan proyek dapat dilihat pada:
 - [Fondasi Visual Phase 9A (APPROVED)](plans/PHASE_9A_VISUAL_FOUNDATION.md)
 - [Inventaris Aset Phase 9 (APPROVED)](plans/PHASE_9_ASSET_INVENTORY.md)
 - [Validasi Layout & Teknis Phase 9B (IN PROGRESS)](plans/PHASE_9B_VISUAL_LAYOUT.md)
+- [Arsitektur Free Movement & Pathfinding Phase 9B (DESIGN DRAFT)](plans/PHASE_9B_MOVEMENT_ARCHITECTURE.md)
 - [Rencana Arsitektur Phase 8 (Content Implementation)](plans/PHASE_8.md)
 - [Rencana Arsitektur Phase 7 (Ekonomi & Progresi)](plans/PHASE_7_ECONOMY_PROGRESSION_PLAN.md)
 - [Rencana Arsitektur Phase 6 (Tactical Battle)](plans/PHASE_6_TACTICAL_BATTLE_PLAN.md)

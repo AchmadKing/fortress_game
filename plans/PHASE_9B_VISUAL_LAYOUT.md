@@ -84,10 +84,10 @@ Skala **Projected World Coordinates** (`world_x`, `world_y` — koordinat 2D pra
   - Boss Dullahan muncul di Approach sesuai `boss_lane` otoritatif Phase 8D (`LEFT`, `CENTER`, atau `RIGHT`).
   - Setiap zona direpresentasikan pada grid tile diamond 64×32 (proyeksi isometrik 2:1); kotak di atas
     menunjukkan batas alur logis 3 lane × 2 row tanpa menggeser centerline vertikal tiap lane.
-  - Tidak ada jalur lintas-lane (no cross-lane crossing):
-      LEFT   : Approach L → Zone 1 → Zone 4 → Wall
-      CENTER : Approach C → Zone 2 → Zone 5 → Wall
-      RIGHT  : Approach R → Zone 3 → Zone 6 → Wall
+  - [SUPERSEDED — Movement Direction] Asumsi lama "no cross-lane crossing" di bawah ini DIGANTIKAN oleh
+    keputusan desain baru Free 2D Movement & Global Path-Distance Targeting (lihat plans/PHASE_9B_MOVEMENT_ARCHITECTURE.md).
+    Layout 6 zona (FRONT-L/C/R, REAR-L/C/R), OUTER_FIELD, Camera B, dan Wall-only HP tetap DIPERTAHANKAN UTUH:
+      (Legacy M3 rails) LEFT: Approach L -> Zone 1 -> Zone 4 -> Wall | CENTER: Approach C -> Zone 2 -> Zone 5 -> Wall | RIGHT: Approach R -> Zone 3 -> Zone 6 -> Wall
 ```
 
 ### 3.2 Diagram Alur Lane & Pemetaan Layer (Mermaid)
@@ -318,8 +318,11 @@ Setiap entitas dihitung dari `zone_center_world + sub_slot_offset` (piksel *Proj
 | **Enemy — Boss (`Dullahan`)** | Eksklusif pada `boss_lane` otoritatif | `(0, -10)` | **Boss Center Reservation** hanya pada zona di lane tempat Boss berada (`LEFT`, `CENTER`, atau `RIGHT`); entitas pengiring individual di zona tersebut bergeser ke sayap koridor `|dx| ∈ [24, 52] px`. |
 | **Enemy — Air (`Bat`, `Bloodwing` Individual)** | Ground Shadow / Sprite Visual | Shadow di `(entity_world_x, entity_world_y)`, Sprite di `(entity_world_x, entity_world_y - 14)` | Setiap entitas udara memiliki bayangan tanah terkunci di koordinat kaki logisnya agar identitas lane & zona tidak ambigu. |
 
-### 7.4 Enemy Movement Presentation (`NORTH → SOUTH`)
-- **Intended Final Architecture (Target — Pasca Migrasi §12.6)**: Setiap **entitas monster individual (`MonsterEntity`)** menyimpan dan memperbarui `lane`, `arrival_delay_ticks`, `approach_distance` / `position_in_lane`, `tactical_zone`, `movement_state`, dan `at_wall` sendiri pada lane otoritatifnya (`LEFT`, `CENTER`, atau `RIGHT` — termasuk `boss_lane` otoritatif untuk `Dullahan`, tidak pernah memotong lane):
+### 7.4 Enemy Movement Presentation (`NORTH → SOUTH`) *(Sebagian Superseded oleh [plans/PHASE_9B_MOVEMENT_ARCHITECTURE.md](file:///d:/fortress_game/plans/PHASE_9B_MOVEMENT_ARCHITECTURE.md))*
+> [!NOTE]
+> **Pembaruan Arah Pergerakan (Superseded Notice)**: Asumsi lama pada bagian ini bahwa monster terkunci pada lane asal (*"tidak pernah memotong lane"*) dan melompat antar titik zona diskret telah **digantikan** oleh rancangan **Free 2D Continuous Movement (WU) + Pathfinding + Frame-Rate Interpolation** pada [plans/PHASE_9B_MOVEMENT_ARCHITECTURE.md](file:///d:/fortress_game/plans/PHASE_9B_MOVEMENT_ARCHITECTURE.md). Tata letak 6 zona, `OUTER_FIELD`, Camera B, dan Wall-only HP tetap berlaku penuh.
+
+- **Historical M3–M4A Baseline (Discrete Lane Presentation)**: Setiap **entitas monster individual (`MonsterEntity`)** saat ini menyimpan `lane`, `arrival_delay_ticks`, `approach_distance` / `position_in_lane`, `tactical_zone`, `movement_state`, dan `at_wall` pada lane otoritatifnya (`LEFT`, `CENTER`, atau `RIGHT`):
   1. `tactical_zone == 0` (`OUTER_FIELD`):
      - `arrival_delay_ticks > 0` → masih dalam antrean kedatangan (belum tampil di papan, tetapi jadwal kedatangan otoritatif tetap berjalan).
      - `approach_distance == 2` (`FAR`) → `dy ≈ 0.35` (`world_y ≈ 11.2`) + offset mikro individual dalam koridor lane.
@@ -537,9 +540,9 @@ Contoh konseptual (100 Goblin pada sebuah wave/lane):
 ```
 - **Optimasi Penyimpanan & Inisialisasi yang Diizinkan**: `WaveGenerator` diperbolehkan menyimpan jadwal spawn secara ringkas (*compact spawn schedule / lazy instantiation* + *object pooling*) agar RAM tetap hemat pada Wave 99 (`3.700` entitas), **selama setiap monster yang diinisialisasi ke dalam simulasi memiliki Unique ID dan state gameplay individual yang utuh**.
 
-#### B. Aturan Target Combat Individual (Tanpa Mengubah Aturan Targeting, 6 Zona, atau Wall)
-1. **Pergerakan Individual per Lane**: Setiap monster bergerak `NORTH → SOUTH` sesuai `lane` masing-masing (`LEFT`, `CENTER`, `RIGHT`) dari Northern Approach menuju Front Row → Rear Row → Wall tanpa berpindah lane.
-2. **Targeting Otoritatif Individual**: Setiap monster mencari targetnya sendiri berdasarkan aturan targeting Phase 8B/6E yang sudah berlaku (unit defender terdekat di lane-nya; jika lane kosong, lanjut menyerang Wall).
+#### B. Aturan Target Combat Individual *(Catatan: Aturan #1 & #2 tentang fixed-lane telah **SUPERSEDED** oleh Free 2D Movement & Global Path-Distance Targeting di [plans/PHASE_9B_MOVEMENT_ARCHITECTURE.md](file:///d:/fortress_game/plans/PHASE_9B_MOVEMENT_ARCHITECTURE.md); aturan #3–#7 tetap berlaku penuh)*
+1. **Pergerakan Individual per Lane *(Superseded — lihat `PHASE_9B_MOVEMENT_ARCHITECTURE.md` §2.2 & §5–§6)***: Pada baseline M3–M4A, monster bergerak `NORTH → SOUTH` terkunci di lane masing-masing. Pada rancangan target baru, monster bergerak 2D bebas berbasis World Unit (`WU`) lintas 6 zona tanpa terkunci lane.
+2. **Targeting Otoritatif Individual *(Superseded — lihat `PHASE_9B_MOVEMENT_ARCHITECTURE.md` §2.3 & §7–§9)***: Pada baseline M3–M4A, monster mencari defender terdekat pada lane-nya saja. Pada rancangan target baru, monster membandingkan traversable path distance ke seluruh Soldier/Hero hidup lintas zona vs Wall (tanpa batas jarak aggro, seeded random tie-break, dan target reset saat `RETREAT`).
 3. **Isolasi Damage & HP Individual**: Damage dari serangan diterapkan langsung ke `current_hp` monster target yang diserang (setelah mitigasi `DEF`/`MDEF` monster tersebut). **HP monster lain tidak ikut berubah akibat serangan single-target tersebut** *(tidak ada shared HP pool spillover)*.
 4. **Kematian Individual**: Monster mati tepat ketika `current_hp <= 0` individual (dengan pengecualian mekanik resurrect eksplisit milik entitas tersebut: `Skeleton Knight` 100%/70% maks 3 kills, `Dullahan` 1× 50% Max HP). **Kematian satu monster tidak otomatis membunuh monster lain.**
 5. **Reward dari Kematian Aktual**: `Monster Core` (`BASIC`/`ELITE`/`BOSS`) dan `Monster Material` per-ID diberikan tepat berdasarkan monster individual yang benar-benar mati (dijaga guard `reward_settled` 1× per entitas).
@@ -723,10 +726,10 @@ MonsterEntity (Pure Domain Model — Implemented M1 Hardened):
   - `Bloodwing Bat`: menyembuhkan `entity.current_hp` sebesar 100% dari *actual post-mitigation damage* yang diberikan **oleh entitas Bloodwing Bat itu sendiri** (termasuk ke Wall).
   - `Dullahan`: spawn tertunda saat `sum(threat_cost entitas reguler alive + queued) <= 50% * initial_regular_tb`; Phase 2 saat HP `< 50%`; resurrect 1× ke `50% Max HP`; Skeleton Aura `+10% DEF` ke entitas family `skeleton`.
 
-#### 7. Integrasi dengan Targeting dan Movement
-- Setiap `MonsterEntity` yang `is_alive == true` dan `arrival_delay_ticks == 0` menjalankan langkah gerak `NORTH → SOUTH` sesuai `move_speed_ticks` miliknya pada `lane`-nya sendiri.
-- Pemilihan target menggunakan *efficient target lookup* per lane (`LEFT / CENTER / RIGHT`): cari defender di zona monster saat ini → bila kosong lanjut ke selatan (Front → Rear → Wall) mengikuti aturan Phase 8B/6E.
-- `FOCUS_TARGET` diarahkan ke `entity_id` tertentu (atau fallback prioritas deterministik ke entitas aktif terdepan pada kelas/lane yang dipilih bila target sudah mati).
+#### 7. Integrasi dengan Targeting dan Movement *(Baseline M3–M4A; Arah Target Berikutnya **SUPERSEDED** oleh [plans/PHASE_9B_MOVEMENT_ARCHITECTURE.md](file:///d:/fortress_game/plans/PHASE_9B_MOVEMENT_ARCHITECTURE.md))*
+- *(Baseline M3–M4A saat ini)*: Setiap `MonsterEntity` yang `is_alive == true` dan `arrival_delay_ticks == 0` menjalankan langkah gerak diskret `NORTH → SOUTH` sesuai `move_speed_ticks` pada `lane`-nya sendiri, dengan target lookup per lane (`Front → Rear → Wall`).
+- *(Rancangan Target Disetujui — Belum Diimplementasikan)*: Digantikan oleh gerak 2D bebas kontinu dalam World Unit (`WU/s`), pathfinding shared-grid target-centric flow field, pemilihan target global berdasarkan traversable path distance (tanpa batas jarak aggro), seeded random tie-break, dan reset target + disengagement saat `RETREAT` ([plans/PHASE_9B_MOVEMENT_ARCHITECTURE.md](file:///d:/fortress_game/plans/PHASE_9B_MOVEMENT_ARCHITECTURE.md)).
+- `FOCUS_TARGET` diarahkan ke `entity_id` tertentu pada populasi penuh (kontrak M4A tetap utuh).
 
 #### 8. Integrasi dengan Death, Reward, Monster Core, dan Monster Materials
 - Saat `entity.current_hp <= 0` dan entitas tidak memicu resurrect:
