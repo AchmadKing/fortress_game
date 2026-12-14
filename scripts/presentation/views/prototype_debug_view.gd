@@ -201,6 +201,27 @@ var _lbl_cmd_feedback: Label
 var _lbl_party1_summary: Label
 var _lbl_casualties_summary: Label
 var _lbl_fortress_battle_status: Label
+var _bar_debug_wall_hp: ProgressBar
+
+# M4A Six-Zone Debug Battlefield Constants (3 lanes x 2 rows + OUTER_FIELD approach; Wall is separate HP bar)
+const DEBUG_TACTICAL_ZONE_IDS: Array[String] = [
+	"FRONT-L", "FRONT-C", "FRONT-R",
+	"REAR-L", "REAR-C", "REAR-R"
+]
+const DEBUG_MAP_ZONE_IDS: Array[String] = [
+	"OUTER_FIELD",
+	"FRONT-L", "FRONT-C", "FRONT-R",
+	"REAR-L", "REAR-C", "REAR-R"
+]
+const DEBUG_TACTICAL_ZONE_INDEX_MAP: Dictionary = {
+	"OUTER_FIELD": 0,
+	"FRONT-L": 1,
+	"FRONT-C": 2,
+	"FRONT-R": 3,
+	"REAR-L": 4,
+	"REAR-C": 5,
+	"REAR-R": 6
+}
 
 # M4A Individual Monster Presentation & Full-Population Exact-ID Search Controls
 var _lbl_monster_entities_summary: Label
@@ -4213,7 +4234,7 @@ func _build_tactical_battle_ui() -> void:
 
 	main_vbox.add_child(HSeparator.new())
 
-	# --- 4. RAW 7-ZONE & TECHNICAL BATTLE TELEMETRY (ISOLATED INSIDE DEBUG PAGE) ---
+	# --- 4. SIX-ZONE DEBUG BATTLEFIELD & TECHNICAL TELEMETRY (ISOLATED INSIDE DEBUG PAGE) ---
 	_zone_panels.clear()
 	_zone_labels.clear()
 	_zone_status_labels.clear()
@@ -4243,17 +4264,38 @@ func _build_tactical_battle_ui() -> void:
 		battlefield_map.name = "BattlefieldMapContainer"
 		_debug_raw_zones_container.add_child(battlefield_map)
 
+		# Enemy Approach Area (North, outside the 6 tactical zones)
 		battlefield_map.add_child(_create_zone_card("OUTER_FIELD"))
-		var mid_row := HBoxContainer.new()
-		battlefield_map.add_child(mid_row)
-		mid_row.add_child(_create_zone_card("LEFT_FLANK"))
-		mid_row.add_child(_create_zone_card("CENTER_APPROACH"))
-		mid_row.add_child(_create_zone_card("RIGHT_FLANK"))
-		var def_row := HBoxContainer.new()
-		battlefield_map.add_child(def_row)
-		def_row.add_child(_create_zone_card("WALL"))
-		def_row.add_child(_create_zone_card("GATE"))
-		battlefield_map.add_child(_create_zone_card("FORTRESS"))
+
+		# Front Row: Zones 1-3 (FRONT-L, FRONT-C, FRONT-R)
+		var front_row := HBoxContainer.new()
+		front_row.name = "DebugFrontRowHBox"
+		battlefield_map.add_child(front_row)
+		front_row.add_child(_create_zone_card("FRONT-L"))
+		front_row.add_child(_create_zone_card("FRONT-C"))
+		front_row.add_child(_create_zone_card("FRONT-R"))
+
+		# Rear Row: Zones 4-6 (REAR-L, REAR-C, REAR-R)
+		var rear_row := HBoxContainer.new()
+		rear_row.name = "DebugRearRowHBox"
+		battlefield_map.add_child(rear_row)
+		rear_row.add_child(_create_zone_card("REAR-L"))
+		rear_row.add_child(_create_zone_card("REAR-C"))
+		rear_row.add_child(_create_zone_card("REAR-R"))
+
+		# Separate Wall Defense HP Bar (single HP-bearing defense object; NOT a tactical zone card)
+		var debug_wall_panel := PanelContainer.new()
+		debug_wall_panel.name = "DebugWallDefenseBarPanel"
+		battlefield_map.add_child(debug_wall_panel)
+		var debug_wall_vbox := VBoxContainer.new()
+		debug_wall_panel.add_child(debug_wall_vbox)
+		_bar_debug_wall_hp = ProgressBar.new()
+		_bar_debug_wall_hp.name = "DebugWallHpBar"
+		_bar_debug_wall_hp.min_value = 0
+		_bar_debug_wall_hp.max_value = 1000
+		_bar_debug_wall_hp.value = 1000
+		_bar_debug_wall_hp.custom_minimum_size = Vector2(0, 22)
+		debug_wall_vbox.add_child(_bar_debug_wall_hp)
 
 		_lbl_party1_summary = Label.new()
 		_lbl_party1_summary.name = "LblParty1Summary"
@@ -4477,22 +4519,45 @@ func _create_zone_card(zone_id: String) -> PanelContainer:
 	return card
 
 
-func _entity_tactical_zone_to_canonical_zone(tz: int) -> String:
+func _tactical_zone_to_debug_zone_id(tz: int) -> String:
 	match tz:
 		1:
-			return "LEFT_FLANK"
+			return "FRONT-L"
 		2:
-			return "CENTER_APPROACH"
+			return "FRONT-C"
 		3:
-			return "RIGHT_FLANK"
+			return "FRONT-R"
 		4:
-			return "WALL"
+			return "REAR-L"
 		5:
-			return "GATE"
+			return "REAR-C"
 		6:
-			return "WALL"
+			return "REAR-R"
 		_:
 			return "OUTER_FIELD"
+
+
+func _debug_zone_id_to_tactical_zone(zone_id: String) -> int:
+	return int(DEBUG_TACTICAL_ZONE_INDEX_MAP.get(zone_id.strip_edges().to_upper(), -1))
+
+
+func _resolve_friendly_debug_zone_id(unit_dict: Dictionary, fallback_lane: String = "CENTER") -> String:
+	var dom_z: String = str(unit_dict.get("current_zone", unit_dict.get("zone", ""))).strip_edges().to_upper()
+	if dom_z == "OUTER_FIELD":
+		return "OUTER_FIELD"
+	var mapped_tz: int = _map_domain_zone_to_northern_zone(dom_z, fallback_lane)
+	if unit_dict.has("tactical_zone"):
+		var raw_tz: int = int(unit_dict.get("tactical_zone", mapped_tz))
+		if raw_tz >= 1 and raw_tz <= 6:
+			if dom_z.is_empty():
+				return _tactical_zone_to_debug_zone_id(raw_tz)
+			if dom_z == "WALL" and raw_tz in [4, 6]:
+				return _tactical_zone_to_debug_zone_id(raw_tz)
+			if mapped_tz == raw_tz:
+				return _tactical_zone_to_debug_zone_id(raw_tz)
+	if mapped_tz >= 1 and mapped_tz <= 6:
+		return _tactical_zone_to_debug_zone_id(mapped_tz)
+	return "OUTER_FIELD"
 
 
 func _is_individual_snapshot_active(snapshot: GameStateSnapshot) -> bool:
@@ -4502,57 +4567,44 @@ func _is_individual_snapshot_active(snapshot: GameStateSnapshot) -> bool:
 
 
 func _get_zone_status(zone_id: String, snapshot: GameStateSnapshot) -> String:
-	# Wall-only HP authority: gunakan hanya snapshot.wall_hp / snapshot.wall_max_hp (tanpa Gate/Fortress HP terpisah)
-	if snapshot.wall_hp <= 0:
-		if zone_id == "WALL" or zone_id == "GATE":
-			return "[BREACHED]"
-		if zone_id == "FORTRESS":
-			return "[DESTROYED]"
+	var target_tz: int = _debug_zone_id_to_tactical_zone(zone_id)
+	if target_tz < 0:
+		return "[EMPTY]"
 
 	var enemy_count: int = 0
 	if _is_individual_snapshot_active(snapshot):
 		var counts_z: Dictionary = snapshot.monster_entities_summary.get("counts_by_zone", {})
 		if not counts_z.is_empty():
-			match zone_id:
-				"OUTER_FIELD":
-					enemy_count = int(counts_z.get(0, counts_z.get("0", 0)))
-				"LEFT_FLANK":
-					enemy_count = int(counts_z.get(1, counts_z.get("1", 0)))
-				"CENTER_APPROACH":
-					enemy_count = int(counts_z.get(2, counts_z.get("2", 0)))
-				"RIGHT_FLANK":
-					enemy_count = int(counts_z.get(3, counts_z.get("3", 0)))
-				"WALL":
-					enemy_count = int(counts_z.get(4, counts_z.get("4", 0))) + int(counts_z.get(6, counts_z.get("6", 0)))
-				"GATE":
-					enemy_count = int(counts_z.get(5, counts_z.get("5", 0)))
-				_:
-					enemy_count = 0
+			enemy_count = int(counts_z.get(target_tz, counts_z.get(str(target_tz), 0)))
 		else:
 			for rec in snapshot.monster_entities_data:
 				if not (rec is Dictionary):
 					continue
 				if str(rec.get("lifecycle_status", "DEAD")) == "DEAD" or not bool(rec.get("is_alive", false)):
 					continue
-				var tz_r: int = int(rec.get("tactical_zone", 0))
-				if _entity_tactical_zone_to_canonical_zone(tz_r) == zone_id:
+				if int(rec.get("tactical_zone", 0)) == target_tz:
 					enemy_count += 1
 	else:
 		# Fallback hanya untuk fixture legacy non-individual (ketika monster_entities_data kosong)
 		for eg in snapshot.enemy_groups_data:
-			var z_eg: String = str(eg.get("current_zone", ""))
 			var q_eg: int = int(eg.get("quantity", eg.get("count", 0)))
 			var hp_eg: int = int(eg.get("current_hp_pool", 0))
-			if z_eg == zone_id and q_eg > 0 and hp_eg > 0:
+			if q_eg <= 0 or hp_eg <= 0:
+				continue
+			var eg_dom_z: String = str(eg.get("current_zone", "OUTER_FIELD"))
+			var eg_lane: String = str(eg.get("lane", "CENTER")).strip_edges().to_upper()
+			var eg_tz: int = int(eg.get("tactical_zone", _map_domain_zone_to_northern_zone(eg_dom_z, eg_lane)))
+			if eg_dom_z == "OUTER_FIELD":
+				eg_tz = 0
+			if eg_tz == target_tz:
 				enemy_count += q_eg
 
 	var friendly_count: int = 0
-	if str(snapshot.battle_party_data.get("current_zone", "")) == zone_id:
+	if not snapshot.battle_party_data.is_empty() and _resolve_friendly_debug_zone_id(snapshot.battle_party_data, "CENTER") == zone_id:
 		friendly_count += int(snapshot.battle_party_data.get("soldiers_count", 0)) + snapshot.battle_party_data.get("member_hero_ids", []).size()
 
 	for dep in snapshot.battle_deployments_data:
-		var dep_z: String = str(dep.get("current_zone", dep.get("zone", "")))
-		if dep_z == zone_id and int(dep.get("count", 0)) > 0:
+		if int(dep.get("count", 0)) > 0 and _resolve_friendly_debug_zone_id(dep, "LEFT") == zone_id:
 			friendly_count += int(dep.get("count", 0))
 
 	if enemy_count > 0 and friendly_count > 0:
@@ -4562,13 +4614,11 @@ func _get_zone_status(zone_id: String, snapshot: GameStateSnapshot) -> String:
 	if enemy_count == 0 and friendly_count > 0:
 		return "[FRIENDLY]"
 
-	if zone_id == "WALL" and snapshot.wall_hp < snapshot.wall_max_hp:
-		return "[DAMAGED]"
-
 	return "[EMPTY]"
 
 
 func _get_zone_details_string(zone_id: String, snapshot: GameStateSnapshot) -> String:
+	var target_tz: int = _debug_zone_id_to_tactical_zone(zone_id)
 	var enemy_strs: Array[String] = []
 	if _is_individual_snapshot_active(snapshot):
 		var zone_matches: Array[Dictionary] = []
@@ -4579,7 +4629,7 @@ func _get_zone_details_string(zone_id: String, snapshot: GameStateSnapshot) -> S
 			if l_status == "DEAD" or not bool(rec.get("is_alive", false)):
 				continue
 			var tz_r: int = int(rec.get("tactical_zone", 0))
-			if _entity_tactical_zone_to_canonical_zone(tz_r) == zone_id:
+			if tz_r == target_tz:
 				zone_matches.append(rec as Dictionary)
 
 		var shown_here: int = mini(zone_matches.size(), MAX_ZONE_DETAIL_ENTITIES)
@@ -4600,29 +4650,23 @@ func _get_zone_details_string(zone_id: String, snapshot: GameStateSnapshot) -> S
 
 		var counts_z: Dictionary = snapshot.monster_entities_summary.get("counts_by_zone", {})
 		var auth_zone_total: int = zone_matches.size()
-		if not counts_z.is_empty():
-			match zone_id:
-				"OUTER_FIELD":
-					auth_zone_total = int(counts_z.get(0, counts_z.get("0", zone_matches.size())))
-				"LEFT_FLANK":
-					auth_zone_total = int(counts_z.get(1, counts_z.get("1", zone_matches.size())))
-				"CENTER_APPROACH":
-					auth_zone_total = int(counts_z.get(2, counts_z.get("2", zone_matches.size())))
-				"RIGHT_FLANK":
-					auth_zone_total = int(counts_z.get(3, counts_z.get("3", zone_matches.size())))
-				"WALL":
-					auth_zone_total = int(counts_z.get(4, counts_z.get("4", 0))) + int(counts_z.get(6, counts_z.get("6", 0)))
-				"GATE":
-					auth_zone_total = int(counts_z.get(5, counts_z.get("5", zone_matches.size())))
+		if not counts_z.is_empty() and target_tz >= 0:
+			auth_zone_total = maxi(zone_matches.size(), int(counts_z.get(target_tz, counts_z.get(str(target_tz), zone_matches.size()))))
 		if auth_zone_total > shown_here:
 			enemy_strs.append("+%d monster lainnya (total %d di zona ini)" % [auth_zone_total - shown_here, auth_zone_total])
 	else:
 		# Fallback hanya untuk fixture legacy non-individual
 		for eg in snapshot.enemy_groups_data:
-			var z_eg: String = str(eg.get("current_zone", ""))
 			var q_eg: int = int(eg.get("quantity", eg.get("count", 0)))
 			var hp_eg: int = int(eg.get("current_hp_pool", 0))
-			if z_eg == zone_id and q_eg > 0 and hp_eg > 0:
+			if q_eg <= 0 or hp_eg <= 0:
+				continue
+			var eg_dom_z: String = str(eg.get("current_zone", "OUTER_FIELD"))
+			var eg_lane: String = str(eg.get("lane", "CENTER")).strip_edges().to_upper()
+			var eg_tz: int = int(eg.get("tactical_zone", _map_domain_zone_to_northern_zone(eg_dom_z, eg_lane)))
+			if eg_dom_z == "OUTER_FIELD":
+				eg_tz = 0
+			if eg_tz == target_tz:
 				var arch: String = str(eg.get("enemy_type", eg.get("archetype", "ENEMY")))
 				var cur_hp: int = hp_eg
 				var max_hp: int = int(eg.get("max_hp_pool", cur_hp))
@@ -4639,7 +4683,7 @@ func _get_zone_details_string(zone_id: String, snapshot: GameStateSnapshot) -> S
 				enemy_strs.append("%s (x%d, HP %d/%d %s)" % [arch, q_eg, cur_hp, max_hp, tag_str.strip_edges()])
 
 	var friendly_strs: Array[String] = []
-	if str(snapshot.battle_party_data.get("current_zone", "")) == zone_id:
+	if not snapshot.battle_party_data.is_empty() and _resolve_friendly_debug_zone_id(snapshot.battle_party_data, "CENTER") == zone_id:
 		var hero_names: Array[String] = []
 		for hid in snapshot.battle_party_data.get("member_hero_ids", []):
 			for hd in snapshot.heroes_data:
@@ -4654,8 +4698,7 @@ func _get_zone_details_string(zone_id: String, snapshot: GameStateSnapshot) -> S
 			friendly_strs.append("Party 1 (%s | %d prajurit [%s])" % [h_label, s_cnt, form])
 
 	for dep in snapshot.battle_deployments_data:
-		var dep_z: String = str(dep.get("current_zone", dep.get("zone", "")))
-		if dep_z == zone_id and int(dep.get("count", 0)) > 0:
+		if int(dep.get("count", 0)) > 0 and _resolve_friendly_debug_zone_id(dep, "LEFT") == zone_id:
 			var r_name: String = str(dep.get("resolved_role", dep.get("role", "SOLDIER")))
 			var c_cnt: int = int(dep.get("count", 0))
 			var f_name: String = str(dep.get("formation", "NONE"))
@@ -4671,13 +4714,6 @@ func _get_zone_details_string(zone_id: String, snapshot: GameStateSnapshot) -> S
 		lines.append("Kawan: -")
 	else:
 		lines.append("Kawan: " + "; ".join(friendly_strs))
-
-	if zone_id == "WALL":
-		lines.append("Wall HP: %d / %d" % [snapshot.wall_hp, snapshot.wall_max_hp])
-
-	var pressure: int = int(snapshot.battle_zone_pressure.get(zone_id, 0))
-	if pressure > 0:
-		lines.append("Tekanan Tempur: %d" % pressure)
 
 	return "\n".join(lines)
 
@@ -4780,17 +4816,21 @@ func _refresh_command_target_entity_options(snapshot: GameStateSnapshot) -> void
 
 
 func _update_debug_battle_cards(snapshot: GameStateSnapshot) -> void:
-	# Unified Wall-only Status & Casualties (canonical snapshot.wall_hp / snapshot.wall_max_hp)
+	# Unified Wall-only Status, Single Wall HP Bar & Casualties (canonical snapshot.wall_hp / snapshot.wall_max_hp)
+	var wall_max_hp: int = maxi(1, snapshot.wall_max_hp)
+	var wall_cur_hp: int = clampi(snapshot.wall_hp, 0, wall_max_hp)
 	if _lbl_fortress_battle_status != null:
-		var wall_max_hp: int = snapshot.wall_max_hp
 		var armor_val: int = int(snapshot.fortress_data.get("armor", 40))
-		var wall_stat: String = "DESTROYED" if snapshot.wall_hp <= 0 else "INTACT"
+		var wall_stat: String = "DESTROYED" if wall_cur_hp <= 0 else "INTACT"
 		_lbl_fortress_battle_status.text = "WALL | HP: %d / %d | Armor: %d | Status: %s" % [
-			snapshot.wall_hp,
-			wall_max_hp,
+			wall_cur_hp,
+			snapshot.wall_max_hp,
 			armor_val,
 			wall_stat
 		]
+	if _bar_debug_wall_hp != null:
+		_bar_debug_wall_hp.max_value = wall_max_hp
+		_bar_debug_wall_hp.value = wall_cur_hp
 
 	if _lbl_casualties_summary != null:
 		var dead_s: int = int(snapshot.battle_casualties.get("dead_soldiers", 0))
@@ -4800,7 +4840,7 @@ func _update_debug_battle_cards(snapshot: GameStateSnapshot) -> void:
 			dead_s, dead_h_count, dmg_fort
 		]
 
-	for zone_id in BattlefieldZone.CANONICAL_ZONES:
+	for zone_id in DEBUG_MAP_ZONE_IDS:
 		var status_str: String = _get_zone_status(zone_id, snapshot)
 		if _zone_status_labels.has(zone_id):
 			(_zone_status_labels[zone_id] as Label).text = "%s %s" % [zone_id, status_str]
@@ -5248,7 +5288,7 @@ func _render_game_over_ui(snapshot: GameStateSnapshot) -> void:
 
 	_lbl_game_over_headline = Label.new()
 	_lbl_game_over_headline.name = "LblGameOverHeadline"
-	_lbl_game_over_headline.text = "☠ GAME OVER — WALL BREACHED / FORTRESS COLLAPSED ☠"
+	_lbl_game_over_headline.text = "☠ GAME OVER — WALL BREACHED ☠"
 	vbox.add_child(_lbl_game_over_headline)
 
 	_lbl_game_over_body = Label.new()
@@ -5282,6 +5322,30 @@ func get_zone_detail_text(zone_name: String) -> String:
 	if _zone_detail_labels.has(zone_name) and _zone_detail_labels[zone_name] != null:
 		return (_zone_detail_labels[zone_name] as Label).text
 	return ""
+
+
+func get_debug_tactical_zone_ids() -> Array[String]:
+	return DEBUG_TACTICAL_ZONE_IDS.duplicate()
+
+
+func get_debug_tactical_zone_panels() -> Dictionary:
+	var result: Dictionary = {}
+	for zid in DEBUG_TACTICAL_ZONE_IDS:
+		if _zone_panels.has(zid):
+			result[zid] = _zone_panels[zid]
+	return result
+
+
+func get_tactical_zone_debug_label(tz: int) -> String:
+	return _tactical_zone_to_debug_zone_id(tz)
+
+
+func get_debug_wall_hp_bar() -> ProgressBar:
+	return _bar_debug_wall_hp
+
+
+func get_battle_wall_hp_bar() -> ProgressBar:
+	return _bar_battle_defense_line
 
 
 func get_battlefield_container() -> Control:

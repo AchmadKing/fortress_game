@@ -41,7 +41,13 @@ func _run_all_tests() -> void:
 		{"name": "test_11_wall_only_hp_presentation_and_no_gate_fortress_target_options", "fn": Callable(self, "_test_11_wall_only_hp_presentation_and_no_gate_fortress_target_options")},
 		{"name": "test_12_hidden_tabs_not_refreshed_every_battle_tick_and_refresh_on_open", "fn": Callable(self, "_test_12_hidden_tabs_not_refreshed_every_battle_tick_and_refresh_on_open")},
 		{"name": "test_13_debug_ui_individual_entity_display_and_existing_battle_controls", "fn": Callable(self, "_test_13_debug_ui_individual_entity_display_and_existing_battle_controls")},
-		{"name": "test_14_combat_outcome_parity_unaffected_by_512_display_cap", "fn": Callable(self, "_test_14_combat_outcome_parity_unaffected_by_512_display_cap")}
+		{"name": "test_14_combat_outcome_parity_unaffected_by_512_display_cap", "fn": Callable(self, "_test_14_combat_outcome_parity_unaffected_by_512_display_cap")},
+		{"name": "test_15_debug_battlefield_has_exact_six_tactical_zones_and_labels", "fn": Callable(self, "_test_15_debug_battlefield_has_exact_six_tactical_zones_and_labels")},
+		{"name": "test_16_no_separate_gate_fortress_or_wall_zone_cards_exist", "fn": Callable(self, "_test_16_no_separate_gate_fortress_or_wall_zone_cards_exist")},
+		{"name": "test_17_wall_has_exactly_one_separate_hp_bar_in_debug_and_battle", "fn": Callable(self, "_test_17_wall_has_exactly_one_separate_hp_bar_in_debug_and_battle")},
+		{"name": "test_18_zones_4_5_6_map_strictly_to_rear_l_c_r_never_wall_gate_fortress", "fn": Callable(self, "_test_18_zones_4_5_6_map_strictly_to_rear_l_c_r_never_wall_gate_fortress")},
+		{"name": "test_19_monsters_and_friendlies_in_all_six_zones_render_in_correct_zone", "fn": Callable(self, "_test_19_monsters_and_friendlies_in_all_six_zones_render_in_correct_zone")},
+		{"name": "test_20_wall_only_game_over_headline_contains_no_fortress_collapse", "fn": Callable(self, "_test_20_wall_only_game_over_headline_contains_no_fortress_collapse")}
 	]
 
 	for t in tests:
@@ -610,13 +616,14 @@ func _test_11_wall_only_hp_presentation_and_no_gate_fortress_target_options() ->
 		if meta == "FORTRESS" or meta == "GATE":
 			has_forbidden_struct = true
 
-	# 2. Mutate canonical wall_hp -> single source across snapshot & UI
+	# 2. Mutate canonical wall_hp -> single source across snapshot, debug Wall bar, & Battle Wall bar
 	var snap := coord.get_current_state().clone()
 	snap.wall_hp = 750
 	snap.wall_max_hp = 1000
 	view._update_tactical_battle_ui(snap)
 	var battle_wall_txt: String = view.get_fortress_status_text()
-	var wall_zone_detail: String = view.get_zone_detail_text("WALL")
+	var debug_wall_bar: ProgressBar = view.get_debug_wall_hp_bar()
+	var battle_wall_bar: ProgressBar = view.get_battle_wall_hp_bar()
 	var snap_alias_synced: bool = (snap.wall_hp == 750 and snap.gate_hp == 750 and snap.fortress_hp == 750)
 
 	# 3. Wall HP = 0 triggers Game Over
@@ -627,7 +634,9 @@ func _test_11_wall_only_hp_presentation_and_no_gate_fortress_target_options() ->
 	var ok: bool = has_wall \
 		and (not has_forbidden_struct) \
 		and ("WALL | HP: 750 / 1000" in battle_wall_txt) \
-		and ("Wall HP: 750 / 1000" in wall_zone_detail) \
+		and debug_wall_bar != null and is_equal_approx(debug_wall_bar.value, 750.0) \
+		and battle_wall_bar != null and is_equal_approx(battle_wall_bar.value, 750.0) \
+		and view.get_zone_panel("WALL") == null \
 		and snap_alias_synced \
 		and game_over_ok
 
@@ -760,6 +769,211 @@ func _test_14_combat_outcome_parity_unaffected_by_512_display_cap() -> bool:
 		and snap.monster_entities_data.size() == 512 \
 		and absf(float(snap.monster_entities_summary["remaining_threat"]) - post_threat) < 0.001 \
 		and initial_threat > 512.0
+
+	_cleanup_session(s)
+	return ok
+
+
+# ==============================================================================
+# TEST 15: Exactly six tactical zone cards exist with exact labels FRONT/REAR L/C/R
+# ==============================================================================
+func _test_15_debug_battlefield_has_exact_six_tactical_zones_and_labels() -> bool:
+	var s := _create_session("m4a_t15", 115)
+	var coord: GameCoordinator = s["coord"]
+	var view: PrototypeDebugView = s["view"]
+	coord.inspect_wave()
+	coord.start_battle(true)
+
+	var expected_ids: Array[String] = ["FRONT-L", "FRONT-C", "FRONT-R", "REAR-L", "REAR-C", "REAR-R"]
+	var actual_ids: Array[String] = view.get_debug_tactical_zone_ids()
+	var tac_panels: Dictionary = view.get_debug_tactical_zone_panels()
+
+	var ok: bool = actual_ids == expected_ids \
+		and tac_panels.size() == 6 \
+		and view.get_zone_panel("OUTER_FIELD") != null \
+		and view._zone_panels.size() == 7 # OUTER_FIELD + exactly 6 tactical zones
+	for zid in expected_ids:
+		if not tac_panels.has(zid) or tac_panels[zid] == null or not (zid in view.get_zone_status_text(zid)):
+			ok = false
+			break
+
+	_cleanup_session(s)
+	return ok
+
+
+# ==============================================================================
+# TEST 16: No separate GATE, FORTRESS, or WALL tactical zone cards exist
+# ==============================================================================
+func _test_16_no_separate_gate_fortress_or_wall_zone_cards_exist() -> bool:
+	var s := _create_session("m4a_t16", 116)
+	var coord: GameCoordinator = s["coord"]
+	var view: PrototypeDebugView = s["view"]
+	coord.inspect_wave()
+	coord.start_battle(true)
+
+	var forbidden_cards: Array[String] = ["WALL", "GATE", "FORTRESS", "LEFT_FLANK", "CENTER_APPROACH", "RIGHT_FLANK"]
+	var ok: bool = true
+	for fz in forbidden_cards:
+		if view.get_zone_panel(fz) != null or not view.get_zone_status_text(fz).is_empty():
+			ok = false
+			break
+
+	_cleanup_session(s)
+	return ok
+
+
+# ==============================================================================
+# TEST 17: Wall has exactly one separate HP bar in Debug & Battle battlefield views
+# ==============================================================================
+func _count_progress_bars(node: Node) -> int:
+	if node == null:
+		return 0
+	var count: int = 1 if (node is ProgressBar) else 0
+	for child in node.get_children():
+		count += _count_progress_bars(child)
+	return count
+
+
+func _test_17_wall_has_exactly_one_separate_hp_bar_in_debug_and_battle() -> bool:
+	var s := _create_session("m4a_t17", 117)
+	var coord: GameCoordinator = s["coord"]
+	var view: PrototypeDebugView = s["view"]
+	coord.inspect_wave()
+	coord.start_battle(true)
+
+	var debug_wall_bar: ProgressBar = view.get_debug_wall_hp_bar()
+	var battle_wall_bar: ProgressBar = view.get_battle_wall_hp_bar()
+	var debug_bars_count: int = _count_progress_bars(view._debug_raw_zones_container)
+	var battle_bars_count: int = _count_progress_bars(view._battlefield_panel)
+
+	var snap := coord.get_current_state().clone()
+	snap.wall_hp = 625
+	snap.wall_max_hp = 1000
+	view._update_tactical_battle_ui(snap)
+
+	var ok: bool = debug_wall_bar != null \
+		and battle_wall_bar != null \
+		and debug_bars_count == 1 \
+		and battle_bars_count == 1 \
+		and is_equal_approx(debug_wall_bar.value, 625.0) \
+		and is_equal_approx(debug_wall_bar.max_value, 1000.0) \
+		and is_equal_approx(battle_wall_bar.value, 625.0) \
+		and is_equal_approx(battle_wall_bar.max_value, 1000.0)
+
+	_cleanup_session(s)
+	return ok
+
+
+# ==============================================================================
+# TEST 18: Zones 1-6 strictly map to FRONT-L/C/R and REAR-L/C/R (never WALL/GATE/FORTRESS)
+# ==============================================================================
+func _test_18_zones_4_5_6_map_strictly_to_rear_l_c_r_never_wall_gate_fortress() -> bool:
+	var s := _create_session("m4a_t18", 118)
+	var view: PrototypeDebugView = s["view"]
+
+	var ok: bool = view.get_tactical_zone_debug_label(0) == "OUTER_FIELD" \
+		and view.get_tactical_zone_debug_label(1) == "FRONT-L" \
+		and view.get_tactical_zone_debug_label(2) == "FRONT-C" \
+		and view.get_tactical_zone_debug_label(3) == "FRONT-R" \
+		and view.get_tactical_zone_debug_label(4) == "REAR-L" \
+		and view.get_tactical_zone_debug_label(5) == "REAR-C" \
+		and view.get_tactical_zone_debug_label(6) == "REAR-R"
+
+	for tz in range(1, 7):
+		var lbl: String = view.get_tactical_zone_debug_label(tz)
+		if lbl in ["WALL", "GATE", "FORTRESS"]:
+			ok = false
+			break
+
+	_cleanup_session(s)
+	return ok
+
+
+# ==============================================================================
+# TEST 19: Monsters & friendlies across all 6 tactical zones render in the correct zone
+# ==============================================================================
+func _test_19_monsters_and_friendlies_in_all_six_zones_render_in_correct_zone() -> bool:
+	var s := _create_session("m4a_t19", 119)
+	var coord: GameCoordinator = s["coord"]
+	var view: PrototypeDebugView = s["view"]
+	coord.assign_hero_to_party("hero_alder", "party_1")
+	coord.recruit_soldier("SWORDSMAN")
+	coord.create_soldier_deployment(1, "SWORD", "NONE", "NONE")
+	var deps: Array = coord.get_active_deployments()
+	if not deps.is_empty():
+		coord.set_deployment_tactical_zone((deps[0] as DeploymentComposition).composition_id, 1) # FRONT-L
+	coord.set_party_tactical_zone("party_1", 5) # REAR-C
+	coord.inspect_wave()
+	coord.start_battle(true)
+
+	# Place 6 distinct individual monsters directly in tactical zones 1..6 (matching lanes)
+	var ents: Array = coord.get_battle_monster_entities()
+	if ents.size() < 6:
+		_cleanup_session(s)
+		return false
+
+	var zone_lanes: Dictionary = {1: "LEFT", 2: "CENTER", 3: "RIGHT", 4: "LEFT", 5: "CENTER", 6: "RIGHT"}
+	var placed_ids: Dictionary = {}
+	for tz in range(1, 7):
+		var ent: MonsterEntity = ents[tz - 1] as MonsterEntity
+		ent.lane = str(zone_lanes[tz])
+		ent.tactical_zone = tz
+		ent.arrival_delay_ticks = 0
+		ent.movement_state = MonsterEntity.MOVE_ADVANCING
+		placed_ids[tz] = ent.entity_id
+	coord._update_snapshot()
+	var snap: GameStateSnapshot = coord.get_current_state()
+	view._update_tactical_battle_ui(snap)
+
+	var expected_labels: Dictionary = {
+		1: "FRONT-L", 2: "FRONT-C", 3: "FRONT-R",
+		4: "REAR-L", 5: "REAR-C", 6: "REAR-R"
+	}
+	var ok: bool = true
+	for tz in range(1, 7):
+		var zid: String = str(expected_labels[tz])
+		var eid: String = str(placed_ids[tz])
+		var det: String = view.get_zone_detail_text(zid)
+		var st: String = view.get_zone_status_text(zid)
+		var c_z: int = int(snap.monster_entities_summary["counts_by_zone"].get(tz, 0))
+		if c_z < 1 or not (eid in det):
+			printerr("Zone %d (%s) missing expected entity %s! detail=%s" % [tz, zid, eid, det])
+			ok = false
+			break
+		if tz == 1 or tz == 5:
+			if not ("[CONTESTED]" in st):
+				printerr("Zone %d (%s) should be [CONTESTED], got %s" % [tz, zid, st])
+				ok = false
+				break
+		else:
+			if not ("[ENEMY OCCUPIED]" in st):
+				printerr("Zone %d (%s) should be [ENEMY OCCUPIED], got %s" % [tz, zid, st])
+				ok = false
+				break
+
+	_cleanup_session(s)
+	return ok
+
+
+# ==============================================================================
+# TEST 20: Wall-only Game Over headline contains no separate Fortress collapse state
+# ==============================================================================
+func _test_20_wall_only_game_over_headline_contains_no_fortress_collapse() -> bool:
+	var s := _create_session("m4a_t20", 120)
+	var view: PrototypeDebugView = s["view"]
+	var snap := view._last_snapshot.clone()
+	snap.game_phase = "GAME_OVER"
+	snap.wall_hp = 0
+	view._on_state_changed(snap)
+
+	var headline: String = view.get_game_over_title_text()
+	var body: String = view._lbl_game_over_body.text if view._lbl_game_over_body != null else ""
+	var ok: bool = view.is_game_over_overlay_visible() \
+		and ("GAME OVER" in headline) \
+		and ("WALL BREACHED" in headline) \
+		and (not ("FORTRESS COLLAPSED" in headline)) \
+		and (not ("FORTRESS" in headline)) \
+		and ("Wall" in body)
 
 	_cleanup_session(s)
 	return ok

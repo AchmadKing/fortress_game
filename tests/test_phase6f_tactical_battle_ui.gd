@@ -286,23 +286,26 @@ func _test_b1_all_7_canonical_zones_rendered() -> bool:
 	var s := _create_test_session()
 	var view: PrototypeDebugView = s["view"]
 	_transition_to_battle(s)
+	# M4A Six-Zone Debug Battlefield: OUTER_FIELD approach + 6 tactical zones (FRONT-L/C/R, REAR-L/C/R); no WALL/GATE/FORTRESS cards
+	var expected_map_zones: Array[String] = ["OUTER_FIELD", "FRONT-L", "FRONT-C", "FRONT-R", "REAR-L", "REAR-C", "REAR-R"]
 	var all_exist: bool = true
-	for z in BattlefieldZone.VALID_ZONES:
+	for z in expected_map_zones:
 		var p = view.get_zone_panel(z)
 		if p == null or view.get_zone_status_text(z).is_empty():
 			all_exist = false
 			break
+	var no_legacy_cards: bool = view.get_zone_panel("WALL") == null and view.get_zone_panel("GATE") == null and view.get_zone_panel("FORTRESS") == null
 	_cleanup_session(s)
-	return all_exist
+	return all_exist and no_legacy_cards
 
 
 func _test_b2_zone_status_empty_when_no_units() -> bool:
 	var s := _create_test_session()
 	var view: PrototypeDebugView = s["view"]
 	_transition_to_battle(s)
-	# By default on tick 0, OUTER_FIELD holds all wave enemies, but LEFT_FLANK and RIGHT_FLANK are empty
-	var lf_status: String = view.get_zone_status_text("LEFT_FLANK")
-	var rf_status: String = view.get_zone_status_text("RIGHT_FLANK")
+	# By default on tick 0, OUTER_FIELD holds all wave enemies, while FRONT-L and FRONT-R are empty
+	var lf_status: String = view.get_zone_status_text("FRONT-L")
+	var rf_status: String = view.get_zone_status_text("FRONT-R")
 	var ok: bool = ("[EMPTY]" in lf_status and "[EMPTY]" in rf_status)
 	_cleanup_session(s)
 	return ok
@@ -312,10 +315,10 @@ func _test_b3_zone_status_friendly_when_only_allies_present() -> bool:
 	var s := _create_test_session()
 	var view: PrototypeDebugView = s["view"]
 	_transition_to_battle(s)
-	# Party 1 is initially deployed at GATE or WALL with friendly heroes
-	var gate_status: String = view.get_zone_status_text("GATE")
-	var wall_status: String = view.get_zone_status_text("WALL")
-	var has_friendly: bool = ("[FRIENDLY]" in gate_status or "[FRIENDLY]" in wall_status)
+	# Party 1 is initially deployed in Zone 5 (REAR-C) or Rear row with friendly heroes
+	var rc_status: String = view.get_zone_status_text("REAR-C")
+	var rl_status: String = view.get_zone_status_text("REAR-L")
+	var has_friendly: bool = ("[FRIENDLY]" in rc_status or "[FRIENDLY]" in rl_status)
 	_cleanup_session(s)
 	return has_friendly
 
@@ -545,16 +548,16 @@ func _test_f3_fortress_status_destroyed_when_hp_zero() -> bool:
 	var view: PrototypeDebugView = s["view"]
 	_transition_to_battle(s)
 	var snap := view._last_snapshot.clone()
-	snap.fortress_hp = 0
+	snap.fortress_hp = 0 # aliases single wall_hp authority
 	view._update_tactical_battle_ui(snap)
-	var f_zone_status: String = view.get_zone_status_text("FORTRESS")
-	var ok: bool = ("[DESTROYED]" in f_zone_status)
+	var wall_status: String = view.get_fortress_status_text()
+	var ok: bool = ("Status: DESTROYED" in wall_status) and ("WALL | HP: 0 /" in wall_status) and (view.get_zone_panel("FORTRESS") == null)
 	_cleanup_session(s)
 	return ok
 
 
 # ==============================================================================
-# GROUP G: WALL & GATE CONDITION
+# GROUP G: WALL CONDITION (WALL-ONLY DEFENSE AUTHORITY)
 # ==============================================================================
 
 func _test_g1_wall_and_gate_hp_displayed_in_structural_status() -> bool:
@@ -575,8 +578,9 @@ func _test_g2_wall_status_breached_when_hp_zero() -> bool:
 	var snap := view._last_snapshot.clone()
 	snap.wall_hp = 0
 	view._update_tactical_battle_ui(snap)
-	var w_status: String = view.get_zone_status_text("WALL")
-	var ok: bool = ("[BREACHED]" in w_status)
+	var w_status: String = view.get_fortress_status_text()
+	var w_bar: ProgressBar = view.get_debug_wall_hp_bar()
+	var ok: bool = ("WALL | HP: 0 /" in w_status) and ("Status: DESTROYED" in w_status) and w_bar != null and is_equal_approx(w_bar.value, 0.0)
 	_cleanup_session(s)
 	return ok
 
@@ -586,10 +590,10 @@ func _test_g3_gate_status_breached_when_hp_zero() -> bool:
 	var view: PrototypeDebugView = s["view"]
 	_transition_to_battle(s)
 	var snap := view._last_snapshot.clone()
-	snap.gate_hp = 0
+	snap.gate_hp = 0 # aliases single wall_hp authority
 	view._update_tactical_battle_ui(snap)
-	var g_status: String = view.get_zone_status_text("GATE")
-	var ok: bool = ("[BREACHED]" in g_status)
+	var w_status: String = view.get_fortress_status_text()
+	var ok: bool = ("WALL | HP: 0 /" in w_status) and ("Status: DESTROYED" in w_status) and (view.get_zone_panel("GATE") == null)
 	_cleanup_session(s)
 	return ok
 
@@ -1096,10 +1100,10 @@ func _test_r2_game_over_headline_and_body_show_collapsed() -> bool:
 	var view: PrototypeDebugView = s["view"]
 	var snap := view._last_snapshot.clone()
 	snap.game_phase = "GAME_OVER"
-	snap.fortress_hp = 0
+	snap.wall_hp = 0
 	view._on_state_changed(snap)
 	var title: String = view.get_game_over_title_text()
-	var ok: bool = ("FORTRESS COLLAPSED" in title)
+	var ok: bool = ("WALL BREACHED" in title) and (not ("FORTRESS COLLAPSED" in title))
 	_cleanup_session(s)
 	return ok
 
@@ -1158,7 +1162,7 @@ func _test_s2_zone_status_updates_reactively_on_enemy_movement() -> bool:
 	if snap.monster_entities_summary.has("counts_by_zone"):
 		snap.monster_entities_summary["counts_by_zone"][1] = int(snap.monster_entities_summary["counts_by_zone"].get(1, 0)) + 1
 	coord.state_changed.emit(snap)
-	var lf_status: String = view.get_zone_status_text("LEFT_FLANK")
+	var lf_status: String = view.get_zone_status_text("FRONT-L")
 	var ok: bool = ("[ENEMY OCCUPIED]" in lf_status)
 	_cleanup_session(s)
 	return ok

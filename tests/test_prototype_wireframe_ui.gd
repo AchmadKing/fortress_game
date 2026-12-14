@@ -766,7 +766,11 @@ func _test_k1_debug_page_retains_raw_telemetry_log_and_7_zone_domain_info() -> b
 	var dbg: Node = v.get_page_container("DEBUG")
 	var ok: bool = _find_node(dbg, "TxtDebugTelemetryLog") != null \
 		and _find_node(dbg, "DebugRawBattleZonesContainer") != null \
-		and v.get_zone_panel("OUTER_FIELD") != null and v.get_zone_panel("FORTRESS") != null
+		and v.get_zone_panel("OUTER_FIELD") != null \
+		and v.get_zone_panel("FRONT-L") != null \
+		and v.get_zone_panel("REAR-C") != null \
+		and v.get_zone_panel("FORTRESS") == null \
+		and v.get_zone_panel("GATE") == null
 	_cleanup(s)
 	return ok
 
