@@ -4,6 +4,26 @@ Semua perubahan pada proyek dicatat dalam dokumen ini. Format mengacu pada prins
 
 ---
 
+## [0.9.0-m4a] - Phase 9B M4A: Snapshot Contract & Individual Monster Debug UI Migration (`CLOSED / DEVELOPER APPROVED` — Commit `9627e4f`)
+
+### Approved & Closed
+- **M4A Official Closure**: Disetujui secara eksplisit oleh developer setelah verifikasi manual di Godot Editor **PASS**.
+- **Snapshot & Full-Population Targeting** (`scripts/domain/state/game_state_snapshot.gd`, `scripts/application/coordinators/game_coordinator.gd`, `scripts/presentation/controllers/game_controller.gd`):
+  - Integrasi detached `MonsterEntity` snapshot (`monster_entities_summary` dihitung dari populasi otoritatif penuh; `monster_entities_data` datar tanpa referensi `MonsterEntity`, urutan deterministik, maksimum **512** record tampil).
+  - Simulasi tetap memproses populasi entitas penuh; pencarian & `FOCUS_TARGET` berbasis exact `entity_id` (`lookup_battle_monster_entity`, `command_focus_target_entity_id`) bekerja penuh melampaui batas 512 dengan validasi kelayakan ketat (`ACTIVE` saja; menolak `DEAD`/`QUEUED`/`PENDING_BOSS`/missing/fuzzy).
+  - Siklus hidup Pending Boss tepat 1× (`PENDING_BOSS → ACTIVE → DEAD`) tanpa duplikasi.
+- **Six-Zone Wall-Only Debug UI & Refresh Gating** (`scripts/presentation/views/prototype_debug_view.gd`):
+  - Peta debug menampilkan tepat **6 zona taktis kanonikal** (`FRONT-L`, `FRONT-C`, `FRONT-R`, `REAR-L`, `REAR-C`, `REAR-R`) dengan `OUTER_FIELD` terpisah sebagai area pendekatan musuh.
+  - **Wall** sebagai satu-satunya objek HP pertahanan (bar HP Wall tunggal + `GAME OVER — WALL BREACHED`); tanpa kartu atau opsi target `GATE`/`FORTRESS` terpisah.
+  - Hidden-tab refresh gating mencegah rebuild tab tersembunyi selama battle tick dan langsung menyegarkan tab saat dibuka.
+
+### Verified
+- **M4A Suite** (`tests/test_m4a_snapshot_debug_ui_migration.gd`): **20 / 20 PASS** (`0 FAILED`, `0 LEAKS`).
+- **Full Automated Regression**: **44 / 44 unit & integration suites (`1.701 / 1.701` tests PASS, `0 FAILED`) + `test_playtest_smoke.gd` (`ALL PASS, 0 ERRORS`, `0 LEAKS`) = 45 / 45 scripts PASS**.
+- **Manual Godot Verification**: **PASS** (Phase 9B status: M1–M3 & M4A `Developer Approved`; M4B `Planning / Not Started`; M4C & M5 `Not Started`; Phase 9C+ `LOCKED`).
+
+---
+
 ## [0.8.5] - Phase 8F: Content Balance & Verification & Phase 8 Closure (`COMPLETED / CLOSED`)
 
 ### Added
