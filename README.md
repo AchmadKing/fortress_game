@@ -57,7 +57,7 @@ Tujuan tahap ini adalah membuat proyek mudah dikembangkan, mudah dipahami AI, mu
 - **Fase Aktif & Berikutnya**:
   - `Phase 9 — Visual / UI / Pixel Art Integration`: **IN PROGRESS (Planning & Validation Only)**
     - `Phase 9A — Visual Foundation & Asset Audit`: **APPROVED** (`plans/PHASE_9A_VISUAL_FOUNDATION.md`, `plans/PHASE_9_ASSET_INVENTORY.md`)
-    - `Phase 9B — Visual Layout & Technical Validation`: **IN PROGRESS** (`plans/PHASE_9B_VISUAL_LAYOUT.md` — validasi tata letak Camera B, framing viewport, kepadatan unit, spesifikasi koordinat, serta migrasi arsitektur **Setiap Monster = Entitas Individual**: **M1–M3** `Developer Approved` [`dfce87e`], **M4A** `Developer Approved / CLOSED` [`9627e4f`, Manual Godot Verification PASS — detached snapshot `≤ 512`, full-population exact `entity_id` targeting, 6 tactical zones + separate `OUTER_FIELD`, Wall-only defense HP tanpa kartu `GATE`/`FORTRESS`]; **Free 2D Movement & Pathfinding Architecture** [`plans/PHASE_9B_MOVEMENT_ARCHITECTURE.md`] **DECISIONS LOCKED (15 Dec 2026)**: `36 × 28 WU`, `10 Hz`, Retreat `R4`, Tie-Break Player > Wall `0.05 WU`, urutan resmi **S1** `MV1 → MV2 → MV3 → MV4 → M4B/MV5 → M4C → M5 → MV6`; **MV1 Spec** *Waiting Developer Approval*, **MV2–MV6 / M4B–M5** *Not Started / Locked*)
+    - `Phase 9B — Visual Layout & Technical Validation`: **IN PROGRESS** (`plans/PHASE_9B_VISUAL_LAYOUT.md` — validasi tata letak Camera B, framing viewport, kepadatan unit, spesifikasi koordinat, serta migrasi arsitektur **Setiap Monster = Entitas Individual**: **M1–M3** `Developer Approved` [`dfce87e`], **M4A** `Developer Approved / CLOSED` [`9627e4f`, Manual Godot Verification PASS — detached snapshot `≤ 512`, full-population exact `entity_id` targeting, 6 tactical zones + separate `OUTER_FIELD`, Wall-only defense HP tanpa kartu `GATE`/`FORTRESS`]; **Free 2D Movement & Pathfinding Architecture** [`plans/PHASE_9B_MOVEMENT_ARCHITECTURE.md`] **DECISIONS APPROVED (15 Dec 2026)**: `36 × 28 WU`, `10 Hz`, Retreat `R4`, Tie-Break Player > Wall `0.05 WU`, urutan resmi **S1** `MV1 → MV2 → MV3 → MV4 → M4B/MV5 → M4C → M5 → MV6`; **MV1** `SPECIFICATION ONLY — PENDING DEVELOPER APPROVAL`, **MV2–MV6 / M4B–M5** *Not Started / Locked*)
     - `Phase 9C dan seterusnya`: **LOCKED / NOT STARTED**
   - `Phase 10 — Save/Load, Mobile Optimization & Polish`: **LOCKED**
 
@@ -71,7 +71,7 @@ Rincian perencanaan dan aturan proyek dapat dilihat pada:
 - [Fondasi Visual Phase 9A (APPROVED)](plans/PHASE_9A_VISUAL_FOUNDATION.md)
 - [Inventaris Aset Phase 9 (APPROVED)](plans/PHASE_9_ASSET_INVENTORY.md)
 - [Validasi Layout & Teknis Phase 9B (IN PROGRESS)](plans/PHASE_9B_VISUAL_LAYOUT.md)
-- [Arsitektur Free Movement & Pathfinding Phase 9B (DECISIONS LOCKED / MV1 SPEC)](plans/PHASE_9B_MOVEMENT_ARCHITECTURE.md)
+- [Arsitektur Free Movement & Pathfinding Phase 9B (DECISIONS APPROVED / MV1 SPECIFICATION ONLY)](plans/PHASE_9B_MOVEMENT_ARCHITECTURE.md)
 - [Rencana Arsitektur Phase 8 (Content Implementation)](plans/PHASE_8.md)
 - [Rencana Arsitektur Phase 7 (Ekonomi & Progresi)](plans/PHASE_7_ECONOMY_PROGRESSION_PLAN.md)
 - [Rencana Arsitektur Phase 6 (Tactical Battle)](plans/PHASE_6_TACTICAL_BATTLE_PLAN.md)

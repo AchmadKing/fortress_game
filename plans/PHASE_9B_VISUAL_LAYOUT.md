@@ -728,7 +728,7 @@ MonsterEntity (Pure Domain Model — Implemented M1 Hardened):
 
 #### 7. Integrasi dengan Targeting dan Movement *(Baseline M3–M4A; Arah Target Berikutnya **SUPERSEDED** oleh [PHASE_9B_MOVEMENT_ARCHITECTURE.md](PHASE_9B_MOVEMENT_ARCHITECTURE.md))*
 - *(Baseline M3–M4A saat ini)*: Setiap `MonsterEntity` yang `is_alive == true` dan `arrival_delay_ticks == 0` menjalankan langkah gerak diskret `NORTH → SOUTH` sesuai `move_speed_ticks` pada `lane`-nya sendiri, dengan target lookup per lane (`Front → Rear → Wall`).
-- *(Keputusan Resmi 15 December 2026 — Belum Diimplementasikan; MV1 Spec Waiting Approval)*: Digantikan oleh gerak 2D bebas kontinu dalam World Unit (`36 × 28 WU`, `10 Hz`), pathfinding shared-grid target-centric flow field, pemilihan target global berdasarkan traversable path distance (tanpa batas jarak aggro; Player menang atas Wall dalam `0.05 WU`), seeded random tie-break, dan Retreat `R4` State-Based Exclusion + `retreat_epoch` ([PHASE_9B_MOVEMENT_ARCHITECTURE.md](PHASE_9B_MOVEMENT_ARCHITECTURE.md)).
+- *(Keputusan Resmi 15 December 2026 — Belum Diimplementasikan; MV1 `SPECIFICATION ONLY — PENDING DEVELOPER APPROVAL`)*: Digantikan oleh gerak 2D bebas kontinu dalam World Unit (`36 × 28 WU`, `10 Hz`), pathfinding shared-grid target-centric flow field, pemilihan target global berdasarkan traversable path distance (tanpa batas jarak aggro; Player menang atas Wall dalam `0.05 WU`), seeded random tie-break, dan Retreat `R4` State-Based Exclusion + `retreat_epoch` ([PHASE_9B_MOVEMENT_ARCHITECTURE.md](PHASE_9B_MOVEMENT_ARCHITECTURE.md)).
 - `FOCUS_TARGET` diarahkan ke `entity_id` tertentu pada populasi penuh (kontrak M4A tetap utuh).
 
 #### 8. Integrasi dengan Death, Reward, Monster Core, dan Monster Materials
