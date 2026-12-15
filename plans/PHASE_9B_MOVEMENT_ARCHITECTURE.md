@@ -1,8 +1,8 @@
 # Phase 9B — Movement, Navigation, Pathfinding & Target Selection Architecture
 
-> **Document Status**: **`DECISIONS LOCKED (15 DECEMBER 2026) — MV1 SPECIFICATION ONLY (PENDING DEVELOPER APPROVAL)`** *(Documentation & Specification Only; ZERO runtime code modified)*
-> **Repository Baseline**: Commit `818c896be11fdf2da73f88da9a53fb0376b06ffb` (Runtime baseline unchanged since `b6955f4617f9ea897b1ff8fc5132f364231a9c38`; `M1`, `M2`, `M3` Developer Approved at `dfce87e`; `M4A` Developer Approved & CLOSED at `9627e4f`).
-> **Phase Gates**: Phase 9A `APPROVED` | Phase 9B `IN PROGRESS` | M1–M4A `DEVELOPER APPROVED` | MV1 `SPECIFICATION ONLY — PENDING DEVELOPER APPROVAL` | MV2–MV4 `LOCKED / NOT STARTED` | M4B/MV5 `PLANNING / NOT STARTED` | M4C `NOT STARTED` | M5 `NOT STARTED` | MV6 `LOCKED / NOT STARTED` | Phase 9C+ `LOCKED / NOT STARTED`.
+> **Document Status**: **`DECISIONS APPROVED (15 DECEMBER 2026) — MV1 SPECIFICATION ONLY (PENDING DEVELOPER APPROVAL)`** *(Documentation & Specification Only; ZERO runtime code modified)*
+> **Repository Baseline**: Commit `fce8d9c2fded3793c11d2ca96b3c9e6dd6818f31` (Runtime baseline unchanged since `b6955f4617f9ea897b1ff8fc5132f364231a9c38`; `M1`, `M2`, `M3` `DEVELOPER APPROVED` at `dfce87e`; `M4A` `DEVELOPER APPROVED` & CLOSED at `9627e4f`).
+> **Phase Gates**: Phase 9A `APPROVED` | Phase 9B `IN PROGRESS` | M1–M4A `DEVELOPER APPROVED` | MV1 `SPECIFICATION ONLY — PENDING DEVELOPER APPROVAL` | MV2–MV4 `NOT STARTED` | M4B/MV5 `NOT STARTED` | M4C `NOT STARTED` | M5 `NOT STARTED` | MV6 `NOT STARTED` | Phase 9C+ `LOCKED / NOT STARTED`.
 
 ---
 
@@ -17,16 +17,17 @@ Keputusan desain yang telah disetujui developer pada **15 December 2026** mengun
 - **Option A — Excess Damage Discarded** tetap tidak berubah.
 - Formula wave Phase 8D (`ThreatBudget = ceil(wave / 5) * 200`, TC, `90/10` Basic/Elite, 1 family/wave, Boss setiap kelipatan 10 di luar TB dengan trigger `≤ 50%`), reward settlement, batas tampilan Debug UI **512** + full-population exact `entity_id` lookup (M4A), serta arah visual **Camera B — Vertical-Centered Isometric** (Phase 9A) tetap tidak berubah.
 
-Dokumen ini juga menyelesaikan kontradiksi dimensi grid dari draft sebelumnya (`48 × 36` vs `36 × 28`), memisahkan dengan tegas dimensi medan WU, resolusi grid navigasi, ukuran sel, dimensi zona taktis, dan resolusi render piksel, serta mencatat keputusan gameplay yang masih terbuka sebagai `REQUIRES DEVELOPER APPROVAL`.
+Dokumen ini juga menyelesaikan kontradiksi dimensi grid dari draft sebelumnya (`48 × 36` vs `36 × 28`), memisahkan dengan tegas dimensi medan WU, resolusi grid navigasi, ukuran sel, dimensi zona taktis, dan resolusi render piksel, mengunci keputusan **Spawn Position (`0.5–4.0 WU`)**, **Whole-Wall Navigation Goal**, dan **Physical Monster Collision Enabled** *(algoritma eksak `PENDING DEVELOPER APPROVAL`)*, memperbaiki matematika fixed-timestep frame pump serta klaim determinisme lintas platform, dan mencatat seluruh pertanyaan terbuka sebagai `PENDING DEVELOPER APPROVAL`.
 
 ---
 
 ## 2. Approved Developer Decisions
 
 > [!IMPORTANT]
-> Seluruh keputusan pada bagian **§2.1 hingga §2.6** di bawah berstatus:
+> Seluruh keputusan pada bagian **§2.1 hingga §2.9** di bawah berstatus:
 > **`APPROVED BY DEVELOPER — 15 DECEMBER 2026`**
 > Alternatif lama yang bertentangan telah ditandai **`REJECTED / SUPERSEDED`** agar tidak ada dua spesifikasi aktif secara bersamaan.
+> *(Khusus **§2.9**: kebutuhan tingkat tinggi **Physical Monster Collision Enabled** berstatus `APPROVED`, sedangkan pemilihan algoritma collision ringan yang eksak tetap berstatus `PENDING DEVELOPER APPROVAL` hingga dievaluasi pada §7.4 & §17.1.A.)*
 
 ### 2.1 Movement Model — `APPROVED BY DEVELOPER — 15 DECEMBER 2026`
 - **Free 2D Continuous Movement**: monster bergerak bebas secara kontinu di ruang 2D; **tidak ada lane locking**.
@@ -49,7 +50,7 @@ Dokumen ini juga menyelesaikan kontradiksi dimensi grid dari draft sebelumnya (`
   7. `retreat_epoch` digunakan untuk membedakan siklus `RETREAT` lama dan baru serta mencegah *stale target/exclusion state*.
   8. Setelah `RETREAT` selesai atau unit menerima perintah baru yang mengakhiri status `RETREAT`, unit dapat kembali menjadi kandidat target.
   9. Monster melakukan evaluasi target kembali melalui jadwal retarget normal, bukan reroll setiap frame.
-- **Catatan Audit Penting**: Definisi pasti *"kapan Retreat selesai"* belum tersedia pada sistem command saat ini (lihat audit §3 & §10.2) dan dicatat eksplisit sebagai **`PENDING DEVELOPER APPROVAL`** (§17.1.D1).
+- **Catatan Audit Penting**: Definisi pasti *"kapan Retreat selesai"* belum tersedia pada sistem command saat ini (lihat audit §3 & §10.2) dan dicatat eksplisit sebagai **`PENDING DEVELOPER APPROVAL`** (§17.1.B D1).
 
 ### 2.3 M4B Sequencing — S1 Approved — `APPROVED BY DEVELOPER — 15 DECEMBER 2026`
 - **Urutan Resmi (S1)**:
@@ -86,6 +87,28 @@ Dokumen ini juga menyelesaikan kontradiksi dimensi grid dari draft sebelumnya (`
   - Tactical Rear Row (`Zone 4–6`): **`8.0 WU`** (`y ∈ [20.0, 28.0]`).
   - Total tinggi: `12.0 + 8.0 + 8.0 = 28.0 WU`.
 - Dimensi ini merupakan **baseline pengujian MV1**, bukan keputusan final pixel scale, rasio layar, ataupun ukuran sprite.
+
+### 2.7 Monster Spawn Position — Option A Approved — `APPROVED BY DEVELOPER — 15 DECEMBER 2026`
+- **Keputusan Disetujui**: **Option A** — seluruh monster awal di-spawn pada sabuk utara **`OUTER_FIELD` dengan rentang `y ∈ [0.5, 4.0] WU`**.
+- *(Option B `y ∈ [0.5, 11.5] WU` berstatus **`REJECTED / SUPERSEDED BY OPTION A`**.)*
+- **Koordinat Spawn `x`**: tetap berada di dalam kolom lane awal (`LEFT`, `CENTER`, `RIGHT`) dengan margin tepi **`0.5 WU`** (`LEFT: [0.5, 11.5]`, `CENTER: [12.5, 23.5]`, `RIGHT: [24.5, 35.5]`).
+- **Cakupan Wajib**: berlaku untuk **seluruh monster reguler** (Basic & Elite) **dan delayed Boss (`Dullahan`)** ketika threshold `≤ 50%` terpenuhi.
+- **Determinisme**: tetap menggunakan generasi posisi seeded deterministik (`IndividualSpawnManifest._make_local_rng()`, `snappedf(..., 0.01)`).
+
+### 2.8 Wall Navigation Goal — Option A Approved — `APPROVED BY DEVELOPER — 15 DECEMBER 2026`
+- **Keputusan Disetujui**: **Option A** — **seluruh garis Wall yang valid (`y = 28.0 WU`, `x ∈ [0.0, 36.0]`)** menjadi multi-cell navigation goal, bukan hanya satu titik tengah `(18.0, 28.0)`.
+- *(Option B single center target point berstatus **`REJECTED / SUPERSEDED BY OPTION A`**.)*
+- **Domain Ground vs Air**: domain `MOVEMENT_GROUND` dan `MOVEMENT_AIR` dievaluasi secara terpisah bila diperlukan (§7.3B) untuk menemukan sel/titik Wall terdekat yang dapat dijangkau.
+- **Single Wall HP Authority**: multi-cell Wall goal murni geometri navigasi; **tidak membuat beberapa objek Wall atau beberapa HP Wall** — seluruh damage tetap menuju satu sumber `FortressModel.take_wall_damage()` (`wall_hp` / `wall_max_hp`).
+- **Batas Tahap**: implementasi navigasi/pathfinding Wall goal menjadi tanggung jawab **MV2**, bukan MV1.
+
+### 2.9 Monster Collision — Option B Approved (Requirement) — `APPROVED BY DEVELOPER — 15 DECEMBER 2026`
+- **Keputusan Disetujui (High-Level Requirement)**: **Option B — Physical Collision / Avoidance WAJIB aktif**. Monster tidak boleh sekadar menembus satu sama lain seolah-olah tidak ada collision.
+- *(Option A tanpa collision / pass-through bebas berstatus **`REJECTED / SUPERSEDED BY OPTION B`**.)*
+- **Batasan Arsitektur Wajib**:
+  - **DILARANG** mengasumsikan full RVO/ORCA atau 1 `NavigationAgent2D` per monster layak untuk `3.700` monster, CPU kelas rendah (Intel Celeron/Pentium 4 GB RAM), dan Android kelas rendah.
+  - Solusi collision harus ringan, deterministik pada runtime yang sama, dan bebas alokasi heap per tick.
+- **Status Algoritma Eksak**: Kebutuhan tingkat tinggi (*Collision Enabled*) berstatus **`APPROVED`**, sedangkan **algoritma collision eksak beserta parameter radius/kompresi kerumunan (§7.4 & §17.1.A)** tetap berstatus **`PENDING DEVELOPER APPROVAL`** sampai developer meninjau perbandingan & kriteria penerimaan yang terukur.
 
 ---
 
@@ -220,7 +243,7 @@ Kecepatan pergerakan setiap monster didefinisikan dalam `WU/s` secara data-drive
 
 ### 6.3 Domain Gerak (`MOVEMENT_GROUND` vs `MOVEMENT_AIR`)
 - `MOVEMENT_GROUND` (Goblin, Skeleton, Orc, Golem, Dullahan): mengikuti layer navigasi darat yang menghormati obstacle statis/dinamis.
-- `MOVEMENT_AIR` (Bat, Bloodwing Bat): menggunakan layer udara (mengabaikan rintangan darat rendah, tetap dibatasi batas medan luar `36 × 28 WU` dan jangkauan serang). *(Lihat pertanyaan terbuka gameplay §17.1.D6 terkait jangkauan/interaksi serangan udara — `PENDING DEVELOPER APPROVAL`.)*
+- `MOVEMENT_AIR` (Bat, Bloodwing Bat): menggunakan layer udara (mengabaikan rintangan darat rendah, tetap dibatasi batas medan luar `36 × 28 WU` dan jangkauan serang). *(Lihat pertanyaan terbuka gameplay §17.1.B D6 terkait jangkauan/interaksi serangan udara — `PENDING DEVELOPER APPROVAL`.)*
 
 ### 6.4 Analisis Risiko `10 Hz` (`SIM_DT = 0.1 s`) & Kriteria Pengujian Memadai
 Karena `SIM_HZ = 10` (`SIM_DT = 0.1 s`) disetujui sebagai baseline resmi:
@@ -248,16 +271,16 @@ Karena `SIM_HZ = 10` (`SIM_DT = 0.1 s`) disetujui sebagai baseline resmi:
 Aturan keras yang wajib dipenuhi:
 - **TIDAK** membuat `3.700` `NavigationAgent2D` secara otomatis.
 - **TIDAK** menjalankan path query untuk seluruh monster pada setiap frame.
-- **TIDAK** mengaktifkan local avoidance (RVO/ORCA) untuk seluruh monster tanpa bukti kebutuhan dan benchmark nyata.
+- **TIDAK** mengasumsikan full RVO/ORCA sebagai solusi otomatis; collision fisik antar-monster **WAJIB aktif** (§2.9 `APPROVED`), tetapi harus memakai algoritma ringan yang diuji benchmark untuk `3.700` monster (§7.4).
 - **TIDAK** mengasumsikan fixed lane pada navigasi.
-- Mendukung obstacle, Wall goal, dan navigasi `GROUND` vs `AIR`.
+- Mendukung obstacle, **seluruh garis Wall sebagai multi-cell goal (§2.8 `APPROVED`)**, dan navigasi `GROUND` vs `AIR` terpisah.
 
 | Pendekatan | Kesesuaian 3.700 Monster & 4 GB Celeron / Android | Biaya Query Target Selection (`M × T`) | Determinisme & Pure-Domain | Keputusan |
 | :--- | :--- | :--- | :--- | :--- |
 | **`NavigationServer2D` / `NavigationAgent2D`** | **TIDAK COCOK** bila per-monster Node (3.700 SceneTree Nodes + RVO avoidance sangat berat di mobile low-end & 4 GB RAM). | `3.700 × T` panggilan `map_get_path()` + alokasi `PackedVector2Array` (mahal saat mass retarget). | **Lemah**: sinkronisasi navmesh *async* antar physics frame; bergantung pada SceneTree/Server. | **DITOLAK** sebagai mesin navigasi utama |
 | **`AStarGrid2D` (Godot Built-in C++)** | Layak untuk query jarang, tetapi **rentan spike** bila 3.700 monster melakukan mass retarget bersamaan (`RETREAT` / unit mati). | `O(M × T × V log V)` bila dipanggil per pasangan `(monster, target)`. | Baik (`RefCounted`, sinkron), tetapi masih per-pair A*. | **Kandidat Fallback / Validator MV2 saja** (bukan query per-monster tiap frame) |
 | **`AStar2D` (Manual Graph)** | Tidak fleksibel untuk tujuan arbitrer & dynamic obstacle; tetap mahal untuk mass retarget. | `O(M × T × E log V)`. | Baik (`RefCounted`), tetapi maintenance edge graf tinggi. | **DITOLAK** |
-| **Custom Pure-Domain 2D Grid + Shared Target-Centric Reverse Flow/Distance Fields** | **PALING COCOK**: zero per-monster `Node`, zero RVO default, `< 200 KB` buffer reusable, biaya rebuild berskala dengan jumlah **target (`T ≤ 10`)** bukan jumlah **monster (`M = 3.700`)**. | **`O(1)` per `(monster, target)`** dari tabel jarak integer `centi-WU` (`PackedInt32Array`) yang dihitung 1× per target dirty! | **100% Pure-Domain `RefCounted`**, sinkron, urutan ekspansi & tie deterministik penuh, mudah diuji headless. | **DIREKOMENDASIKAN (Divalidasi Benchmark MV2)** |
+| **Custom Pure-Domain 2D Grid + Shared Target-Centric Reverse Flow/Distance Fields** | **PALING COCOK**: zero per-monster `Node`, `< 200 KB` buffer reusable, biaya rebuild berskala dengan jumlah **target (`T ≤ 10`)** bukan jumlah **monster (`M = 3.700`)**; dipasangkan dengan collision ringan terpisah (§7.4). | **`O(1)` per `(monster, target)`** dari tabel jarak integer `centi-WU` (`PackedInt32Array`) yang dihitung 1× per target dirty! | **100% Pure-Domain `RefCounted`**, sinkron, urutan ekspansi & tie deterministik penuh, mudah diuji headless. | **DIREKOMENDASIKAN (Divalidasi Benchmark MV2)** |
 
 ### 7.2 Pemisahan Tanggung Jawab 6 Lapisan Navigasi & Gerak
 
@@ -274,7 +297,7 @@ Aturan keras yang wajib dipenuhi:
 
 ```gdscript
 # KONSEPTUAL SAJA — BUKAN IMPLEMENTASI RUNTIME (Akan dibangun & di-benchmark pada MV2)
-# Bobot integer centi-WU untuk determinisme penuh lintas CPU (Windows x64 / Android ARM64):
+# Bobot integer centi-WU untuk meminimalkan divergensi jarak lintas CPU (Windows x64 / Android ARM64):
 const COST_ORTHO_CWU: int = 100   # 1.00 WU
 const COST_DIAG_CWU: int  = 141   # ~1.41 WU (floor(sqrt(2)*100))
 const INF_DIST_CWU: int   = 2147483647
@@ -328,7 +351,52 @@ func query_path_distance_cwu(world_pos: Vector2, field: TargetFlowField, goal_ex
     return grid_d + subcell_offset_cwu(world_pos, cell_idx, field.next_dir[cell_idx])
 ```
 
-*(Catatan: untuk `MOVEMENT_AIR` tanpa obstacle udara, `query_path_distance_cwu` dapat langsung menghitung jarak Euclidean `int(round(pos.distance_to(goal) * 100.0))` dalam `O(1)` tanpa perlu membangun grid field sama sekali!)*
+### 7.3B Pemilihan Sel Tujuan Wall yang Dapat Dijangkau (`APPROVED Option A — Implementasi di MV2`)
+Sesuai keputusan **§2.8 (`APPROVED`)**, seluruh garis Wall valid (`y = 28.0 WU`, `x ∈ [0.0, 36.0]`) menjadi multi-cell navigation goal, dengan penanganan terpisah antara domain darat dan udara:
+1. **Domain `MOVEMENT_GROUND`**:
+   - `NavigationMap2D` mendaftarkan himpunan sel Wall goal `wall_ground_goal_cells`: seluruh sel baris selatan (`row = grid_rows - 1`, `x = 0..grid_cols - 1`) yang walkable pada bitmask `GROUND`.
+   - `NavigationService` membangun 1 reverse Dijkstra field `wall_ground_field` dengan seluruh `wall_ground_goal_cells` di-seed serentak pada `dist_cwu = 0` (dihitung **1× per battle**, hanya rebuild bila `map_revision` berubah).
+   - Monster darat di sembarang `(x, y)` langsung membaca jarak terpendek ke **sel Wall terdekat yang dapat dijangkau** via `wall_ground_field.dist_cwu[cell_idx]` dalam `O(1)` dan mengikuti gradien `next_dir` hingga mencapai titik kontak di sepanjang `y = 28.0 WU`.
+   - Jika dua sel Wall sama jauhnya, urutan tetangga kanonikal pada reverse Dijkstra (prioritas selatan lurus `S` sebelum diagonal) memilih jalur secara deterministik tanpa osilasi, dan semua sel Wall tetap merujuk satu target tunggal (`target_kind = "WALL", target_id = "WALL"`) serta satu otoritas HP (`FortressModel.take_wall_damage()`).
+2. **Domain `MOVEMENT_AIR` (`Bat`, `Bloodwing Bat`)**:
+   - Jika tidak ada obstacle udara, titik tujuan Wall terdekat di sepanjang garis Wall langsung adalah `(clampf(monster.world_pos.x, 0.0, 36.0), 28.0)` dengan jarak `int(round(absf(28.0 - monster.world_pos.y) * 100.0))` dalam `O(1)` (nol grid rebuild).
+   - Jika obstacle udara ditambahkan di masa depan, `NavigationService` membangun `wall_air_field` terpisah menggunakan `wall_air_goal_cells` pada bitmask `AIR`.
+3. **Batas Tahap**: Seluruh pembangunan `NavigationMap2D` dan `NavigationService` untuk Wall goal dieksekusi pada **MV2**, bukan MV1.
+
+### 7.4 Monster-to-Monster Physical Collision Architecture (`Requirement: APPROVED | Exact Algorithm: PENDING DEVELOPER APPROVAL`)
+
+#### A. Pemisahan Tegas 3 Konsep Berbeda
+| Konsep | Layer & Tanggung Jawab | Apa yang Dipecahkan |
+| :--- | :--- | :--- |
+| **1. Physical Monster-to-Monster Collision** *(WAJIB aktif — §2.9 `APPROVED`)* | **Domain / Simulasi (`WU`)** | Mencegah monster pada domain gerak yang sama (`GROUND↔GROUND`, `AIR↔AIR`) saling menembus dan menumpuk pada koordinat `(x, y)` identik seolah tidak memiliki volume fisik. |
+| **2. Visual Overlap** | **Presentasi (`Camera B pixels`, MV6 / Phase 9C)** | Tumpang-tindih kotak gambar sprite isometrik (tinggi sprite `32×32`/`48×48`/`64×64` tetap dapat menutupi monster di belakangnya secara visual walau kaki WU mereka tidak bertumpuk) — ditangani via Y-sort dan LOD, **bukan** dengan memutasi posisi simulasi. |
+| **3. Navigation Obstacle Avoidance** | **Navigasi (`NavigationMap2D` / `NavigationService`, MV2)** | Merutekan monster memutari rintangan peta statis/dinamis (batu, pilar, batas medan) menuju target player atau garis Wall. |
+
+#### B. Perbandingan 3 Pendekatan Collision untuk `3.700` Monster (4 GB RAM Celeron/Pentium & Android)
+
+| Kriteria Evaluasi | 1. Simple Local Separation / Steering (Tanpa Indeks Spasial / Bucket Kasar) | 2. **Lightweight Spatial Partitioning + Deterministic Position-Based Collision Resolution** *(Direkomendasikan)* | 3. RVO / ORCA (Velocity Obstacle Solver) *(Benchmark / Referensi Saja — BUKAN Pilihan Otomatis)* |
+| :--- | :--- | :--- | :--- |
+| **Kompleksitas Komputasional** | `O(M²)` jika brute-force (`3.700² = 13,69 juta` cek/tick — **tidak layak**); `O(M × k)` pada bucket kasar (masih rentan `k > 500` saat kerumunan padat). | **`O(M)`** untuk build flat uniform spatial hash grid (`36 × 28 = 1.008` sel) + **`O(M × min(k, K_MAX))`** untuk resolusi dorongan lokal (`K_MAX = 8–12` tetangga terdekat pada 3×3 sel). | **`O(M × k × iter)`** + konstruksi half-plane & linear programming per agen per tick (`k = 10–30`). Sangat berat di GDScript 4 untuk `3.700` agen pada CPU Celeron/Android. |
+| **Determinisme** | Bergantung pada urutan iterasi bila mutasi posisi dilakukan *in-place* (Gauss-Seidel). | **Tinggi (Same-Runtime Deterministik)**: memakai **Jacobi double-buffer displacement** (`disp_x`, `disp_y` terakumulasi dulu dari `world_pos` awal tick, lalu diterapkan serentak) + urutan sweep kanonikal per index entitas → independen dari urutan tabrakan lokal. | Sensitif terhadap urutan half-plane & toleransi floating-point solver LP; sulit distabilkan lintas CPU tanpa implementasi C++. |
+| **Alokasi Memori** | Rendah jika tanpa array dinamis, tetapi bucket berbasis `Array` dinamis per sel memicu GC churn tiap tick. | **Zero per-tick heap allocation**: 2 reusable `PackedInt32Array` (`cell_head[1008]`, `entity_next[M]`) + 2 reusable `PackedFloat32Array` (`disp_x[M]`, `disp_y[M]`) ≈ **`~64 KB` total untuk `3.700` monster**! | Membutuhkan array ORCA lines per agen (`PackedVector2Array` sementara) dan state velocity obstacle → tekanan GC & memori jauh lebih tinggi di GDScript. |
+| **Perilaku Kerumunan Padat (`3.700` Monster di Wall / 1 Hero)** | Rentan osilasi/getaran (gaya tolak memantul bolak-balik pada `10 Hz`) atau ledakan dorongan jika tidak di-clamp. | **Stabil & terkendali**: setiap pasangan tumpang-tindih (`dist < r_a + r_b`) memberi dorongan lunak (*soft position separation*) dengan **clamp perpindahan maksimum per tick (`<= MAX_COLLISION_PUSH_WU`, mis. `0.20–0.25 WU`)**, hanya antar domain sama (`GROUND` tidak bertabrakan dengan `AIR`), dan **kompresi lunak adaptif** saat padat agar barisan belakang tidak memicu deadlock atau melontarkan monster menembus Wall (`clamp_world_pos` di akhir). | Secara teoritis mulus pada kepadatan sedang (`10–200` agen), tetapi pada kerumunan ekstrem `3.700` agen menuju satu target/Wall, solver ORCA sering menemukan infeasible LP dan jatuh kembali ke proyeksi fallback yang tetap bergetar sambil menghabiskan puluhan ms CPU. |
+| **Bottleneck Utama** | Ledakan pasangan `O(M²)` atau bucket terlalu besar. | Satu sel bisa berisi ratusan monster saat Wave 99; dimitigasi keras oleh **`K_MAX` cap** per entitas (iterasi linked-list di 3×3 sel berhenti setelah `K_MAX` tetangga aktif diperiksa) + pemisahan partisi `ACTIVE` saja (entitas `DEAD`/`QUEUED` tidak masuk grid). | Biaya CPU per tick di GDScript terlalu tinggi untuk budget `10 Hz` / `4x` pada laptop 4 GB RAM & Android low-end. |
+
+#### C. Rekomendasi Strategi Implementasi & Kriteria Penerimaan Terukur (`Algorithm: PENDING DEVELOPER APPROVAL`)
+- **Rekomendasi Konkret**: **Pendekatan #2 — Zero-Allocation Flat Uniform Spatial Hash Grid (`36 × 28 @ 1.0 WU`, 1.008 sel) + Deterministic Bounded-Neighbor Jacobi Soft Position-Based Separation**:
+  - **Domain Isolation**: `MOVEMENT_GROUND` hanya ber-collision dengan `MOVEMENT_GROUND`; `MOVEMENT_AIR` hanya ber-collision dengan `MOVEMENT_AIR` (`Bat` terbang bebas di atas `Goblin`).
+  - **Parameter Awal Kandidat (`PENDING DEVELOPER APPROVAL`, data-driven)**:
+    - `collision_radius_wu`: Basic `0.35 WU`, Elite `0.45 WU`, Boss `0.65 WU` *(kandidat awal untuk diuji di Wave 1, 10, 99)*.
+    - `K_MAX_NEIGHBORS = 8` (maksimum tetangga yang diproses per monster per tick `10 Hz` pada area 3×3 sel).
+    - `SEPARATION_STIFFNESS = 0.5` & `MAX_COLLISION_PUSH_WU = 0.20 WU` per tick `0.1 s` (mencegah ledakan posisi & getaran pada `10 Hz`).
+  - **Urutan dalam Fixed Tick**: (1) integrasi gerak kontinu menuju tujuan, (2) bangun flat spatial hash grid dari entitas `ACTIVE`, (3) hitung `disp_x/disp_y` Jacobi bounded-neighbor & terapkan serentak, (4) `clamp_world_pos` ke `[0.0, 36.0] × [0.0, 28.0]` dan perbarui `lane`/`tactical_zone`/`at_wall`.
+  - **Pertanyaan Penjadwalan (`PENDING DEVELOPER APPROVAL` §17.1.A)**: Konfirmasi apakah collision ringan ini dimasukkan langsung pada **MV1** (bersama continuous movement foundation) atau diaktifkan tepat pada **MV2** (bersama shared spatial grid & benchmark 3.700 monster).
+- **Kriteria Penerimaan Terukur (Measurable Acceptance Criteria) untuk Collision**:
+  1. **Non-Pass-Through**: Dua monster domain sama yang bergerak berpapasan atau menuju tujuan sama **tidak** saling menembus ke koordinat identik; setelah stabilisasi di kepadatan normal, jarak pusat `>= 0.80 × (r_a + r_b)`.
+  2. **Zero Bounds Violation & Zero NaN**: Seluruh `world_pos` tetap di dalam `[0.0, 36.0] × [0.0, 28.0]` tanpa `NaN`/`INF` bahkan saat `3.700` monster berkumpul.
+  3. **Zero Deadlock & Combat Parity**: Monster di dekat Wall tetap dapat mencapai dan mempertahankan jarak serang Wall tanpa terpental keluar-masuk `attack_range_wu`; Option A, Wall-only HP, dan reward 1× tidak berubah.
+  4. **Same-Runtime Determinism**: Dua run berulang dengan seed & input sama pada runtime yang sama menghasilkan posisi akhir collision yang identik.
+  5. **Zero Per-Tick Heap Allocation & Benchmarked Scaling**: Buffer `PackedInt32Array` / `PackedFloat32Array` dipakai ulang antar tick; waktu CPU collision diukur eksplisit pada `100 / 300 / 500 / 1.000 / 2.467 / 3.700` monster di Desktop Headless dan diverifikasi pada 4 GB Celeron/Pentium & Android di **M5**.
 
 ---
 
@@ -336,11 +404,11 @@ func query_path_distance_cwu(world_pos: Vector2, field: TargetFlowField, goal_ex
 
 1. **Evaluasi Lintas Seluruh Medan**: Setiap monster aktif (`is_alive`, bukan `QUEUED`/`PENDING_BOSS`) membandingkan **traversable navigation path distance** dari `monster.world_pos` menuju:
    - Seluruh unit player yang masih hidup & aktif di medan (`DeploymentComposition` dengan `count > 0`, serta `HeroModel` yang hidup pada Party 1) yang **tidak dikecualikan** oleh aturan Retreat R4 (§10), dan
-   - **Wall** (kandidat desain yang direkomendasikan: multi-cell goal segment di `y = 28.0 WU`, `x ∈ [0.0, 36.0]`, merujuk satu sumber Wall HP tunggal — berstatus `PENDING DEVELOPER APPROVAL`, lihat audit §17.1.B).
+   - **Wall** (**`APPROVED` — Option A §2.8**: seluruh garis selatan Wall yang valid `y = 28.0 WU`, `x ∈ [0.0, 36.0]` sebagai multi-cell goal, merujuk satu sumber Wall HP tunggal `FortressModel.take_wall_damage()`).
 2. **Tanpa Batas Jarak Aggro (`NO AGGRO DISTANCE LIMIT`)**: Tidak ada radius aggro maksimum. Jika satu unit player di `REAR-R` adalah target paling dekat secara path dibanding Wall (misal monster berada di `FRONT-R` atau terhalang menuju Wall), monster akan mengejar unit player tersebut lintas zona. Ini mengaktifkan mekanik taktis *luring/baiting* secara penuh.
 3. **Kandidat Tidak Valid atau Tidak Terjangkau**:
    - Unit player yang mati (`count <= 0` / `PERMADEATH`), tidak aktif di battle, atau dikecualikan R4 langsung dilewati.
-   - Kandidat dengan `path_dist == INF_DIST_CWU` (terblokir penuh oleh obstacle) diabaikan; jika seluruh unit player tak terjangkau tetapi Wall terjangkau → pilih Wall. *(Kasus ekstrem bila Wall pun tak terjangkau dicatat di §17.1.D3 — `PENDING DEVELOPER APPROVAL`.)*
+   - Kandidat dengan `path_dist == INF_DIST_CWU` (terblokir penuh oleh obstacle) diabaikan; jika seluruh unit player tak terjangkau tetapi Wall terjangkau → pilih Wall. *(Kasus ekstrem bila Wall pun tak terjangkau dicatat di §17.1.B D3 — `PENDING DEVELOPER APPROVAL`.)*
 4. **Option A & Combat Parity**: Perubahan targeting hanya menentukan **siapa yang dikejar dan diserang monster**; seluruh perhitungan damage, mitigasi `DEF/MDEF`, trait Phase 8B, **Option A (excess damage discarded)**, Wall-only HP, dan reward settlement tidak berubah.
 
 ---
@@ -357,7 +425,7 @@ func query_path_distance_cwu(world_pos: Vector2, field: TargetFlowField, goal_ex
 
 ```gdscript
 const TIE_EPS_CWU: int = 5                 # 0.05 WU (APPROVED: 15 Dec 2026)
-const RETARGET_HYSTERESIS_CWU: int = 25    # 0.25 WU (kandidat — PENDING DEVELOPER APPROVAL §17.1.D5)
+const RETARGET_HYSTERESIS_CWU: int = 25    # 0.25 WU (kandidat — PENDING DEVELOPER APPROVAL §17.1.B D5)
 const INF_DIST_CWU: int = 2147483647
 
 func evaluate_monster_target(
@@ -492,7 +560,7 @@ func _assign_target(monster: MonsterEntity, new_kind: String, new_id: String) ->
 > **Temuan Audit Kode Aktual (`game_coordinator.gd:2626-2635`)**:
 > Saat ini perintah `RETREAT` **langsung memindahkan unit secara instan** ke `get_retreat_target_zone()` dan menyetel `tactical_intent = "RETREAT"`, namun **tidak pernah secara otomatis mengubah `tactical_intent` kembali ke `"HOLD_POSITION"`**. Tidak ada durasi, tidak ada jarak tempuh mundur, dan tidak ada event "tiba di posisi aman".
 >
-> Karena R4 menolak *magic timer*, definisi eksak **"kapan `unit.is_retreating` berubah dari `true` menjadi `false`"** belum dapat diputuskan sepihak oleh AI dan berstatus **`PENDING DEVELOPER APPROVAL`** (lihat §17.1.D1) sebelum **MV4** dimulai:
+> Karena R4 menolak *magic timer*, definisi eksak **"kapan `unit.is_retreating` berubah dari `true` menjadi `false`"** belum dapat diputuskan sepihak oleh AI dan berstatus **`PENDING DEVELOPER APPROVAL`** (lihat §17.1.B D1) sebelum **MV4** dimulai:
 > - **Kandidat Penyelesaian A (Arrival-Based Continuous Retreat — Direkomendasikan untuk Gerak Kontinu)**: Unit player yang diberi `RETREAT` bergerak kontinu dalam WU menuju titik tujuan mundur aman (mis. anchor `REAR` row di kolomnya); `is_retreating` menjadi `false` secara deterministik tepat ketika `unit.world_pos.distance_to(retreat_goal_wu) <= ARRIVAL_EPS_WU` (atau lebih awal bila pemain memberi perintah baru).
 > - **Kandidat Penyelesaian B (Explicit Command-Only Exit)**: `is_retreating` tetap `true` hingga pemain secara eksplisit mengeluarkan perintah baru (`HOLD_POSITION`, `MOVE`, `ADVANCE`, `PROTECT`, `FOCUS_TARGET`, `FOLLOW`). *(Risiko: jika unit mundur lalu dibiarkan tanpa perintah baru, monster yang sebelumnya di-reset tidak akan pernah menarget unit itu lagi walaupun unit sudah diam di belakang.)*
 > - **Edge Case Tambahan yang Perlu Konfirmasi**: Apa perilaku jika unit **sudah berada di posisi paling belakang** (`REAR` row) lalu pemain menekan `RETREAT` lagi? (Apakah `RETREAT` ditolak agar tidak bisa di-spam di tempat, atau tetap diterima?)
@@ -511,83 +579,108 @@ Seluruh 7 skenario berikut wajib diimplementasikan dan lulus pada suite `tests/t
 
 ## 11. Fixed Timestep and Determinism
 
-### 11.1 Kontrak Clock Fixed Timestep (`SIM_HZ = 10`, `SIM_DT = 0.1 s`) & Kebijakan Accumulator
+### 11.1 Kontrak Clock Fixed Timestep (`SIM_HZ = 10`, `SIM_DT = 0.1 s`) & Analisis Frame Pump
 
-Audit spesifikasi sebelumnya menemukan bahwa pola tunggal `sim_accumulator = minf(sim_accumulator, MAX_ACCUMULATOR_SECONDS)` tidak cukup eksplisit karena dapat membuang waktu simulasi secara diam-diam di dalam jalur deterministik. Untuk menjaga **100% determinisme simulasi** sekaligus **mencegah *spiral of death*** pada **laptop RAM 4 GB (Intel Celeron/Pentium) dan Android kelas rendah**, arsitektur clock dipisahkan tegas menjadi **dua jalur berbeda**:
+Untuk menjaga **determinisme simulasi yang konsisten** sekaligus **mencegah *spiral of death*** pada **laptop RAM 4 GB (Intel Celeron/Pentium) dan Android kelas rendah**, arsitektur clock dipisahkan secara ketat menjadi **dua jalur berbeda**:
+1. **Deterministic Simulation Stepping** (`step_fixed_simulation_tick()` & `advance_simulation_time(delta_seconds)`) — untuk automated tests, manual stepping, dan replay. **TIDAK PERNAH membuang waktu simulasi secara diam-diam.**
+2. **Real-Time Presentation Frame Pump** (`pump_realtime_frame(raw_frame_delta)`) — khusus loop render frame live untuk menyelaraskan waktu dinding (*wall-clock*) secara *best-effort* tanpa memicu *spiral of death*.
 
-#### A. Jalur Simulasi Deterministik (`step_fixed_simulation_tick()` & `advance_simulation_time(delta_seconds)`)
-Digunakan oleh **automated tests, manual stepping, dan deterministic replay**:
-- **DILARANG membuang atau memangkas waktu simulasi (`ZERO DROPPED TIME`)**:
-  ```gdscript
-  const SIM_HZ: int = 10
-  const SIM_DT: float = 0.1   # 100 ms waktu simulasi tetap (APPROVED — 15 Dec 2026)
+#### A. Jalur Simulasi Deterministik (`ZERO DROPPED SIMULATION TIME`)
+```gdscript
+const SIM_HZ: int = 10
+const SIM_DT: float = 0.1   # 100 ms waktu simulasi tetap (APPROVED — 15 Dec 2026)
 
-  # Jalur deterministik murni (Headless / Unit Tests / Manual Stepping):
-  # TIDAK PERNAH membuang waktu simulasi; sisa < SIM_DT selalu dipertahankan eksak.
-  func advance_simulation_time(delta_seconds: float) -> int:
-      if not can_step_simulation() or delta_seconds <= 0.0:
-          return 0
-      _sim_accumulator += delta_seconds * _battle_speed
-      var steps_taken: int = 0
-      while _sim_accumulator >= SIM_DT and can_step_simulation():
-          step_fixed_simulation_tick()     # tepat 0.1 s waktu simulasi
-          _sim_accumulator -= SIM_DT
-          steps_taken += 1
-      return steps_taken
-  ```
-- **Manual Stepping**:
-  - `step_fixed_simulation_tick()` menjalankan **tepat 1 fixed step** (`0.1 s`), menaikkan `_fixed_step_index += 1`, dan memicu 1 pembaruan gerak kontinu (serta 1 resolusi combat M3 setiap `10` fixed step = `1.0 s`, lihat §13.4).
-  - Kontrak `step_simulation()` existing tetap dipertahankan untuk backward compatibility seluruh `44` test suite Phase 1–8 & M1–M4A (menjalankan tepat 1 detik simulasi = `10` fixed step `0.1 s` sehingga seluruh test lama yang mengasumsikan `1 step_simulation() = 1 detik battle` tetap lolos tanpa mengubah logika test lama).
+# Jalur deterministik murni (Headless / Unit Tests / Manual Stepping):
+# TIDAK PERNAH membuang waktu simulasi; sisa < SIM_DT selalu dipertahankan eksak.
+func advance_simulation_time(delta_seconds: float) -> int:
+    if not can_step_simulation() or delta_seconds <= 0.0:
+        return 0
+    _sim_accumulator += delta_seconds * _battle_speed
+    var steps_taken: int = 0
+    while _sim_accumulator >= SIM_DT and can_step_simulation():
+        step_fixed_simulation_tick()     # tepat 0.1 s waktu simulasi
+        _sim_accumulator -= SIM_DT
+        steps_taken += 1
+    return steps_taken
+```
+- **Manual Stepping**: `step_fixed_simulation_tick()` mengeksekusi **tepat 1 fixed step (`0.1 s`)** dan menaikkan `_fixed_step_index += 1`. Kontrak `step_simulation()` existing tetap dipertahankan (`1.0 s` = `10` fixed step) agar seluruh `44` test suite Phase 1–8 & M1–M4A tetap kompatibel penuh.
 
-#### B. Jalur Real-Time Presentation Frame Pump (`pump_realtime_frame(raw_frame_delta)`)
-Digunakan **khusus** oleh loop render frame nyata (`GameController` pada perangkat live) untuk menjembatani waktu dinding (*wall-clock*) ke fixed step deterministik:
-- **Pause (`battle_paused == true`)**: langsung return `0`; `_sim_accumulator` **tidak berubah** dan `sim_alpha` **membeku penuh** (nol drift).
-- **Speed Multiplier (`1x / 2x / 4x`)**: `_battle_speed` **hanya** mengalikan input delta waktu yang masuk ke akumulator (`safe_delta * _battle_speed`), **TIDAK PERNAH** mengubah `SIM_DT`. Setiap tick simulasi selalu tepat `0.1 s`.
-- **Perlindungan Lag / Frame Drop (`MAX_FRAME_DELTA_SECONDS`)**:
-  - `raw_frame_delta` dari OS di-clamp terlebih dahulu ke `MAX_FRAME_DELTA_SECONDS = 0.25` detik (mis. saat jendela digeser, app kembali dari background Android, atau terjadi jeda GC). Ini memperlambat laju *wall-clock* sesaat (*graceful slow-motion*) tanpa melompati fisika atau menyuntikkan lonjakan ribuan tick.
-- **Batas Maksimum Fixed Step per Render Frame (`MAX_STEPS_PER_FRAME`) & Anti-Spiral-of-Death**:
-  - Setiap render frame dibatasi menjalankan maksimal **`MAX_STEPS_PER_FRAME = 4`** fixed step (`4 × 0.1 s = 0.4 s` waktu simulasi per render frame).
-  - *Analisis realistis untuk 4 GB RAM & Android low-end*:
-    - Pada `1x` speed: butuh `10` sim step/detik; batas `4` step/frame masih menjaga kecepatan real-time penuh hingga **`2.5 FPS`**.
-    - Pada `2x` speed: butuh `20` sim step/detik; batas `4` step/frame menjaga kecepatan real-time penuh hingga **`5 FPS`**.
-    - Pada `4x` speed: butuh `40` sim step/detik; batas `4` step/frame menjaga kecepatan real-time penuh hingga **`10 FPS`**.
-  - **Kebijakan Backlog Saat Perangkat Terus-Menerus Lag (Anti-Spiral-of-Death)**:
-    ```gdscript
-    const MAX_FRAME_DELTA_SECONDS: float = 0.25
-    const MAX_STEPS_PER_FRAME: int = 4
-    const MAX_REALTIME_BACKLOG_SECONDS: float = SIM_DT * float(MAX_STEPS_PER_FRAME) # 0.4 s
+#### B. Jalur Real-Time Frame Pump (`pump_realtime_frame`) & Koreksi Matematika Catch-Up
+Parameter batas frame pump:
+- `SIM_HZ = 10`, `SIM_DT = 0.1 s` *(setiap 1 fixed step selalu tepat `0.1 s` waktu simulasi, tidak peduli kecepatan `1x`/`2x`/`4x`)*.
+- `MAX_FRAME_DELTA_SECONDS = 0.25 s` *(clamp waktu dinding OS per render frame)*.
+- `MAX_STEPS_PER_FRAME = 4` *(batas keras jumlah fixed step yang dijalankan dalam 1 render frame)*.
 
-    # Jalur LIVE RENDER FRAME ONLY (BUKAN untuk headless test / replay):
-    func pump_realtime_frame(raw_frame_delta: float) -> int:
-        if not can_step_simulation() or raw_frame_delta <= 0.0:
-            return 0
-        var safe_delta: float = clampf(raw_frame_delta, 0.0, MAX_FRAME_DELTA_SECONDS)
-        _sim_accumulator += safe_delta * _battle_speed
-        var steps_taken: int = 0
-        while _sim_accumulator >= SIM_DT and steps_taken < MAX_STEPS_PER_FRAME and can_step_simulation():
-            step_fixed_simulation_tick()
-            _sim_accumulator -= SIM_DT
-            steps_taken += 1
-        # Anti-spiral-of-death: jika perangkat terlalu lambat mengejar wall-clock (mis. 4x di Wave 99),
-        # batasi hanya utang catch-up real-time dan catat di telemetri — JANGAN ubah SIM_DT!
-        if steps_taken >= MAX_STEPS_PER_FRAME and _sim_accumulator > MAX_REALTIME_BACKLOG_SECONDS:
-            _realtime_catchup_dropped_seconds += (_sim_accumulator - MAX_REALTIME_BACKLOG_SECONDS)
-            _sim_accumulator = MAX_REALTIME_BACKLOG_SECONDS
-        return steps_taken
-    ```
-- **Mengapa Determinisme Tetap 100% Terjaga**:
-  - Determinisme simulasi ditentukan oleh **urutan fixed step `SIM_DT = 0.1 s`** (`step 1, 2, ..., K`) dan input perintah yang diindeks pada nomor fixed step, **bukan** oleh berapa detik *wall-clock* yang dibutuhkan CPU untuk menyelesaikan `K` step tersebut.
-  - Saat perangkat lambat menurunkan laju wall-clock (atau membatasi utang catch-up `4x`), simulasi tidak pernah mengambil langkah berdurasi variabel dan tidak pernah melompati posisi; perangkat lambat hanya menyelesaikan `K` fixed step dalam waktu dinding sedikit lebih lama dengan **hasil state akhir bit-identical** terhadap perangkat cepat pada step ke-`K`.
-  - Pemangkasan utang catch-up real-time **tercatat eksplisit** pada counter telemetri `_realtime_catchup_dropped_seconds` (tidak pernah diam-diam), dan **tidak pernah aktif** pada jalur deterministik `advance_simulation_time()` / `step_fixed_simulation_tick()`.
+**Analisis Matematis Eksak (Tanpa Overclaiming Pacing pada FPS Rendah)**:
+- **Batas Kerja Fixed Step per Frame**:
+  - Jika jumlah langkah per frame **dikunci tetap di `MAX_STEPS_PER_FRAME = 4`**, maka maksimum waktu simulasi yang dieksekusi dalam 1 render frame adalah **`4 × 0.1 s = 0.4 s`**.
+  - Sebaliknya, jika seseorang mencoba menskalakan jumlah step proporsional terhadap multiplier kecepatan (`4` base-speed frame steps pada `1x` = `0.4 s` sim, `2x` = `0.8 s` sim [`8` step], `4x` = `1.6 s` sim [`16` step]), mengeksekusi `16` fixed step sekaligus dalam 1 render frame pada laptop 4 GB Celeron/Android saat `3.700` monster aktif akan langsung memicu ***spiral of death*** — oleh karena itu **batas keras tetap dikunci pada `MAX_STEPS_PER_FRAME = 4` (maks `0.4 s` sim/frame)**.
+- **Konsekuensi Batas Catch-Up terhadap `1x / 2x / 4x` & FPS**:
 
-### 11.2 Jaminan Determinisme Lintas Platform & Konversi Pacing Waktu Nyata
+| Speed Multiplier | Kebutuhan Sim Time per 1 s Wall-Clock | Input Maks dari `MAX_FRAME_DELTA = 0.25 s` | Maks Eksekusi per Frame (`MAX_STEPS = 4`) | Batas Teoritis FPS Minimum Sebelum Pacing Real-Time Melambat |
+| :---: | :---: | :---: | :---: | :--- |
+| **`1x`** | `1.0 s` (`10` step/s) | `0.25 s` (`2.5` step) | `0.40 s` (`4` step) — *dibatasi input `0.25 s`* | **`4.0 FPS`** *(di bawah `4 FPS`, `raw_frame_delta > 0.25 s` sudah memangkas kelebihan waktu dinding)* |
+| **`2x`** | `2.0 s` (`20` step/s) | `0.50 s` (`5.0` step) | `0.40 s` (`4` step) — *dibatasi `MAX_STEPS = 4`* | **`5.0 FPS`** *(di bawah `5 FPS`, 4 step = `0.4 s` sim tidak cukup mengejar `2x`; `0.25 s * 2 = 0.50 s` melebihi `0.40 s`)* |
+| **`4x`** | `4.0 s` (`40` step/s) | `1.00 s` (`10.0` step) | `0.40 s` (`4` step) — *dibatasi `MAX_STEPS = 4`* | **`10.0 FPS`** *(di bawah `10 FPS`, 4 step = `0.4 s` sim tidak cukup mengejar `4x`; `0.25 s * 4 = 1.00 s` melebihi `0.40 s`)* |
+
+> [!WARNING]
+> **Batas Klaim Jujur Real-Time Pacing**:
+> Simulasi **TIDAK mengklaim** dapat mempertahankan pacing real-time penuh pada FPS rendah sembarang. Pacing *wall-clock* nyata bersifat ***best-effort*** dan dibatasi oleh **DUA faktor sekaligus**: (1) batas frame pump (`MAX_FRAME_DELTA_SECONDS = 0.25 s` dan `MAX_STEPS_PER_FRAME = 4`), **dan** (2) biaya CPU aktual perangkat per fixed step `T_step` (kecepatan real-time hanya tercapai jika `battle_speed × SIM_HZ × T_step < 1.0`). Jika perangkat terlalu lambat (mis. `4x` di Wave 99 pada Celeron/Android), permainan melambat secara mulus (*graceful slow-motion*) tanpa macet/ANR.
+
+- **Perilaku Eksak saat Frame Delta Melebihi Cap, Backlog, Pause, dan `1x/2x/4x`**:
+  1. **Saat `raw_frame_delta > MAX_FRAME_DELTA_SECONDS` (`0.25 s`)**: kelebihan waktu dinding (`raw_frame_delta - 0.25 s`) **dibuang hanya pada batas input real-time** dan dicatat pada telemetri `_realtime_input_clamped_seconds` (mencegah lonjakan setelah alt-tab/background Android). Ini **tidak pernah** mengubah ukuran `SIM_DT` dan **tidak pernah** aktif pada `advance_simulation_time()`.
+  2. **Backlog & Anti-Spiral-of-Death**:
+     ```gdscript
+     const MAX_FRAME_DELTA_SECONDS: float = 0.25
+     const MAX_STEPS_PER_FRAME: int = 4
+     const MAX_REALTIME_BACKLOG_SECONDS: float = SIM_DT * float(MAX_STEPS_PER_FRAME) # 0.4 s
+
+     # Jalur LIVE RENDER FRAME ONLY (BUKAN untuk headless test / replay):
+     func pump_realtime_frame(raw_frame_delta: float) -> int:
+         if not can_step_simulation() or raw_frame_delta <= 0.0:
+             return 0
+         var safe_delta: float = clampf(raw_frame_delta, 0.0, MAX_FRAME_DELTA_SECONDS)
+         if raw_frame_delta > MAX_FRAME_DELTA_SECONDS:
+             _realtime_input_clamped_seconds += (raw_frame_delta - MAX_FRAME_DELTA_SECONDS)
+         _sim_accumulator += safe_delta * _battle_speed
+         var steps_taken: int = 0
+         while _sim_accumulator >= SIM_DT and steps_taken < MAX_STEPS_PER_FRAME and can_step_simulation():
+             step_fixed_simulation_tick()
+             _sim_accumulator -= SIM_DT
+             steps_taken += 1
+         # Anti-spiral-of-death: sisa backlog di bawah MAX_REALTIME_BACKLOG_SECONDS tetap diakumulasi;
+         # hanya kelebihan utang catch-up di atas 0.4 s yang dibuang & dicatat di telemetri agar frame tidak membeku.
+         if steps_taken >= MAX_STEPS_PER_FRAME and _sim_accumulator > MAX_REALTIME_BACKLOG_SECONDS:
+             _realtime_catchup_dropped_seconds += (_sim_accumulator - MAX_REALTIME_BACKLOG_SECONDS)
+             _sim_accumulator = MAX_REALTIME_BACKLOG_SECONDS
+         return steps_taken
+     ```
+  3. **Interaksi `Pause` & `1x / 2x / 4x` dengan Accumulator**:
+     - `battle_paused == true`: `pump_realtime_frame()` dan `advance_simulation_time()` langsung return `0`; `_sim_accumulator` tidak berubah dan `sim_alpha` membeku penuh.
+     - `battle_speed` (`1.0 / 2.0 / 4.0`) hanya mengalikan waktu yang masuk ke `_sim_accumulator`; setiap fixed step tetap `0.1 s`. Perubahan kecepatan di tengah battle tidak mereset `_sim_accumulator` maupun melompati step.
+  4. **Perbedaan Deterministic Simulation Stepping vs Real-Time Pacing**:
+     - **Deterministic Simulation Stepping** menjamin urutan state pada fixed step `1, 2, ..., K` untuk seed dan perintah terindeks-tick yang sama.
+     - **Real-Time Pacing** hanya mengatur berapa cepat *wall-clock* mengeksekusi step `1..K` di layar pemain; melambatnya *wall-clock* saat lag **tidak merusak** integritas simulasi fixed-step.
+
+### 11.2 Pemisahan 4 Tingkat Jaminan Determinisme (Tanpa Overstatement Lintas Platform)
+
+Karena pergerakan kontinu 2D menggunakan operasi floating-point `Vector2` (`world_pos`, `velocity`, `normalized()`, vektor dorongan collision), dokumen ini **TIDAK mengklaim** *bit-identical floating-point state* lintas semua CPU/platform. Empat tingkat determinisme dipisahkan secara jujur:
+
+| Tingkat Determinisme | Status Jaminan | Penjelasan Teknis & Pengujian |
+| :--- | :---: | :--- |
+| **1. Determinisme dalam Runtime / Platform yang Sama** | **`GUARANTEED`** | Pada OS, arsitektur CPU, dan build Godot yang sama, seed wave + urutan perintah terindeks-tick yang identik menghasilkan urutan state simulasi yang identik. |
+| **2. Determinisme Lintas Run Berulang dengan Input Identik** | **`GUARANTEED & AUTOMATED-TESTED`** | Menjalankan ulang battle yang sama pada runtime sama via `1x`, `2x`, `4x`, `advance_simulation_time()`, atau manual stepping menghasilkan state akhir yang identik pada fixed step ke-`K`. |
+| **3. Perilaku Deterministik Lintas Platform (Windows x64 vs Android ARM64)** | **`BEST-EFFORT / BOUNDED TOLERANCE`** | Jarak path grid integer **`centi-WU`** (`100` / `141`), pengurutan tie kanonikal `(kind, id)`, dan `RandomNumberGenerator` lokal ber-seed meminimalkan divergensi keputusan antar platform, namun perbedaan ULP/FMA pada `Vector2` float dapat menimbulkan selisih mikro posisi atau cabang batas tipis. |
+| **4. Bit-Identical Floating-Point State Lintas Platform** | **`NOT GUARANTEED`** | Tidak dijamin dan tidak diperlukan untuk game single-player offline; kinematika full integer fixed-point **tidak** direncanakan pada MV1. |
+
 - **Konversi Pacing Waktu Nyata (Menjaga 100% Balance Phase 8B–8F & M3)**:
   - `arrival_delay_ticks` lama (`1 Hz`) dikonversi ke `arrival_delay_seconds = float(arrival_delay_ticks) * 1.0` dan dikurangi `SIM_DT = 0.1 s` per fixed step (`1` legacy tick = `10` fixed step `0.1 s`), sementara `arrival_delay_ticks = int(ceil(arrival_delay_seconds))` dijaga sinkron untuk kompatibilitas snapshot/test M1–M4A.
   - Resolusi combat M3 (`CombatEngine.step_individual_simulation_tick()`) saat ini mengeksekusi 1 ronde pertukaran serangan per `1.0 s` (`dmg_pool = ceil(total_atk * 0.25)`, `e_press = ceil(atk * attack_speed)`). Pada MV1, gerak kontinu berjalan setiap `0.1 s` (`10 Hz`) sementara resolusi combat M3 dieksekusi pada cadence tetap **`1.0 s` (setiap 10 fixed step)** sehingga DPS, mitigasi `DEF/MDEF`, Blood Drain, dan balance Phase 8B–8F tetap **100% identik** (nol lonjakan DPS `10×`).
-- **100% Pure-Domain Headless**: Seluruh modul movement, navigation, dan targeting mewarisi `RefCounted`, bebas SceneTree dan bebas async physics/navigation server.
-- **Zero Global RNG**: Semua tie-break menggunakan `RandomNumberGenerator` lokal ber-seed dari `(battle_seed, entity_id, target_selection_epoch)`.
-- **Integer Centi-WU Path Distances**: Bobot grid `100` (orthogonal) dan `141` (diagonal) mencegah drift floating-point antara Windows x64 dan Android ARM64.
-- **Speed-Agnostic Replay Parity**: Menjalankan `K` fixed step via `1x`, `2x`, `4x`, `advance_simulation_time()`, atau manual stepping menghasilkan posisi WU akhir, target, kematian, Wall HP, dan reward **identik bit-per-bit**.
+- **Rekomendasi Pengujian Determinisme Realistis**:
+  1. *Same-runtime repeated-run parity*: dua run berulang dengan seed sama menghasilkan `world_pos`, target, kematian, Wall HP, dan reward identik.
+  2. *Chunking & speed-multiplier parity*: `2 × advance_simulation_time(0.5)` vs `1 × advance_simulation_time(1.0)` vs `10 × step_fixed_simulation_tick()` menghasilkan state identik pada runtime yang sama.
+  3. *Integer pathfinding parity*: jarak `centi-WU` dan tie-break RNG bersifat eksak berbasis integer/hash.
+  4. *Cross-platform sanity check (bila diuji di Android M5)*: verifikasi paritas perilaku makro (wave composition, TB, Boss trigger, reward, dan posisi dalam toleransi epsilon kecil) tanpa mensyaratkan kesamaan bit float.
 
 ---
 
@@ -627,19 +720,20 @@ Digunakan **khusus** oleh loop render frame nyata (`GameController` pada perangk
 ## 13. MV1 Implementation Specification
 
 > [!CAUTION]
-> **STATUS MV1: SPECIFICATION ONLY — WAITING FOR DEVELOPER APPROVAL.**
-> **JANGAN menulis atau mengubah file runtime mana pun sebelum developer memberikan persetujuan eksplisit atas spesifikasi MV1 di bawah ini.**
+> **STATUS MV1: SPECIFICATION ONLY — PENDING DEVELOPER APPROVAL.**
+> **JANGAN menulis atau mengubah file runtime mana pun sebelum developer memberikan persetujuan eksplisit atas spesifikasi MV1 dan keputusan algoritma collision (§7.4 & §17.1.A).**
 
 ### 13.1 Ruang Lingkup Eksak MV1 (In-Scope vs Explicitly Out-of-Scope)
 - **IN-SCOPE MV1**:
   1. Fondasi koordinat **World Unit (`WU`)** & batas medan **`36.0 × 28.0 WU`** (`OUTER_FIELD` `12 WU`, `FRONT` `8 WU`, `REAR` `8 WU`, 3 kolom × `12 WU`).
   2. Fondasi **Continuous 2D Movement** (`world_pos`, `prev_world_pos`, `velocity`, `move_speed_wu`).
-  3. **Fixed Timestep `10 Hz`** (`SIM_HZ = 10`, `SIM_DT = 0.1 s`) pada loop simulasi kontinu.
+  3. **Fixed Timestep `10 Hz`** (`SIM_HZ = 10`, `SIM_DT = 0.1 s`) dengan pemisahan tegas jalur deterministik (`advance_simulation_time()` / `step_fixed_simulation_tick()`) vs real-time frame pump (`pump_realtime_frame()`).
   4. **Derived `lane`** dan **Derived `tactical_zone`** otomatis dari `world_pos` tanpa teleport di batas zona.
-  5. **Deterministic initial spawn coordinates** dalam WU di koridor `OUTER_FIELD` oleh M2 `IndividualSpawnManifest`.
+  5. **Deterministic initial spawn coordinates (`APPROVED Option A`)** pada sabuk utara `OUTER_FIELD` **`y ∈ [0.5, 4.0] WU`** dan kolom lane awal (margin tepi `0.5 WU`) untuk seluruh monster reguler & delayed Boss `Dullahan`.
   6. Sinkronisasi anchor `world_pos_wu` untuk unit player (`PartyModel`, `DeploymentComposition`) dari `tactical_zone` mereka agar siap dikonsumsi MV2–MV3.
+  7. *(Conditional pada Approval §17.1.A)*: Modul **Lightweight Monster-to-Monster Physical Collision** (kebutuhan **APPROVED §2.9**, algoritma eksak & penempatan MV1 vs MV2 **`PENDING DEVELOPER APPROVAL`**).
 - **EXPLICITLY OUT-OF-SCOPE MV1** *(Dilarang dikerjakan pada MV1)*:
-  - **TIDAK** membangun `NavigationMap2D` / `NavigationService` / pathfinding global (itu **MV2**).
+  - **TIDAK** membangun `NavigationMap2D` / `NavigationService` / pathfinding global maupun multi-cell Wall reverse Dijkstra (itu **MV2**).
   - **TIDAK** mengubah aturan target selection ke global cross-lane path distance atau seeded tie-break (itu **MV3**).
   - **TIDAK** mengimplementasikan Retreat R4 target reset / exclusion (itu **MV4**).
   - **TIDAK** menjalankan optimasi flyweight / dirty snapshot M4B (itu **M4B/MV5**).
@@ -668,7 +762,7 @@ Setiap field diaudit secara ketat agar `MonsterEntity` tidak membengkak oleh log
 ### 13.3 Kandidat File yang Akan Disentuh pada MV1 *(BELUM DIMODIFIKASI)*
 1. **Baru**: `scripts/domain/movement/battlefield_coordinate_space.gd` — definisi batas `36 × 28 WU`, konstanta `SIM_HZ = 10` / `SIM_DT = 0.1`, pemetaan `speed → move_speed_wu`, `derive_lane()`, `derive_tactical_zone()`, `clamp_world_pos()`, `zone_center_wu()`, dan helper integrasi kinematik murni.
 2. **Modifikasi Terbatas**: `scripts/domain/model/monster_entity.gd` — menambah `world_pos`, `prev_world_pos`, `velocity`, `move_speed_wu`, `arrival_delay_seconds`, method `set_world_position_wu()` / `sync_derived_spatial_classification()`, serta dukungan opsional backward-compatible pada `to_dictionary()` / `from_dictionary_validated()` dan `clone()`.
-3. **Modifikasi Terbatas**: `scripts/domain/model/individual_spawn_manifest.gd` — menghitung koordinat spawn deterministik `world_pos` dalam `OUTER_FIELD` (`y ∈ [0.0, 12.0)`, `x` di dalam rentang kolom lane awal) menggunakan `_make_local_rng()` yang sudah ada, sekaligus mengisi `prev_world_pos = world_pos`.
+3. **Modifikasi Terbatas**: `scripts/domain/model/individual_spawn_manifest.gd` — menghitung koordinat spawn deterministik `world_pos` dalam sabuk utara `OUTER_FIELD` **`y ∈ [0.5, 4.0] WU`** (`APPROVED Option A`) dan `x` di dalam kolom lane awal dengan margin tepi `0.5 WU` menggunakan `_make_local_rng()` yang sudah ada, sekaligus mengisi `prev_world_pos = world_pos` (berlaku untuk seluruh monster reguler dan delayed Boss `Dullahan`).
 4. **Modifikasi Terbatas**: `scripts/domain/model/party_model.gd` & `scripts/domain/model/deployment_composition.gd` — menambah `world_pos_wu: Vector2` yang otomatis tersinkron ke `zone_center_wu(tactical_zone)`.
 5. **Modifikasi Terbatas**: `scripts/simulation/combat_engine.gd` — mengganti lompatan zona diskret pada jalur individual M3 menjadi langkah gerak kontinu `SIM_DT = 0.1 s` (tetap mempertahankan aturan targeting lane saat ini hingga MV3, serta mempertahankan seluruh combat/Option A/Wall-only HP/trait/reward).
 6. **Modifikasi Terbatas**: `scripts/application/coordinators/game_coordinator.gd` & `scripts/presentation/controllers/game_controller.gd` — menambahkan konstanta `SIM_HZ = 10` / `SIM_DT = 0.1`, akumulator fixed timestep, dan `sim_alpha` pada snapshot tanpa memecahkan kontrak `step_simulation()` existing.
@@ -701,25 +795,27 @@ ANY ALIVE      ──(current_hp <= 0 & no resurrect)────► DEAD (rewar
 7. **Victory / Game Over Resolution**: `wall_hp <= 0` selalu mengalahkan `VICTORY` pada tick yang sama.
 8. **Snapshot Refresh**: Perbarui detached snapshot (`≤ 512` display cap + full-population summary + `sim_alpha`).
 
-### 13.5 Deterministic Spawn Initialization & Zone Derivation (MV1)
+### 13.5 Deterministic Spawn Initialization & Zone Derivation (MV1 — `APPROVED Option A`)
 - Pada `IndividualSpawnManifest`:
-  - Untuk setiap entitas reguler pada `lane_id` awal (`LEFT: [0.5, 11.5]`, `CENTER: [12.5, 23.5]`, `RIGHT: [24.5, 35.5]` — margin `0.5 WU` dari tepi kolom awal):
+  - Rentang spawn resmi (**`APPROVED BY DEVELOPER — 15 DECEMBER 2026`**, §2.7):
+    - `SPAWN_Y_MIN_WU = 0.5`, `SPAWN_Y_MAX_WU = 4.0` *(selalu di dalam sabuk utara `OUTER_FIELD`, `tactical_zone == 0`)*.
+    - Rentang `x` dalam kolom lane awal dengan margin tepi `0.5 WU`: `LEFT: [0.5, 11.5]`, `CENTER: [12.5, 23.5]`, `RIGHT: [24.5, 35.5]`.
+  - Untuk setiap entitas reguler (Basic & Elite):
     - `spawn_x = snappedf(pos_rng.randf_range(col_min_x, col_max_x), 0.01)`
-    - `spawn_y = snappedf(pos_rng.randf_range(SPAWN_Y_MIN_WU, SPAWN_Y_MAX_WU), 0.01)` *(selalu di dalam `OUTER_FIELD`, `tactical_zone == 0`)*.
-    - **Rentang `[SPAWN_Y_MIN_WU, SPAWN_Y_MAX_WU]` berstatus `PENDING DEVELOPER APPROVAL` (§17.1.A)**: kandidat rekomendasi teknis adalah **Option A `[0.5, 4.0] WU`** (vs Option B `[0.5, 11.5] WU`). Nilai rentang ini bersifat parameter konstanta di `BattlefieldCoordinateSpace` dan tidak dikunci sepihak sebelum developer memutuskan.
+    - `spawn_y = snappedf(pos_rng.randf_range(0.5, 4.0), 0.01)`
   - `ent.set_world_position_wu(Vector2(spawn_x, spawn_y), true)` *(sekaligus menyetel `prev_world_pos = world_pos` dan menyinkronkan `lane`/`tactical_zone`/`approach_distance`)*.
-  - Untuk Boss (`Dullahan`): spawn deterministik di `OUTER_FIELD` pada kolom `boss_lane` di dalam rentang Y spawn yang disetujui developer saat threshold `≤ 50%` terpenuhi.
-- Seed yang sama selalu menghasilkan himpunan koordinat `(x, y)` identik hingga perseratusan WU (`0.01 WU`).
+  - Untuk delayed Boss (`Dullahan`): spawn deterministik di dalam wilayah spawn yang sama (`y ∈ [0.5, 4.0] WU`, `x` di dalam kolom `boss_lane` dengan margin tepi `0.5 WU`) saat threshold `≤ 50%` terpenuhi.
+- Pada runtime yang sama, seed yang identik selalu menghasilkan himpunan koordinat `(x, y)` identik hingga perseratusan WU (`0.01 WU`).
 
 ### 13.6 MV1 Test Specification (`tests/test_mv1_wu_continuous_movement.gd`)
 1. **Coordinate Bounds & Clamping**: Uji batas `36 × 28 WU`, tepi `0.0`, `36.0`, `28.0`, dan penolakan koordinat `NaN`/`INF`.
 2. **Derived Lane & Zone Classification**: Uji seluruh batas `x ∈ {0, 11.99, 12.0, 23.99, 24.0, 36.0}` dan `y ∈ {0, 11.99, 12.0, 19.99, 20.0, 28.0}` → tepat menghasilkan `0..6` dan `LEFT/CENTER/RIGHT`.
 3. **Continuous Movement Without Zone Teleport**: Uji monster berjalan dari `OUTER_FIELD` hingga Wall (`y = 28.0`) pada `SIM_DT = 0.1 s`; verifikasi setiap fixed tick `delta_pos <= move_speed_wu * 0.1 + 1e-5` dan `tactical_zone` berubah mulus `0 → Front → Rear` tanpa lompatan koordinat.
 4. **10 Hz Stability, Anti-Tunneling & Combat Cadence Parity**: Uji semua 5 tier kecepatan (`1.2` hingga `3.6 WU/s`); verifikasi tidak ada monster melewati `y > 28.0` atau melompati zona, `arrival_delay_ticks = 1` tepat berlangsung `10` fixed step (`1.0 s`), dan DPS combat 10 fixed step (`1.0 s`) setara 1 ronde M3 tanpa lonjakan `10×`.
-5. **Deterministic Spawn Parity**: Dua run `IndividualSpawnManifest` dengan seed sama menghasilkan `world_pos` bit-identical untuk seluruh entitas Wave 1, Wave 10, dan Wave 99 (`3.700` entitas).
+5. **Deterministic Spawn Parity (`APPROVED Option A: y ∈ [0.5, 4.0]`)**: Verifikasi seluruh monster reguler dan delayed Boss `Dullahan` spawn di dalam `y ∈ [0.5, 4.0] WU` + kolom lane dengan margin `0.5 WU`; dua run berulang pada runtime sama dengan seed sama menghasilkan `world_pos` identik untuk Wave 1, Wave 10, dan Wave 99 (`3.700` entitas).
 6. **Fixed Timestep, Speed Multiplier (`1x / 2x / 4x`), Pause & Frame Pump Parity**:
-   - Uji `advance_simulation_time()` dengan variasi chunk `delta` (`2 × 0.5 s` vs `1 × 1.0 s` vs `10 × step_fixed_simulation_tick()`) → posisi WU akhir, HP, dan Wall HP **100% bit-identical** (zero dropped simulation time).
-   - Uji `pump_realtime_frame()` saat `raw_frame_delta = 2.0 s` (simulasi lag): tepat dibatasi `MAX_STEPS_PER_FRAME = 4`, tidak spiral-of-death, dan setiap step tetap tepat `SIM_DT = 0.1 s`.
+   - Uji `advance_simulation_time()` (jalur deterministik) dengan variasi chunk `delta` (`2 × 0.5 s` vs `1 × 1.0 s` vs `10 × step_fixed_simulation_tick()`) → pada runtime sama menghasilkan posisi WU akhir, HP, dan Wall HP **identik** (zero dropped simulation time).
+   - Uji `pump_realtime_frame()` saat `raw_frame_delta = 2.0 s` (simulasi lag): input di-clamp ke `0.25 s`, langkah dibatasi `MAX_STEPS_PER_FRAME = 4` (`0.4 s` sim), telemetri `_realtime_input_clamped_seconds` / `_realtime_catchup_dropped_seconds` tercatat eksplisit, tidak spiral-of-death, dan setiap step tetap tepat `SIM_DT = 0.1 s`.
    - Uji `battle_paused == true`: `sim_alpha` membeku (nol drift).
 7. **M1–M4A Protection & Backward Compatibility**:
    - M1 ownership registry (`36/36`), `to_dictionary()`/`from_dictionary_validated()`, static getter immutability tetap PASS.
@@ -747,8 +843,8 @@ ANY ALIVE      ──(current_hp <= 0 & no resurrect)────► DEAD (rewar
 | :---: | :--- | :--- | :--- | :---: |
 | **MV1** | **WU Coordinate & Continuous 2D Movement Foundation (`36×28 WU`, `10 Hz`)** | Approval developer atas Dokumen ini & Spesifikasi MV1 | **TIDAK** membuat pathfinding global, **TIDAK** mengubah targeting ke global, **TIDAK** membuat R4 Retreat | `5 / 10` |
 | **MV2** | **Pure-Domain Navigation & Pathfinding Service (`NavigationMap2D`, `NavigationService`, Reverse Flow Fields `36×28 @ 1.0 WU` + Benchmark Skala 3.700)** | MV1 `Automated PASS` + `Manual PASS` + `Developer Approved` | Standalone pure-domain + benchmark `10 Hz` vs `20 Hz` & `1.0 WU` vs `0.5 WU`; belum mengubah aturan targeting di `CombatEngine` | `7 / 10` |
-| **MV3** | **Global Path-Distance Target Selection & Seeded Tie-Break (`Player > Wall` dalam `0.05 WU`, No Aggro Limit, Retention)** | MV1 + MV2 `Developer Approved` + persetujuan rekonsiliasi test fixed-lane lama (§17.1.D7) | Mengganti targeting lane-locked di `CombatEngine` ke global path distance + seeded tie-break; Option A & Wall-only HP utuh | `7 / 10` |
-| **MV4** | **Retreat Disengagement `R4` (`State-Based Retreat Exclusion + retreat_epoch`)** | MV3 `Developer Approved` + keputusan developer atas definisi *"Retreat selesai"* (§17.1.D1) | Mengimplementasikan reset target scoped, `is_retreating` + `retreat_epoch`, dan seluruh 7 skenario test §10.3 | `5 / 10` |
+| **MV3** | **Global Path-Distance Target Selection & Seeded Tie-Break (`Player > Wall` dalam `0.05 WU`, No Aggro Limit, Retention)** | MV1 + MV2 `DEVELOPER APPROVED` + persetujuan rekonsiliasi test fixed-lane lama (§17.1.B D7) | Mengganti targeting lane-locked di `CombatEngine` ke global path distance + seeded tie-break; Option A & Wall-only HP utuh | `7 / 10` |
+| **MV4** | **Retreat Disengagement `R4` (`State-Based Retreat Exclusion + retreat_epoch`)** | MV3 `DEVELOPER APPROVED` + keputusan developer atas definisi *"Retreat selesai"* (§17.1.B D1) | Mengimplementasikan reset target scoped, `is_retreating` + `retreat_epoch`, dan seluruh 7 skenario test §10.3 | `5 / 10` |
 | **M4B / MV5** | **Late-Game Scaling & Allocation Optimization pada Engine Movement Final** | MV4 `Developer Approved` + fresh reproducible pre-M4B baseline pada engine movement final | Flyweight static metadata, partisi `active/queued/dead`, staggered retarget scheduling, dirty-section snapshot, benchmark `100..3.700` | `7 / 10` |
 | **M4C** | **Legacy Compatibility Audit & Safe Cleanup** | M4B/MV5 `Developer Approved` | Hanya pembersihan Kategori D (lazy on-demand `enemy_groups_data` adapter); Kategori E (`EnemyGroup` dll.) tetap utuh | `4 / 10` |
 | **M5** | **Real-Device Runtime Profiling & Visual Integration Readiness** | M4C `Developer Approved` | Profiling nyata pada **Laptop 4 GB RAM (Celeron/Pentium)** & **Android** (`100..3.700` monster) | `6 / 10` |
@@ -800,51 +896,23 @@ Agar tidak pernah terjadi kerancuan status progres, setiap tahap dibedakan tegas
 
 ## 17. Risks and Unresolved Decisions
 
-Seluruh keputusan pada bagian ini berstatus **`PENDING DEVELOPER APPROVAL`** dan **TIDAK BOLEH** dianggap sudah disetujui sebelum developer memberikan izin eksplisit. Bagian **§17.1.A–C** menyajikan audit mendalam atas **3 keputusan krusial pra-MV1**, diikuti daftar keputusan gameplay terbuka lainnya (**§17.1.D**) dan parameter teknis non-gameplay (**§17.2**).
+> [!NOTE]
+> **Keputusan yang Baru Saja Disetujui (`APPROVED BY DEVELOPER — 15 DECEMBER 2026`, Dipindahkan ke §2.7–§2.9)**:
+> - **Monster Spawn Position**: **Option A (`y ∈ [0.5, 4.0] WU`, margin `x = 0.5 WU`, regular & delayed Boss)** → **`APPROVED`** (§2.7).
+> - **Wall Navigation Goal**: **Option A (seluruh garis Wall valid `y = 28.0 WU`, Ground & Air terpisah, implementasi MV2, 1 Wall HP tunggal)** → **`APPROVED`** (§2.8).
+> - **Monster Collision Requirement**: **Option B (physical collision/avoidance WAJIB aktif)** → **`APPROVED`** (§2.9); algoritma eksak tetap **`PENDING DEVELOPER APPROVAL`** (§17.1.A).
 
-### 17.1 Keputusan Gameplay yang Masih Terbuka — `PENDING DEVELOPER APPROVAL`
+Seluruh item di bawah berstatus **`PENDING DEVELOPER APPROVAL`** dan **TIDAK BOLEH** dianggap sudah disetujui sebelum developer memberikan izin eksplisit.
 
-#### A. Monster Spawn Position di `OUTER_FIELD` — `PENDING DEVELOPER APPROVAL`
-- **Perbandingan Opsi**:
-  - **Option A *(Rekomendasi Teknis Awal)*: Spawn di sabuk utara `y ∈ [0.5, 4.0] WU`**.
-  - **Option B: Spawn menyebar di seluruh `OUTER_FIELD` `y ∈ [0.5, 11.5] WU`**.
-- **Audit Dampak Mendalam**:
-  | Kriteria Audit | Option A (`y = 0.5–4.0 WU`) — *Recommended* | Option B (`y = 0.5–11.5 WU`) |
-  | :--- | :--- | :--- |
-  | **Arrival Pacing Phase 8** | Jarak menuju Front Row (`y = 12.0`) konsisten **`8.0–11.5 WU`** (`~2.7–3.8 s` Goblin, `~6.7–9.6 s` Golem) — memberi jendela baca & reaksi taktis yang stabil sesuai `base_approach_distance = 2` di `WaveGenerator`. | Monster di `y = 11.4 WU` langsung memasuki Front Row dalam **`0.2 s` (`2` tick)** — terasa seperti *instant ambush* tanpa fase pendekatan yang terbaca. |
-  | **Spawn Distribution & Deterministic Seed** | 100% deterministik via `IndividualSpawnManifest._make_local_rng(wave, seed, "pos_%s_%s")` (`snappedf(..., 0.01)`); luas sabuk `36 × 3.5 = 126 WU²`. | Sama-sama 100% deterministik via RNG lokal yang sama; luas area `36 × 11.0 = 396 WU²`. |
-  | **Wave 99 (`3.700` Monster)** | Kepadatan logis awal `~29.4 monster/WU²` (`~1.233/kolom`) membentuk *front wave* yang kohesif; aman secara CPU/RAM bila dipasangkan dengan soft overlap (§17.1.C). | Kepadatan logis awal lebih renggang (`~9.3 monster/WU²`), namun barisan terdepan sudah menempel garis Front Row pada `t = 0`. |
-  | **Keadilan Jarak Tempuh Antar-Lane** | Selisih kedalaman awal antar `LEFT`/`CENTER`/`RIGHT` dibatasi **`≤ 3.5 WU`** sehingga ketiga lane tiba secara adil dan terprediksi. | Selisih kedalaman acak antar lane bisa mencapai **`11.0 WU`**, menciptakan ketidakadilan tempo antar-lane semata-mata karena RNG spawn. |
-  | **Boss Spawn & Delayed Boss Trigger** | Saat `remaining_regular_threat <= 50%`, `Dullahan` selalu muncul tegas di utara (`y ∈ [0.5, 4.0]`, jarak `≥ 8.0 WU` ke Front Row / `≥ 3.6 s` pada `2.2 WU/s`) — dramatis dan terbaca. | Berisiko memunculkan `Dullahan` tepat di tepi Front Row (`y = 11.5 WU`), mengurangi waktu antisipasi pemain terhadap Boss. |
-- **Konsekuensi Rekomendasi (Option A)**: Memberi pacing pendekatan yang adil, terbaca, dan aman bagi delayed Boss; konsekuensinya kepadatan awal di sabuk utara lebih tinggi (memerlukan strategi visual layering/jitter pada MV6, bukan perubahan gameplay). **Status: `PENDING DEVELOPER APPROVAL`.**
+### 17.1 Keputusan Desain & Gameplay yang Masih Terbuka — `PENDING DEVELOPER APPROVAL`
 
-#### B. Wall Navigation Goal — `PENDING DEVELOPER APPROVAL`
-- **Perbandingan Opsi**:
-  - **Option A *(Rekomendasi Teknis Awal)*: Seluruh garis selatan Wall (`y = 28.0 WU`, `x ∈ [0.0, 36.0]`) menjadi multi-cell navigation goal**.
-  - **Option B: Satu titik target tetap di tengah Wall `(18.0, 28.0)`**.
-- **Audit Pertanyaan Kritis**:
-  1. **Mencari titik Wall paling dekat**: Pada Option A, reverse Dijkstra di-seed serentak dari seluruh sel walkable pada baris paling selatan (`row = 27`, `x = 0..35`) dengan `dist_cwu = 0`, sehingga setiap sel di seluruh peta `36 × 28` otomatis menyimpan jarak path terpendek ke **titik Wall terdekat yang dapat dijangkau** (termasuk saat memutari obstacle). Option B memaksa monster dari `FRONT-L` dan `FRONT-R` berjalan menyamping jauh menuju pusat `(18.0, 28.0)`.
-  2. **Tie saat beberapa titik Wall sama dekat**: Seluruh sel garis Wall merujuk pada **satu target logis tunggal (`target_kind = "WALL", target_id = "WALL"`)**. Oleh karena itu, nilai jarak `wall_dist_cwu` di setiap sel adalah **skalar tunggal yang unik**, dan arah gradien saat seri diselesaikan secara deterministik oleh urutan tetangga kanonikal (prioritas selatan lurus `S` sebelum diagonal) — nol osilasi target.
-  3. **Mencegah semua monster menumpuk di satu titik**: Option A mendistribusikan kedatangan `3.700` monster di sepanjang lebar `36.0 WU` Wall (`LEFT`, `CENTER`, `RIGHT`), sedangkan Option B memaksa seluruh `3.700` monster mengerucut ke satu titik tunggal `(18.0, 28.0)`.
-  4. **Satu sumber Wall HP tunggal**: Multi-cell Wall goal **murni geometri destinasi navigasi** di `NavigationMap2D` — **TIDAK** membuat objek Wall baru dan **TIDAK** membuat HP per segmen. Setiap monster yang mencapai kontak di titik mana pun sepanjang `y = 28.0 WU` menyalurkan damage ke satu-satunya otoritas `FortressModel.take_wall_damage()` (`wall_hp` / `wall_max_hp`).
-  5. **Kompatibilitas Wall-only HP & M3**: 100% kompatibel — `at_wall = true`, `wall_damage_this_tick` dibatasi `min(calculated_damage, wall_hp_before)`, atribusi Blood Drain, dan prioritas `wall_hp <= 0` Game Over tidak berubah sama sekali.
-- **Konsekuensi Rekomendasi (Option A)**: Mempertahankan distribusi alami lintas 3 kolom sekaligus 100% Wall-only single HP; satu-satunya persyaratan teknis adalah seeding `36` sel baris selatan sekaligus pada 1 reverse flow field Wall (yang hanya dihitung 1× per battle!). **Status: `PENDING DEVELOPER APPROVAL`.**
+#### A. Algoritma & Penjadwalan Monster-to-Monster Physical Collision — `PENDING DEVELOPER APPROVAL`
+*(Kebutuhan tingkat tinggi **Collision Enabled** sudah **`APPROVED`** pada §2.9; detail algoritma ringan & penjadwalan berikut menunggu persetujuan developer sebelum implementasi)*:
+1. **Pemilihan Algoritma (§7.4)**: Konfirmasi penggunaan strategi rekomendasi **Zero-Allocation Flat Uniform Spatial Hash Grid (`36 × 28 @ 1.0 WU`, `1.008` sel) + Deterministic Bounded-Neighbor Jacobi Soft Position-Based Separation** (same-domain `GROUND↔GROUND` dan `AIR↔AIR`, zero `NavigationAgent2D`, zero full RVO/ORCA default).
+2. **Parameter Awal Data-Driven**: Konfirmasi kandidat awal `collision_radius_wu` (Basic `0.35`, Elite `0.45`, Boss `0.65`), `K_MAX_NEIGHBORS = 8`, `SEPARATION_STIFFNESS = 0.5`, `MAX_COLLISION_PUSH_WU = 0.20 WU/tick` (diuji & dituning lewat benchmark).
+3. **Batas Tahap Implementasi (MV1 vs MV2)**: Konfirmasi apakah modul collision ringan ini dibangun langsung pada **MV1** (bersama continuous movement foundation) atau diaktifkan pada **MV2** (bersama shared spatial grid & benchmark 3.700 monster).
 
-#### C. Monster-to-Monster Collision — `PENDING DEVELOPER APPROVAL`
-- **Perbandingan Opsi**:
-  - **Option A *(Rekomendasi Teknis Awal)*: Tidak ada hard collision / RVO antar-monster; overlap logis diperbolehkan**.
-  - **Option B: Monster saling menghindari / mendorong secara fisik (collision / RVO / separation)**.
-- **Audit Dampak Mendalam**:
-  | Kriteria Audit | Option A (No Hard Collision / Overlap Logis Diperbolehkan) — *Recommended* | Option B (Physical Avoidance / RVO) |
-  | :--- | :--- | :--- |
-  | **Performa CPU & Memori (`3.700` Monster)** | **`0 ms/tick`** & **`0 byte`** untuk pemeriksaan pasangan antar-monster — optimal bagi laptop RAM 4 GB (Celeron/Pentium) dan Android kelas rendah. | Membutuhkan spatial neighbor query `O(M × k)` + solver iteratif tiap tick `10 Hz`; saat ratusan Goblin berkumpul, `k` melonjak (`50–200` tetangga/monster) dan berisiko memicu spike CPU/GC berat. |
-  | **Perilaku Saat Berkumpul di Dekat Wall** | Monster tersebar alami sepanjang `36.0 WU` Wall (jika dipasangkan dengan Wall Option A) dan berhenti stabil di `y = 28.0 - attack_range_wu` tanpa jitter atau deadlock. | Barisan depan memblokir fisik barisan belakang sehingga ratusan monster tidak dapat mencapai jangkauan serang Wall (*traffic jam*), secara drastis mengubah DPS & balance Phase 8! |
-  | **Kemungkinan Overlap Visual** | Tinggi saat banyak monster mengejar satu unit player yang sama (sehingga perlu mitigasi visual murni di MV6). | Lebih jarang overlap penuh, tetapi rawan *jitter* / getaran dorong-mendorong di kepadatan Wave 99. |
-  | **Dampak ke Targeting, Serangan & Hit Detection** | **Bersih & 100% deterministik**: `CombatEngine` menarget `MonsterEntity` individual berdasarkan `entity_id` / jarak / `FOCUS_TARGET` dan menerapkan **Option A (excess damage discarded)** langsung ke `current_hp` entitas tersebut tanpa collider fisika. | Dorongan posisi dapat membuat monster terdorong keluar-masuk `attack_range_wu` setiap tick sehingga menimbulkan osilasi *engaged ↔ advancing* yang tidak diinginkan. |
-  | **Solusi Visual Ringan di MV6 (Tanpa Mengubah Simulasi)** | Dapat menerapkan offset mikro deterministik per `entity_id` (`±2..4 px`), Y-sort deterministik (`render_y`, `entity_id`), elevasi udara untuk `Bat`, dan Sprite Scaling/LOD M5 **murni di layer presentasi** tanpa pernah mengubah `MonsterEntity.world_pos`. | Tidak menghilangkan kebutuhan LOD/culling di M5, sambil tetap membayar biaya simulasi fisik setiap tick. |
-- **Konsekuensi Rekomendasi (Option A)**: Menjaga biaya simulasi rendah untuk `3.700` monster dan melestarikan balance combat M3/Phase 8; konsekuensinya kepadatan visual saat mengerumuni satu defender ditangani di layer presentasi MV6/M5, bukan lewat fisika simulasi. **Status: `PENDING DEVELOPER APPROVAL`.**
-
-#### D. Keputusan Gameplay Terbuka Lainnya (MV2–MV4) — `PENDING DEVELOPER APPROVAL`
+#### B. Keputusan Gameplay Terbuka Lainnya (MV2–MV4) — `PENDING DEVELOPER APPROVAL`
 
 | # | Topik Audit | Pertanyaan Gameplay Terbuka | Kandidat / Rekomendasi | Status & Gerbang Wajib |
 | :-: | :--- | :--- | :--- | :---: |
@@ -873,13 +941,14 @@ Seluruh keputusan pada bagian ini berstatus **`PENDING DEVELOPER APPROVAL`** dan
 
 Arsitektur Movement, Navigation, Pathfinding & Target Selection baru hanya dinyatakan **PASS** secara menyeluruh apabila seluruh kriteria berikut terpenuhi:
 1. Seluruh koordinat, jarak, kecepatan, dan jangkauan simulasi menggunakan **World Unit (`WU`)** di ruang **`36.0 × 28.0 WU`**; tidak ada angka WU yang ditampilkan kepada pemain di UI normal; simulasi 100% independen dari piksel dan resolusi layar.
-2. Simulasi berjalan pada fixed timestep **`SIM_HZ = 10` (`SIM_DT = 0.1 s`)** yang deterministik (replay parity identik pada `1x`, `2x`, `4x`, dan headless stepping) dan lolos seluruh pengujian anti-tunneling & stabilitas §6.4.
-3. Monster bergerak 2D kontinu melintasi seluruh 6 zona taktis dan `OUTER_FIELD` tanpa teleport batas zona; `lane` dan `tactical_zone` terbarui otomatis sebagai klasifikasi turunan akurat.
-4. Pemilihan target mengevaluasi seluruh Soldier/Hero hidup terjangkau lintas zona terhadap Wall berdasarkan **traversable path distance** (tanpa batas jarak aggro); unit player menang terhadap Wall dalam toleransi **`0.05 WU`**; seri antar unit player dipilih secara **seeded deterministic random** tanpa per-tick reroll.
-5. `RETREAT` menerapkan **`R4 — State-Based Retreat Exclusion + retreat_epoch`** dan meloloskan seluruh 7 skenario pengujian §10.3.
-6. Seluruh kontrak M1–M4A tetap 100% terjaga (`MonsterEntity` individual, Option A, Wall-only HP, batas tampilan 512 + full-population exact `entity_id` lookup, 6 zona taktis tanpa kartu Gate/Fortress, hidden-tab gating, reward 1×/kematian).
-7. Benchmark otomatis pada `100 / 300 / 500 / 1.000 / 2.467 / 3.700` monster individual lolos tanpa degradasi tak terkendali (`0 LEAKS`), dan performa nyata pada **Laptop 4 GB RAM (Celeron/Pentium)** serta **Android** terverifikasi di gerbang **M5**.
-8. Seluruh regression suite Phase 1–8 + M1–M4A + MV1–MV5 + Smoke Playtest lulus (`0 FAILED`, `0 LEAKS`).
+2. Seluruh monster reguler & delayed Boss `Dullahan` spawn secara deterministik dalam wilayah **`y ∈ [0.5, 4.0] WU`** + kolom lane awal dengan margin `0.5 WU` (`APPROVED Option A`).
+3. Simulasi berjalan pada fixed timestep **`SIM_HZ = 10` (`SIM_DT = 0.1 s`)** dengan determinisme same-runtime / repeated-run penuh (terpisah dari real-time frame pump) dan lolos seluruh pengujian anti-tunneling, stabilitas, serta paritas cadence combat `10:1` (§6.4, §11.1–§11.2).
+4. Monster bergerak 2D kontinu melintasi seluruh 6 zona taktis dan `OUTER_FIELD` tanpa teleport batas zona; `lane` dan `tactical_zone` terbarui otomatis sebagai klasifikasi turunan akurat; **physical monster-to-monster collision aktif** memenuhi seluruh kriteria terukur §7.4.C.
+5. Pemilihan target mengevaluasi seluruh Soldier/Hero hidup terjangkau lintas zona terhadap **seluruh garis Wall valid (`y = 28.0 WU`)** berdasarkan traversable path distance (tanpa batas jarak aggro; Ground & Air terpisah); unit player menang terhadap Wall dalam toleransi **`0.05 WU`**; seri antar unit player dipilih secara **seeded deterministic random** tanpa per-tick reroll.
+6. `RETREAT` menerapkan **`R4 — State-Based Retreat Exclusion + retreat_epoch`** dan meloloskan seluruh 7 skenario pengujian §10.3.
+7. Seluruh kontrak M1–M4A tetap 100% terjaga (`MonsterEntity` individual, Option A, Wall-only HP, batas tampilan 512 + full-population exact `entity_id` lookup, 6 zona taktis tanpa kartu Gate/Fortress, hidden-tab gating, reward 1×/kematian).
+8. Benchmark otomatis pada `100 / 300 / 500 / 1.000 / 2.467 / 3.700` monster individual lolos tanpa degradasi tak terkendali (`0 LEAKS`), dan performa nyata pada **Laptop 4 GB RAM (Celeron/Pentium)** serta **Android** terverifikasi di gerbang **M5**.
+9. Seluruh regression suite Phase 1–8 + M1–M4A + MV1–MV5 + Smoke Playtest lulus (`0 FAILED`, `0 LEAKS`).
 
 ---
 
@@ -889,13 +958,14 @@ Arsitektur Movement, Navigation, Pathfinding & Target Selection baru hanya dinya
 | :--- | :--- | :--- |
 | **Phase 9A — Visual Foundation & Camera B** | **`APPROVED`** | Selesai & dikunci. |
 | **Phase 9B — M1, M2, M3** | **`DEVELOPER APPROVED`** (`dfce87e`) | Selesai & dikunci; tidak boleh ditulis ulang. |
-| **Phase 9B — M4A (Snapshot & Debug UI)** | **`DEVELOPER APPROVED / CLOSED`** (`9627e4f`) | Selesai & dikunci (Manual Godot Verification PASS). |
-| **Movement Architecture Decisions (§2.1–§2.6)** | **`APPROVED BY DEVELOPER — 15 DECEMBER 2026`** | Free 2D WU, `R4`, `S1`, `10 Hz`, Player > Wall (`0.05 WU`), `36 × 28 WU` terkunci. |
-| **MV1 Implementation Specification (§13)** | **`SPECIFICATION ONLY — PENDING DEVELOPER APPROVAL`** | **HARD GATE**: Developer harus menyetujui §13 + 3 keputusan pending pra-MV1 (**§17.1.A** Spawn Position, **§17.1.B** Wall Navigation Goal, **§17.1.C** Monster-to-Monster Collision) secara eksplisit sebelum 1 baris kode MV1 ditulis. |
-| **MV2 (Navigation Service)** | **`LOCKED / NOT STARTED`** | Membutuhkan MV1 `Developer Approved` + keputusan **§17.1.D3, D4, D6**. |
-| **MV3 (Global Path Targeting & Tie-Break)** | **`LOCKED / NOT STARTED`** | Membutuhkan MV2 `Developer Approved` + keputusan **§17.1.D2, D5, D7**. |
-| **MV4 (Retreat R4)** | **`LOCKED / NOT STARTED`** | Membutuhkan MV3 `Developer Approved` + keputusan **§17.1.D1** (definisi *Retreat selesai*). |
-| **M4B/MV5 (Late-Game Scaling)** | **`PLANNING / NOT STARTED`** | Membutuhkan MV4 `Developer Approved` + fresh pre-M4B baseline. |
-| **M4C (Legacy Safe Cleanup)** | **`NOT STARTED`** | Membutuhkan M4B/MV5 `Developer Approved`. |
-| **M5 (Real Device Profiling)** | **`NOT STARTED`** | Membutuhkan M4C `Developer Approved` + uji nyata Laptop 4 GB & Android. |
-| **MV6 & Phase 9C+ (Visual Integration)** | **`LOCKED / NOT STARTED`** | Membutuhkan M5 `Developer Approved` + pembukaan resmi Phase 9C oleh developer. |
+| **Phase 9B — M4A (Snapshot & Debug UI)** | **`DEVELOPER APPROVED`** (`9627e4f`, CLOSED) | Selesai & dikunci (Manual Godot Verification PASS). |
+| **Movement Architecture Decisions (§2.1–§2.9)** | **`APPROVED`** (`15 December 2026`) | Free 2D WU, `R4`, `S1`, `10 Hz`, Player > Wall (`0.05 WU`), `36 × 28 WU`, Spawn `0.5–4.0 WU`, Whole-Wall Goal, & **Collision Enabled** terkunci. |
+| **Collision Algorithm & Staging (§7.4 & §17.1.A)** | **`PENDING DEVELOPER APPROVAL`** | Developer memilih/menyetujui algoritma collision ringan (rekomendasi: Flat Uniform Spatial Hash + Bounded Jacobi Separation) & penempatan MV1 vs MV2. |
+| **MV1 Implementation Specification (§13)** | **`PENDING DEVELOPER APPROVAL`** *(Specification Only)* | **HARD GATE**: Developer harus menyetujui §13 dan §17.1.A secara eksplisit sebelum 1 baris kode MV1 ditulis. |
+| **MV2 (Navigation Service & Wall Multi-Cell Goal)** | **`NOT STARTED`** | Membutuhkan MV1 `DEVELOPER APPROVED` + keputusan **§17.1.B (D3, D4, D6)**. |
+| **MV3 (Global Path Targeting & Tie-Break)** | **`NOT STARTED`** | Membutuhkan MV2 `DEVELOPER APPROVED` + keputusan **§17.1.B (D2, D5, D7)**. |
+| **MV4 (Retreat R4)** | **`NOT STARTED`** | Membutuhkan MV3 `DEVELOPER APPROVED` + keputusan **§17.1.B (D1)** (definisi *Retreat selesai*). |
+| **M4B/MV5 (Late-Game Scaling)** | **`NOT STARTED`** | Membutuhkan MV4 `DEVELOPER APPROVED` + fresh pre-M4B baseline. |
+| **M4C (Legacy Safe Cleanup)** | **`NOT STARTED`** | Membutuhkan M4B/MV5 `DEVELOPER APPROVED`. |
+| **M5 (Real Device Profiling)** | **`NOT STARTED`** | Membutuhkan M4C `DEVELOPER APPROVED` + uji nyata Laptop 4 GB & Android. |
+| **MV6 & Phase 9C+ (Visual Integration)** | **`NOT STARTED`** *(Phase 9C `LOCKED`)* | Membutuhkan M5 `DEVELOPER APPROVED` + pembukaan resmi Phase 9C oleh developer. |
