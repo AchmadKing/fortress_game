@@ -81,7 +81,7 @@ High-level roadmap pengembangan proyek `fortress_game`.
 
 ## Phase 4 — Hero System
 - **Status**: COMPLETED / CLOSED
-- **Tujuan**: Struktur dan sistem hero/karakter mendalam (talent tree, active/passive skills, recruitment/tavern, ascension). Spesifikasi teknis: [docs/design/PHASE_4_HERO_SYSTEM_PLAN.md](file:///d:/fortress_game/docs/design/PHASE_4_HERO_SYSTEM_PLAN.md).
+- **Tujuan**: Struktur dan sistem hero/karakter mendalam (talent tree, active/passive skills, recruitment/tavern, ascension). Spesifikasi teknis: [docs/design/PHASE_4_HERO_SYSTEM_PLAN.md](../docs/design/PHASE_4_HERO_SYSTEM_PLAN.md).
   - **Phase 4A — Hero Domain & Lifecycle Foundation**: COMPLETED / VERIFIED
   - **Phase 4B — Hero Progression & EXP**: COMPLETED / VERIFIED
   - **Phase 4C — Hero Recruitment & Roster Management**: COMPLETED / VERIFIED / CLOSED
@@ -93,7 +93,7 @@ High-level roadmap pengembangan proyek `fortress_game`.
 
 ## Phase 5 — Fortress & Management Systems
 - **Status**: COMPLETED / CLOSED
-- **Tujuan**: Membangun fondasi sistem manajemen benteng inti sebelum pertempuran Phase 6. Spesifikasi teknis: [docs/design/PHASE_5_FORTRESS_MANAGEMENT_PLAN.md](file:///d:/fortress_game/docs/design/PHASE_5_FORTRESS_MANAGEMENT_PLAN.md).
+- **Tujuan**: Membangun fondasi sistem manajemen benteng inti sebelum pertempuran Phase 6. Spesifikasi teknis: [docs/design/PHASE_5_FORTRESS_MANAGEMENT_PLAN.md](../docs/design/PHASE_5_FORTRESS_MANAGEMENT_PLAN.md).
   - Pengarsipan dan indeks wireframe low-fi layar utama benteng (`docs/design/wireframes/fortress-main-screen/`).
   - Pertahanan benteng: integritas struktural, Tembok Pertahanan (Wall HP), dan Gerbang Utama (Gate HP).
   - Manajemen populasi zero-sum: konservasi mutlak $\text{Total} = \text{Civilians} + \text{Workers} + \text{Soldiers}$.
@@ -107,7 +107,7 @@ High-level roadmap pengembangan proyek `fortress_game`.
 
 ## Phase 6 — Tactical Battle & Battlefield Systems
 - **Status**: COMPLETED / CLOSED
-- **Tujuan**: Membangun sistem simulasi pertempuran taktis real-time yang dapat diamati dan diarahkan (Football Manager style) berbasis 7 zona medan perang, 6 perintah taktis komandan, dan integrasi penuh integritas benteng, pahlawan Party 1, serdadu agregat, perlengkapan gudang bersama, dan 6 arketipe musuh deterministik. Spesifikasi teknis: [plans/PHASE_6_TACTICAL_BATTLE_PLAN.md](file:///d:/fortress_game/plans/PHASE_6_TACTICAL_BATTLE_PLAN.md).
+- **Tujuan**: Membangun sistem simulasi pertempuran taktis real-time yang dapat diamati dan diarahkan (Football Manager style) berbasis 7 zona medan perang, 6 perintah taktis komandan, dan integrasi penuh integritas benteng, pahlawan Party 1, serdadu agregat, perlengkapan gudang bersama, dan 6 arketipe musuh deterministik. Spesifikasi teknis: [PHASE_6_TACTICAL_BATTLE_PLAN.md](PHASE_6_TACTICAL_BATTLE_PLAN.md).
   - **Phase 6A — Battlefield Zones & Enemy Foundation**: COMPLETED / VERIFIED (Commit `bd75c12`, 30 tests PASS).
   - **Phase 6B — Simulation Tick Loop & Pacing Controls**: COMPLETED / VERIFIED (33 tests PASS, 10.000-tick stress PASS).
   - **Phase 6C — Unit Formations, Party 1 & Aura Mechanics**: COMPLETED / VERIFIED (37 tests PASS, 50-wave participation stress PASS).
@@ -125,7 +125,7 @@ High-level roadmap pengembangan proyek `fortress_game`.
 
 ## Phase 7 — Economy & Progression
 - **Status**: COMPLETED / CLOSED
-- **Tujuan**: Membangun sistem perbendaharaan benteng terpadu (*single source of truth*), 5 sumber daya kanonikal (Gold, Monster Core, Monster Material, Basic Material, Rare Material), reward settlement loop deterministik, beban operasional & upah, sistem pedagang (*Supply Depot*), serta integrasi progresi fasilitas dan pahlawan. Spesifikasi & penutupan: [plans/PHASE_7_ECONOMY_PROGRESSION_PLAN.md](file:///d:/fortress_game/plans/PHASE_7_ECONOMY_PROGRESSION_PLAN.md) dan [plans/PHASE_7G_FULL_VERIFICATION.md](file:///d:/fortress_game/plans/PHASE_7G_FULL_VERIFICATION.md).
+- **Tujuan**: Membangun sistem perbendaharaan benteng terpadu (*single source of truth*), 5 sumber daya kanonikal (Gold, Monster Core, Monster Material, Basic Material, Rare Material), reward settlement loop deterministik, beban operasional & upah, sistem pedagang (*Supply Depot*), serta integrasi progresi fasilitas dan pahlawan. Spesifikasi & penutupan: [PHASE_7_ECONOMY_PROGRESSION_PLAN.md](PHASE_7_ECONOMY_PROGRESSION_PLAN.md) dan [PHASE_7G_FULL_VERIFICATION.md](PHASE_7G_FULL_VERIFICATION.md).
   - **Phase 7A — Resource Authority & Economy Domain Model**: COMPLETED / VERIFIED (27/27 tests PASS; model domain murni `ResourceLedger`, 5 sumber daya kanonikal, transaksi atomik rollback ketat, integrasi `GameCoordinator`, `GameController`, delegasi zero-desync `EconomyManager`, dan serialisasi `GameStateSnapshot`).
   - **Phase 7B — Battle Reward Settlement & Loot Engine**: COMPLETED / VERIFIED (35/35 tests PASS; kontrak BattleResult, kalkulasi hadiah deterministik Gold/Core/Material, settlement atomik ke `ResourceLedger`, isolasi kekalahan, penolakan saat GAME_OVER, proteksi duplikasi ID pertempuran, telemetri HUD).
   - **Phase 7C — Expense Normalization & Dynamic Sinks**: COMPLETED / VERIFIED (38/38 tests PASS; normalisasi seluruh sink pengeluaran via `ResourceLedger`, upah prajurit & sipil, reparasi struktur dan perlengkapan pandai besi, rekrutmen & ascension hero, proyek konstruksi, penanganan kas defisit tanpa utang negatif, penalti moral deterministik dengan batas bawah aman $\ge 30$, dan telemetri HUD).
@@ -137,7 +137,7 @@ High-level roadmap pengembangan proyek `fortress_game`.
 ## Phase 8 — Content Implementation
 - **Status**: **COMPLETED / CLOSED** (Commit `2135c5c41c95bb81d40df1dae86d0135c1229164`)
 - **Pendekatan**: **Data Foundation → Design Gate → Content Implementation → Integration → Balance & Verification**
-- **Spesifikasi & Desain**: [plans/PHASE_8.md](file:///d:/fortress_game/plans/PHASE_8.md)
+- **Spesifikasi & Desain**: [PHASE_8.md](PHASE_8.md)
 - **Batasan Terkunci (*Locked Constraints*)**:
   - Phase 1–7 (`COMPLETED / CLOSED`) dan Prototype UI/Refinement (`ACCEPTED / FROZEN`) digunakan sebagai fondasi tanpa rewrite.
   - `Day != Wave` tetap terkunci.
@@ -169,8 +169,8 @@ High-level roadmap pengembangan proyek `fortress_game`.
   - **Kamera Medan Tempur**: **Camera B — Vertical-Centered Isometric** (*FINAL*) — Northern Approach di atas-tengah, Wall di bawah-tengah, proyeksi isometrik `2:1`, tetap menjaga aturan gameplay aktif: **Wall-only HP**, **6 zona pertahanan logis** (`3 lanes × 2 depth rows`), dan **pendekatan musuh dari Utara (`NORTH → SOUTH`)** pada 3 lane (`LEFT / CENTER / RIGHT`).
   - **Produksi Aset**: Seluruh aset pixel art dibuat secara **manual oleh developer** menggunakan perangkat lunak pixel art pilihan developer.
 - **Sub-Fase Phase 9**:
-  - **Phase 9A — Visual Foundation & Asset Audit**: **APPROVED** ([plans/PHASE_9A_VISUAL_FOUNDATION.md](file:///d:/fortress_game/plans/PHASE_9A_VISUAL_FOUNDATION.md), [plans/PHASE_9_ASSET_INVENTORY.md](file:///d:/fortress_game/plans/PHASE_9_ASSET_INVENTORY.md)).
-  - **Phase 9B — Visual Layout & Technical Validation**: **IN PROGRESS** ([plans/PHASE_9B_VISUAL_LAYOUT.md](file:///d:/fortress_game/plans/PHASE_9B_VISUAL_LAYOUT.md) — diagram teknis non-final Camera B, evaluasi framing `1152×648`/`1280×720`/`1560×720`/`1600×720`, skenario kepadatan unit, spesifikasi koordinat & placement, serta *Individual Monster Architecture Migration Plan* **Setiap Monster = Entitas Individual**: **M1, M2, M3** `Developer Approved` [`dfce87e`]; **M4A** `Developer Approved / CLOSED` [`9627e4f` — detached individual `MonsterEntity` snapshot, max `512` displayed records, full-population simulation & exact `entity_id` targeting, 6 tactical zones `FRONT-L/C/R` + `REAR-L/C/R` dengan `OUTER_FIELD` terpisah, Wall-only defense HP tanpa kartu `GATE`/`FORTRESS`, Manual Godot Verification PASS, `45/45` scripts / `1.701` tests + Smoke ALL PASS]; **M4B** `Planning / Not Started`; **M4C** `Not Started`; **M5** `Not Started`; **Movement & Pathfinding Architecture** `DESIGN & AUDIT DRAFT — WAITING REVIEW` [[plans/PHASE_9B_MOVEMENT_ARCHITECTURE.md](file:///d:/fortress_game/plans/PHASE_9B_MOVEMENT_ARCHITECTURE.md)]).
+  - **Phase 9A — Visual Foundation & Asset Audit**: **APPROVED** ([PHASE_9A_VISUAL_FOUNDATION.md](PHASE_9A_VISUAL_FOUNDATION.md), [PHASE_9_ASSET_INVENTORY.md](PHASE_9_ASSET_INVENTORY.md)).
+  - **Phase 9B — Visual Layout & Technical Validation**: **IN PROGRESS** ([PHASE_9B_VISUAL_LAYOUT.md](PHASE_9B_VISUAL_LAYOUT.md) — diagram teknis non-final Camera B, evaluasi framing `1152×648`/`1280×720`/`1560×720`/`1600×720`, skenario kepadatan unit, spesifikasi koordinat & placement, serta *Individual Monster Architecture Migration Plan* **Setiap Monster = Entitas Individual**: **M1, M2, M3** `Developer Approved` [`dfce87e`]; **M4A** `Developer Approved / CLOSED` [`9627e4f` — detached individual `MonsterEntity` snapshot, max `512` displayed records, full-population simulation & exact `entity_id` targeting, 6 tactical zones `FRONT-L/C/R` + `REAR-L/C/R` dengan `OUTER_FIELD` terpisah, Wall-only defense HP tanpa kartu `GATE`/`FORTRESS`, Manual Godot Verification PASS, `45/45` scripts / `1.701` tests + Smoke ALL PASS]; **Movement & Pathfinding Architecture** `DECISIONS LOCKED (15 DEC 2026) — MV1 SPEC WAITING APPROVAL` [[PHASE_9B_MOVEMENT_ARCHITECTURE.md](PHASE_9B_MOVEMENT_ARCHITECTURE.md)] — Free 2D Continuous Movement `36 × 28 WU`, `10 Hz`, Retreat `R4`, Tie-Break Player > Wall `0.05 WU`, urutan resmi **S1**: `MV1 → MV2 → MV3 → MV4 → M4B/MV5 → M4C → M5 → MV6`; **MV1–MV4 / M4B(MV5) / M4C / M5 / MV6** `NOT STARTED / LOCKED`).
   - **Phase 9C dan seterusnya**: **LOCKED / NOT STARTED** *(Memerlukan persetujuan eksplisit developer atas Phase 9B sebelum pembuatan scene atau integrasi aset dimulai)*.
 - **Tujuan**: Integrasi aset visual final buatan developer, UI pixel art, medan laga isometrik Camera B, animasi tempur/serangan, dan VFX.
 

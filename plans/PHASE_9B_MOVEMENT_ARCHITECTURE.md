@@ -1,418 +1,798 @@
 # Phase 9B — Movement, Navigation, Pathfinding & Target Selection Architecture
 
-> **Status**: **`DESIGN & AUDIT DRAFT — WAITING FOR DEVELOPER REVIEW`** *(Documentation-Only; ZERO runtime code modified)*
-> **Repository Baseline**: Commit `b6955f4617f9ea897b1ff8fc5132f364231a9c38` (`M1`, `M2`, `M3` Developer Approved at `dfce87e`; `M4A` Developer Approved & CLOSED at `9627e4f`).
-> **Phase Gates**: Phase 9A `APPROVED` | Phase 9B `IN PROGRESS` | M4B `PLANNING / NOT STARTED` | M4C `NOT STARTED` | M5 `NOT STARTED` | Phase 9C+ `LOCKED / NOT STARTED`.
+> **Document Status**: **`DECISIONS LOCKED (15 DECEMBER 2026) — MV1 SPECIFICATION WAITING FOR DEVELOPER APPROVAL`** *(Documentation & Specification Only; ZERO runtime code modified)*
+> **Repository Baseline**: Commit `a6ce85d21cb5f94c510b45d1af1c1441d0ff3b89` (Runtime baseline unchanged since `b6955f4617f9ea897b1ff8fc5132f364231a9c38`; `M1`, `M2`, `M3` Developer Approved at `dfce87e`; `M4A` Developer Approved & CLOSED at `9627e4f`).
+> **Phase Gates**: Phase 9A `APPROVED` | Phase 9B `IN PROGRESS` | M1–M4A `DEVELOPER APPROVED` | MV1 Spec `WAITING FOR DEVELOPER APPROVAL` | MV2–MV4 `LOCKED` | M4B/MV5 `PLANNING / NOT STARTED` | M4C `NOT STARTED` | M5 `NOT STARTED` | MV6 `LOCKED` | Phase 9C+ `LOCKED / NOT STARTED`.
 
 ---
 
 ## 1. Executive Summary
 
-Dokumen ini menetapkan rancangan teknis arsitektur **Free 2D Continuous Movement, Pathfinding, Global Path-Distance Target Selection, Seeded Tie-Break, dan Retreat Disengagement** untuk sistem monster individual (`MonsterEntity`) pada **fortress_game**.
+Dokumen ini merupakan spesifikasi teknis resmi untuk arsitektur **Free 2D Continuous Movement, Pathfinding, Global Path-Distance Target Selection, Seeded Tie-Break, dan Retreat Disengagement (R4)** bagi sistem monster individual (`MonsterEntity`) pada **fortress_game**, sekaligus menyajikan **spesifikasi implementasi rinci MV1** untuk ditinjau sebelum kode runtime mana pun ditulis.
 
-Keputusan arsitektur yang disetujui menggantikan asumsi lama *"fixed-lane rails / no cross-lane movement"* dengan pergerakan 2D bebas berbasis **World Unit (WU)** sambil **mempertahankan seluruh kontrak gameplay inti yang sudah disetujui**:
-- Setiap monster tetap menjadi **`MonsterEntity` individual** (tanpa shared HP pool atau aggregate combat group; M1–M4A tetap utuh).
-- **Enam zona taktis** (`FRONT-L`, `FRONT-C`, `FRONT-R`, `REAR-L`, `REAR-C`, `REAR-R`) dan **`OUTER_FIELD`** tetap dipertahankan sebagai klasifikasi spasial/taktis & presentasi (bukan rel pergerakan yang mengunci monster).
-- **Wall** tetap satu-satunya objek HP pertahanan benteng.
-- **Kamera B (Vertical-Centered Isometric)** tetap menjadi arah presentasi visual Phase 9.
-- Formula wave Phase 8D (`ThreatBudget = ceil(wave / 5) * 200`, TC, `90/10` Basic/Elite, 1 family/wave, Boss setiap 10 wave di luar TB dengan trigger `≤50%`), **Option A (Excess Damage Discarded)**, reward settlement, dan **batas tampilan Debug UI 512 + full-population exact-`entity_id` lookup** tetap tidak berubah.
+Keputusan desain yang telah disetujui developer pada **15 December 2026** mengunci arah migrasi dari sistem lama (*fixed-lane discrete steps*) menuju pergerakan 2D kontinu berbasis **World Unit (`WU`)** dengan urutan resmi **`MV1 → MV2 → MV3 → MV4 → M4B/MV5 → M4C → M5 → MV6`**, sambil menjaga seluruh kontrak gameplay inti yang telah disetujui:
+- Setiap monster tetap menjadi **`MonsterEntity` individual** dengan identitas, HP, stat, posisi, target, combat state, kematian, dan reward settlement sendiri (M1–M4A tetap utuh; zero shared HP pool).
+- **Enam zona taktis** (`FRONT-L/C/R`, `REAR-L/C/R`) dan **`OUTER_FIELD`** tetap dipertahankan sebagai klasifikasi spasial/taktis & presentasi (bukan rel pergerakan yang mengunci monster).
+- **Wall** tetap satu-satunya objek HP pertahanan benteng (tanpa Gate/Fortress HP terpisah).
+- **Option A — Excess Damage Discarded** tetap tidak berubah.
+- Formula wave Phase 8D (`ThreatBudget = ceil(wave / 5) * 200`, TC, `90/10` Basic/Elite, 1 family/wave, Boss setiap kelipatan 10 di luar TB dengan trigger `≤ 50%`), reward settlement, batas tampilan Debug UI **512** + full-population exact `entity_id` lookup (M4A), serta arah visual **Camera B — Vertical-Centered Isometric** (Phase 9A) tetap tidak berubah.
 
-Untuk mendukung populasi late-game hingga **3.700 monster individual** (Wave 99 Goblin worst-case) pada **laptop 4 GB RAM dan perangkat Android**, arsitektur yang direkomendasikan adalah **Custom Lightweight Pure-Domain 2D Navigation Grid + Target-Centric Reverse Flow/Distance Fields** (dengan jalur udara langsung untuk `MOVEMENT_AIR`), memisahkan tegas:
-1. **NavigationService** (pure-domain `RefCounted`, 100% deterministik, tanpa `Node` per monster),
-2. **MonsterEntity continuous movement state** (`Vector2` WU, `WU/s`),
-3. **Fixed-timestep simulation** di `CombatEngine`, dan
-4. **Frame-rate-independent visual interpolation** pada layer presentasi.
+Dokumen ini juga menyelesaikan kontradiksi dimensi grid dari draft sebelumnya (`48 × 36` vs `36 × 28`), memisahkan dengan tegas dimensi medan WU, resolusi grid navigasi, ukuran sel, dimensi zona taktis, dan resolusi render piksel, serta mencatat keputusan gameplay yang masih terbuka sebagai `REQUIRES DEVELOPER APPROVAL`.
 
 ---
 
-## 2. Current Codebase Audit (Baseline `b6955f4`)
+## 2. Approved Developer Decisions
 
-Audit langsung terhadap kode runtime aktual (`scripts/` & `tests/`) menemukan 10 fakta implementasi saat ini:
+> [!IMPORTANT]
+> Seluruh keputusan pada bagian **§2.1 hingga §2.6** di bawah berstatus:
+> **`APPROVED BY DEVELOPER — 15 DECEMBER 2026`**
+> Alternatif lama yang bertentangan telah ditandai **`REJECTED / SUPERSEDED`** agar tidak ada dua spesifikasi aktif secara bersamaan.
 
-| # | Aspek Audit | Implementasi Aktual di Repository (`b6955f4`) | Sumber Kode Eksak |
+### 2.1 Movement Model — `APPROVED BY DEVELOPER — 15 DECEMBER 2026`
+- **Free 2D Continuous Movement**: monster bergerak bebas secara kontinu di ruang 2D; **tidak ada lane locking**.
+- Monster dapat melintasi seluruh medan dan seluruh **enam zona taktis** (`FRONT-L/C/R`, `REAR-L/C/R`) serta `OUTER_FIELD` tanpa teleport saat melewati batas zona.
+- `lane` dan `tactical_zone` **hanya berfungsi sebagai klasifikasi posisi turunan** (untuk telemetri, snapshot M4A, Debug UI 6 zona, dan query taktis), bukan jalur atau rel pergerakan.
+- Seluruh jarak, posisi, jangkauan serang, dan kecepatan simulasi menggunakan **World Unit (`WU`)** internal.
+- Nilai **`WU` tidak boleh ditampilkan** sebagai angka kepada pemain pada UI permainan normal.
+- Faktor konversi `WU → screen pixels` **belum dikunci** dan **bukan bagian dari MV1** (ditunda ke gerbang visual MV6 / Phase 9C).
+
+### 2.2 Retreat — R4 Approved — `APPROVED BY DEVELOPER — 15 DECEMBER 2026`
+- **Kebijakan Disetujui**: **`R4 — State-Based Retreat Exclusion + retreat_epoch`**.
+- *(Alternatif `R1` Timed Exclusion, `R2` Pure State-Based tanpa epoch, dan `R3` Until Other Target/Wall berstatus **`REJECTED / SUPERSEDED BY R4`**.)*
+- **Aturan Wajib**:
+  1. Ketika unit player menerima perintah `RETREAT`, reset target seluruh monster yang **sedang menargetkan unit tersebut**.
+  2. **Hanya** monster yang menargetkan unit terdampak yang boleh di-reset.
+  3. Monster yang menargetkan unit lain **tidak boleh** ikut di-reset.
+  4. Monster yang di-reset tidak boleh langsung memilih kembali (*immediate reacquisition*) unit yang sedang menjalankan `RETREAT`.
+  5. **Tidak menggunakan magic timer** atau durasi pengecualian arbitrer.
+  6. Pengecualian mengikuti status `RETREAT` unit secara langsung.
+  7. `retreat_epoch` digunakan untuk membedakan siklus `RETREAT` lama dan baru serta mencegah *stale target/exclusion state*.
+  8. Setelah `RETREAT` selesai atau unit menerima perintah baru yang mengakhiri status `RETREAT`, unit dapat kembali menjadi kandidat target.
+  9. Monster melakukan evaluasi target kembali melalui jadwal retarget normal, bukan reroll setiap frame.
+- **Catatan Audit Penting**: Definisi pasti *"kapan Retreat selesai"* belum tersedia pada sistem command saat ini (lihat audit §3 & §10.2) dan dicatat eksplisit sebagai **`REQUIRES DEVELOPER APPROVAL`** (§17.1).
+
+### 2.3 M4B Sequencing — S1 Approved — `APPROVED BY DEVELOPER — 15 DECEMBER 2026`
+- **Urutan Resmi (S1)**:
+  ```text
+  MV1 → MV2 → MV3 → MV4 → M4B/MV5 → M4C → M5 → MV6
+  ```
+- *(Alternatif `S2` M4B-Lite sebelum MV1 berstatus **`REJECTED / SUPERSEDED BY S1`**.)*
+- Prototipe movement (`MV1 → MV4`) harus dibangun dan diverifikasi sebelum optimasi M4B yang bergantung pada movement.
+- **Dilarang** mengoptimasi fixed-lane spatial buckets atau lane-target cache lama yang akan segera usang.
+- Optimasi M4B dilaksanakan pada tahap `M4B/MV5` berdasarkan benchmark nyata di atas engine movement final.
+- Optimasi M4B yang bersifat independen boleh dianalisis secara dokumentatif, tetapi **tidak diimplementasikan sekarang**.
+
+### 2.4 Simulation Timestep — 10 Hz Approved — `APPROVED BY DEVELOPER — 15 DECEMBER 2026`
+- **Baseline Resmi**:
+  - `SIM_HZ = 10`
+  - `SIM_DT = 0.1` seconds (`100 ms` waktu simulasi per tick tetap)
+- Simulasi gameplay menggunakan fixed timestep; rendering dan visual interpolation **tidak boleh menentukan hasil simulasi**.
+- `20 Hz` (`SIM_DT = 0.05 s`) diperbolehkan semata-mata sebagai pembanding performa dalam eksperimen teknis/benchmark, **bukan baseline yang disetujui**.
+- Risiko teknis pada `10 Hz` (tunneling, deteksi kontak/jangkauan, cadence update target, dan stabilitas gerak) serta kriteria lulus MV1 didokumentasikan pada **§6.4** dan **§11.2**.
+
+### 2.5 Target Tie-Break — Player Unit Wins Against Wall — `APPROVED BY DEVELOPER — 15 DECEMBER 2026`
+- Bandingkan **traversable path distance** ke semua kandidat Soldier/Hero hidup yang terjangkau dengan path distance ke **Wall**.
+- Jika jarak unit player dan Wall sama dalam toleransi **`TIE_DISTANCE_EPSILON_WU = 0.05 WU`** (`5 centi-WU`), **prioritaskan unit player** terhadap Wall.
+- Jika beberapa unit player sama-sama berada dalam jarak minimum dalam toleransi `0.05 WU`, pilih satu kandidat menggunakan **seeded deterministic random tie-break**.
+- Target yang sudah dipilih **dipertahankan** hingga kondisi invalidation/retarget yang sah terjadi (**dilarang** melakukan random reroll setiap tick).
+- Seeded RNG wajib 100% reproduksibel untuk automated tests.
+- **Option A — Excess Damage Discarded** tetap tidak berubah.
+
+### 2.6 Battlefield Dimension — 36 × 28 WU Approved as MV1 Baseline — `APPROVED BY DEVELOPER — 15 DECEMBER 2026`
+- **Lebar medan (`FIELD_WIDTH_WU`)**: **`36.0 WU`** (3 kolom masing-masing **`12.0 WU`**: `LEFT [0, 12)`, `CENTER [12, 24)`, `RIGHT [24, 36]`).
+- **Tinggi/kedalaman medan (`FIELD_HEIGHT_WU`)**: **`28.0 WU`**:
+  - `OUTER_FIELD` (Northern Approach): **`12.0 WU`** (`y ∈ [0.0, 12.0)`).
+  - Tactical Front Row (`Zone 1–3`): **`8.0 WU`** (`y ∈ [12.0, 20.0)`).
+  - Tactical Rear Row (`Zone 4–6`): **`8.0 WU`** (`y ∈ [20.0, 28.0]`).
+  - Total tinggi: `12.0 + 8.0 + 8.0 = 28.0 WU`.
+- Dimensi ini merupakan **baseline pengujian MV1**, bukan keputusan final pixel scale, rasio layar, ataupun ukuran sprite.
+
+---
+
+## 3. Current Codebase Audit
+
+Audit dilakukan langsung pada kode runtime terkini (baseline `a6ce85d`, identik secara runtime dengan `b6955f4` — belum ada kode runtime yang diubah):
+
+| # | Aspek Audit | Implementasi Aktual Saat Ini | Lokasi Kode Eksak |
 | :-: | :--- | :--- | :--- |
-| **1** | **Representasi Posisi Monster** | Diskret berbasis `lane` (`LEFT`/`CENTER`/`RIGHT`), `tactical_zone` (`0` = `OUTER_FIELD`, `1..6` = 6 zona), dan `approach_distance` (`2 → 1 → 0`). Field `position_in_lane: float` (`0.0..1.0`) dan `lateral_offset: float` (`-48.0..+48.0`) hanya diisi 1× saat spawn di `IndividualSpawnManifest` dan **tidak pernah diperbarui saat simulasi**. Unit player (`PartyModel`, `DeploymentComposition`) juga hanya menyimpan `current_zone` & `tactical_zone` diskret (belum memiliki koordinat `Vector2` WU). | `scripts/domain/model/monster_entity.gd:220-230`, `scripts/domain/model/individual_spawn_manifest.gd:198-199`, `scripts/domain/model/party_model.gd:24-25`, `scripts/domain/model/deployment_composition.gd:28-29` |
-| **2** | **Algoritma Pergerakan & Cadence** | Berbasis countdown tick diskret (`ticks_until_advance -= 1`). Saat `<= 0`, di-reset ke `maxi(1, ent.move_speed_ticks)` (nilai katalog Phase 8B: Goblin/Bat=`1`, Skeleton=`2`, Orc=`3`, Golem=`4` tick per lompatan) lalu melompat ke tahap berikutnya bila tidak ter-engage defender di zona saat ini. | `scripts/simulation/combat_engine.gd:1910-1946`, `scripts/domain/content/phase8b_monster_catalog.gd:48,66,84,102,120` |
-| **3** | **Kontinu vs Transisi Zona** | **100% transisi diskret per zona/tahap** (`approach_distance 2→1→0` → teleport ke zona depan lane `1/2/3` → teleport ke zona belakang lane `4/5/6` + `at_wall = true`). Belum ada gerak 2D kontinu, vektor kecepatan, maupun path following. | `scripts/simulation/combat_engine.gd:1913-1939` |
-| **4** | **Aturan Target Selection** | **Terkunci pada lane sendiri** (`TARGET_NEAREST_UNIT_IN_LANE_THEN_WALL`). `CombatEngine` mem-precompute 6 slot `(lane × front/rear)` per tick via `_resolve_lane_target_info()`: memindai hanya `[front_tz, rear_tz]` (atau `[rear_tz, front_tz]`) pada `ent.lane`, memilih `DeploymentComposition` hidup pertama lalu `HeroModel` hidup pertama berdasarkan urutan array (tanpa hitung jarak, tanpa lintas-lane, tanpa random tie-break), dan fallback ke `WALL` bila lane kosong. Target ditimpa ulang setiap tick. | `scripts/simulation/combat_engine.gd:1650-1730, 1873-1903` |
-| **5** | **Arti & Implementasi `RETREAT`** | `send_commander_command(TYPE_RETREAT)` memanggil `get_retreat_target_zone(current_zone)` (`CENTER_APPROACH→GATE`, `LEFT_FLANK/RIGHT_FLANK→WALL`, `GATE/WALL→FORTRESS`) dan langsung memindahkan `PartyModel`/`DeploymentComposition` secara instan ke zona mundur + menyetel `tactical_intent = "RETREAT"`. **Tidak mereset `target_kind`/`target_id` pada monster mana pun yang sedang menarget unit tersebut.** | `scripts/application/coordinators/game_coordinator.gd:2476-2495, 2626-2635` |
-| **6** | **Metrik Jarak Saat Ini** | **Tidak ada metrik jarak kontinu** (bukan Euclidean, bukan Manhattan, bukan path distance). Seluruh kedekatan hanya dihitung dari kesamaan `tactical_zone` dan hop integer `approach_distance`. | `scripts/simulation/combat_engine.gd:1661-1729, 1905-1939` |
-| **7** | **Penggunaan `lane` & `tactical_zone`** | Dipakai sekaligus sebagai: (a) rel gerak keras (`get_front_tactical_zone_for_lane`, `get_rear_tactical_zone_for_lane`), (b) filter target keras, (c) bucket pertarungan `zone_buckets[1..6]`, (d) kunci deduplikasi aura `trait|lane|tz`, dan (e) klasifikasi ringkasan snapshot (`counts_by_lane`, `counts_by_zone`) + tampilan Debug UI 6 zona. | `scripts/simulation/combat_engine.gd:1881, 1948-1956`, `scripts/application/coordinators/game_coordinator.gd:4965-5035`, `scripts/presentation/views/prototype_debug_view.gd:4480-4670` |
-| **8** | **Arsitektur Deterministic / Seeded RNG** | Dua pola deterministik tanpa global RNG (`randf`/`randi` tidak dipakai di domain): (a) hash stateless `CombatEngine._seeded_float(seed_val, key, step_num)` untuk resurrect/casualty/wear, dan (b) `RandomNumberGenerator` lokal ber-seed `(wave, seed, salt)` di `IndividualSpawnManifest._make_local_rng()` & `WaveGenerator`. Siap dipakai untuk tie-break deterministik. | `scripts/simulation/combat_engine.gd:1453`, `scripts/domain/model/individual_spawn_manifest.gd:170` |
-| **9** | **Simulation Timestep & Presentation Interpolation** | `GameCoordinator.BASE_TICK_DURATION = 1.0` detik (`1 Hz` pada `1x`, `2 Hz` pada `2x`, `4 Hz` pada `4x`), dijalankan lewat `advance_simulation_time(delta)` atau `GameController._battle_timer` one-shot `Timer` (`delay = 1.0 / maxf(0.5, speed)`). **Belum ada interpolasi presentasi visual** (`PrototypeDebugView` adalah wireframe UI event-driven tanpa `_process()` sprite interpolation). | `scripts/application/coordinators/game_coordinator.gd:108, 2774, 3089-3102`, `scripts/presentation/controllers/game_controller.gd:847-878` |
-| **10** | **Bottleneck Performa untuk 3.700 Monster** | (a) Deep-copy metadata statis per instance `MonsterEntity` (`~10,4 KB/entitas` → `37,50 MB` static RAM delta di Wave 99), (b) iterasi seluruh `3.700` entitas setiap tick (`110,16–115,16 ms/tick` rekaman historis Desktop Headless single-run), (c) serialisasi snapshot penuh + kloning section non-battle setiap tick, dan (d) **risiko utama jika pathfinding dibuat naif per monster (`3.700 × T` query A* per tick)** yang akan melipatgandakan biaya CPU secara drastis pada perangkat 4 GB RAM & Android. | `scripts/domain/model/monster_entity.gd:709-712`, `scripts/simulation/combat_engine.gd:1885-1956`, `plans/PHASE_9B_VISUAL_LAYOUT.md` §12.7.2 |
+| **1** | **Representasi Posisi Monster** | Sepenuhnya diskret: `lane` (`LEFT`/`CENTER`/`RIGHT`), `tactical_zone` (`0..6`), dan `approach_distance` (`2 → 1 → 0`). `position_in_lane` (`0.0..1.0`) dan `lateral_offset` (`-48.0..+48.0`) hanya diisi 1× saat spawn di `IndividualSpawnManifest` dan tidak pernah diperbarui saat battle. Unit player (`PartyModel`, `DeploymentComposition`) hanya menyimpan `current_zone` & `tactical_zone` diskret. | `scripts/domain/model/monster_entity.gd:219-231`, `scripts/domain/model/individual_spawn_manifest.gd:198-199`, `scripts/domain/model/party_model.gd:24-25`, `scripts/domain/model/deployment_composition.gd:28-29` |
+| **2** | **Algoritma Pergerakan & Cadence** | Countdown integer `ticks_until_advance -= 1`; saat `<= 0` di-reset ke `maxi(1, ent.move_speed_ticks)` (Goblin/Bat=`1`, Skeleton=`2`, Orc=`3`, Golem=`4`) lalu melompat instan ke tahap/zona berikutnya bila tidak ada defender di zona saat ini. | `scripts/simulation/combat_engine.gd:1910-1946`, `scripts/domain/content/phase8b_monster_catalog.gd:48,66,84,102,120` |
+| **3** | **Kontinu vs Transisi Zona** | **100% transisi diskret** (`approach_distance 2→1→0` → teleport `Zone 1/2/3` → teleport `Zone 4/5/6` + `at_wall = true`). Zero gerak 2D kontinu atau path following. | `scripts/simulation/combat_engine.gd:1913-1939` |
+| **4** | **Target Selection** | Terkunci per lane (`TARGET_NEAREST_UNIT_IN_LANE_THEN_WALL`). `_resolve_lane_target_info()` mem-precompute 6 slot `(lane × front/rear)` per tick, memilih `DeploymentComposition` hidup pertama lalu `HeroModel` hidup pertama berdasarkan urutan array di lane monster, atau `WALL`. Ditimpa setiap tick tanpa metrik jarak dan tanpa tie-break RNG. | `scripts/simulation/combat_engine.gd:1650-1730, 1873-1903` |
+| **5** | **Audit Implementasi `RETREAT` & Siklus Selesainya** | `send_commander_command(TYPE_RETREAT)` memanggil `get_retreat_target_zone(current_zone)` (`CENTER_APPROACH→GATE`, `LEFT/RIGHT_FLANK→WALL`, `GATE/WALL/FORTRESS→FORTRESS`), langsung memindahkan unit secara instan ke zona mundur, dan menyetel `tactical_intent = "RETREAT"`. **Dua temuan kritis**: (a) **tidak ada reset target monster**, dan (b) **tidak ada mekanisme "Retreat selesai" otomatis** — `tactical_intent` tetap bernilai `"RETREAT"` tanpa batas waktu hingga player mengirim command lain atau battle berakhir! Selain itu `get_retreat_target_zone()` masih menggunakan nama legacy `GATE`/`FORTRESS`. | `scripts/application/coordinators/game_coordinator.gd:2476-2495, 2626-2635`, `scripts/domain/model/party_model.gd:27,44-49`, `scripts/domain/model/deployment_composition.gd:31,48-52` |
+| **6** | **Metrik Jarak** | Tidak ada metrik jarak kontinu (bukan Euclidean, Manhattan, ataupun path distance); hanya kesamaan `tactical_zone` dan hop integer `approach_distance`. | `scripts/simulation/combat_engine.gd:1661-1729, 1905-1939` |
+| **7** | **Peran `lane` & `tactical_zone`** | Digunakan sekaligus sebagai rel gerak, filter target keras, bucket combat `zone_buckets[1..6]`, kunci deduplikasi aura `trait\|lane\|tz`, serta klasifikasi snapshot M4A & Debug UI 6 zona. | `scripts/simulation/combat_engine.gd:1881, 1948-1956`, `scripts/application/coordinators/game_coordinator.gd:4965-5035`, `scripts/presentation/views/prototype_debug_view.gd:4480-4670` |
+| **8** | **Deterministic / Seeded RNG** | Nol penggunaan global RNG (`randf`/`randi`) di domain. Proyek sudah memakai hash stateless `CombatEngine._seeded_float()` dan `RandomNumberGenerator` lokal ber-seed di `IndividualSpawnManifest._make_local_rng()`. | `scripts/simulation/combat_engine.gd:1453`, `scripts/domain/model/individual_spawn_manifest.gd:170` |
+| **9** | **Simulation Timestep & Interpolation** | `GameCoordinator.BASE_TICK_DURATION = 1.0` detik (`1 Hz` pada `1x`); `GameController._battle_timer` menjadwalkan one-shot `Timer` (`delay = 1.0 / maxf(0.5, speed)`). Belum ada `SIM_DT = 0.1 s` dan belum ada visual interpolation. | `scripts/application/coordinators/game_coordinator.gd:108, 2774, 3089-3102`, `scripts/presentation/controllers/game_controller.gd:847-878` |
+| **10** | **Bottleneck Skala 3.700 Monster** | (a) Deep-copy metadata statis per `MonsterEntity` (`~10,4 KB/entitas` → `37,50 MB` static RAM delta pada Wave 99), (b) iterasi penuh seluruh 3.700 entitas tiap tick termasuk `DEAD`/`QUEUED`, (c) kloning snapshot penuh non-battle tiap tick, dan (d) potensi ledakan CPU jika pathfinding dibuat per-monster (`3.700 × T` query A* per tick). | `scripts/domain/model/monster_entity.gd:709-712`, `scripts/simulation/combat_engine.gd:1885-1956`, [PHASE_9B_VISUAL_LAYOUT.md](PHASE_9B_VISUAL_LAYOUT.md) §12.7.2 |
 
-### Konflik Asumsi Kode/Dokumen Lama terhadap Keputusan Baru
-| Asumsi Lama | Konflik dengan Desain Baru | Dampak Migrasi |
+---
+
+## 4. Coordinate System
+
+### 4.1 World Unit (`WU`) Space
+- Seluruh ruang simulasi 2D menggunakan koordinat kartesian kontinu `(x, y)` dalam satuan **World Unit (`WU`)**:
+  - **Sumbu `x` (Barat → Timur / Kiri → Kanan)**: `x ∈ [0.0, 36.0] WU`, centerline medan di `x = 18.0 WU`.
+  - **Sumbu `y` (Utara → Selatan / Approach → Wall)**: `y ∈ [0.0, 28.0] WU`, di mana `y = 0.0` adalah batas utara `OUTER_FIELD` dan `y = 28.0` adalah garis kontak **Wall**.
+- Sifat wajib:
+  - 100% independen dari resolusi viewport, zoom kamera, ukuran tile piksel, maupun ukuran kanvas sprite.
+  - Tidak ada angka `WU` (koordinat, jarak, kecepatan) yang ditampilkan di UI pemain normal.
+
+### 4.2 Derived Spatial Classification (`lane` & `tactical_zone`)
+Fungsi pure-domain memetakan `(x, y)` WU secara deterministik tanpa mengubah pergerakan:
+
+| Fungsi Turunan | Aturan Interval Eksak (Half-Open di Batas Dalam, Tertutup di Tepi Medan) | Output Kanonikal |
 | :--- | :--- | :--- |
-| `lane_behavior = "PERSISTENT_LANE"` & `TARGET_NEAREST_UNIT_IN_LANE_THEN_WALL` (`phase8b_monster_catalog.gd`, `combat_engine.gd`) | Monster kini bebas bergerak lintas-lane & lintas-zona dan menarget unit player terdekat secara global. | Metadata katalog lama tetap kompatibel mundur untuk legacy test, sementara runtime movement baru membaca mode free-movement & global path-distance target selection. |
-| `BASE_TICK_DURATION = 1.0 s` (`1 Hz` tick diskret) | Gerak kontinu `WU/s` pada `1 Hz` akan melompat terlalu jauh per tick dan terasa kasar saat retarget/collision. | Perlu fixed simulation sub-step/tick lebih rapat (mis. `10 Hz` = `0,10 s` atau `20 Hz` = `0,05 s`) untuk gerak kontinu sambil menjaga kecepatan aksi/ASPD & cooldown tetap setara secara waktu nyata (`detik`). |
-| `PartyModel` & `DeploymentComposition` hanya menyimpan `tactical_zone: int` | Jarak path dari monster ke Soldier/Hero tidak terdefinisi eksak tanpa koordinat WU target. | Unit player perlu posisi WU otoritatif (diturunkan atau disinkronkan dari zona/formasi/perintah gerak). |
-| `get_retreat_target_zone()` masih merujuk `"GATE"`/`"FORTRESS"` & tidak mereset target monster | Konflik dengan desain 6 zona + Wall-only dan persyaratan Retreat mereset target monster yang mengejar unit mundur. | Perintah `RETREAT` wajib mengosongkan referensi target monster yang mengincar unit mundur + menerapkan kebijakan disengagement yang disetujui developer (§9). |
-| `PHASE_9B_VISUAL_LAYOUT.md` §3.1, §7.4, §12.2, §12.6.7 menyebut *"no cross-lane crossing"* | Digantikan oleh keputusan Free 2D Movement. | Hanya klausul fixed-lane yang ditandai *superseded* di `PHASE_9B_VISUAL_LAYOUT.md`; layout 6 zona, Camera B, dan Wall-only HP tetap dipertahankan utuh. |
+| `derive_lane(x)` | `x < 12.0` | `"LEFT"` |
+| `derive_lane(x)` | `12.0 <= x < 24.0` | `"CENTER"` |
+| `derive_lane(x)` | `x >= 24.0` | `"RIGHT"` |
+| `derive_tactical_zone(pos)` | `pos.y < 12.0` | `0` (`OUTER_FIELD`) |
+| `derive_tactical_zone(pos)` | `12.0 <= pos.y < 20.0` dan `lane == LEFT / CENTER / RIGHT` | `1` (`FRONT-L`) / `2` (`FRONT-C`) / `3` (`FRONT-R`) |
+| `derive_tactical_zone(pos)` | `pos.y >= 20.0` dan `lane == LEFT / CENTER / RIGHT` | `4` (`REAR-L`) / `5` (`REAR-C`) / `6` (`REAR-R`) |
+
+- **Zero Teleport Invariant**: saat `world_pos` melintas batas `x = 12.0`, `x = 24.0`, `y = 12.0`, atau `y = 20.0`, posisi `world_pos` berubah mulus secara kontinu (`world_pos += dir * step`); `lane` dan `tactical_zone` hanya ikut diperbarui sebagai klasifikasi turunan.
+
+### 4.3 Anchor Default Zona Taktis untuk Unit Player (`1..6`)
+Pusat geometris masing-masing dari 6 zona taktis (digunakan sebagai anchor koordinat WU awal bagi `PartyModel` dan `DeploymentComposition`):
+
+| Tactical Zone | Label Kanonikal | Rentang `x` (WU) | Rentang `y` (WU) | Pusat Zona `(x, y)` WU |
+| :---: | :---: | :---: | :---: | :---: |
+| `1` | `FRONT-L` | `[0.0, 12.0)` | `[12.0, 20.0)` | `(6.0, 16.0)` |
+| `2` | `FRONT-C` | `[12.0, 24.0)` | `[12.0, 20.0)` | `(18.0, 16.0)` |
+| `3` | `FRONT-R` | `[24.0, 36.0]` | `[12.0, 20.0)` | `(30.0, 16.0)` |
+| `4` | `REAR-L` | `[0.0, 12.0)` | `[20.0, 28.0]` | `(6.0, 24.0)` |
+| `5` | `REAR-C` | `[12.0, 24.0)` | `[20.0, 28.0]` | `(18.0, 24.0)` |
+| `6` | `REAR-R` | `[24.0, 36.0]` | `[20.0, 28.0]` | `(30.0, 24.0)` |
 
 ---
 
-## 3. Approved Movement Decisions (LOCKED)
+## 5. Battlefield Dimensions and Navigation Grid Resolution
 
-1. **Internal Distance Unit — World Unit (`WU`)**:
-   - `WU` adalah satu-satunya satuan jarak gameplay internal (`posisi`, `jarak`, `attack_range`, `kecepatan` dalam `WU/s`).
-   - `WU` **tidak pernah ditampilkan** kepada player di UI normal (tidak ada label koordinat/jarak/kecepatan WU pada HUD player).
-   - Kalkulasi gameplay **tidak boleh bergantung** pada dimensi piksel sprite maupun resolusi viewport.
-   - Layer presentasi mengonversi `WU → screen pixels`. Faktor konversi `WU-to-pixel` **belum dikunci** pada tahap ini dan dicatat sebagai parameter integrasi visual yang divalidasi pada tahap prototipe visual berikutnya.
-2. **Free 2D Movement**:
-   - Monster bergerak bebas 2D dengan pathfinding; **tidak terkunci pada lane asal**.
-   - Monster dapat melintasi seluruh **6 zona taktis** (`FRONT-L/C/R`, `REAR-L/C/R`) secara kontinu tanpa teleport saat melintasi batas zona.
-   - `OUTER_FIELD` tetap area pendekatan utara; **Wall** tetap objek pertahanan terpisah dan satu-satunya sumber HP benteng.
-   - `lane` dan `tactical_zone` tetap tersedia sebagai **klasifikasi spasial turunan** dari koordinat `(x, y)` WU untuk telemetri, UI 6 zona, dan snapshot M4A, tetapi **tidak membatasi navigasi**.
-3. **Global Path-Distance Target Selection (No Aggro Distance Limit)**:
-   - Setiap monster mengevaluasi seluruh kandidat **Soldier/Hero** hidup yang dapat dijangkau (lintas lane & lintas zona), membandingkan **traversable navigation path distance** terhadap setiap kandidat dan terhadap **Wall**, lalu memilih yang **terdekat**.
-   - Jika ada unit player lebih dekat daripada Wall → kejar unit player tersebut; jika tidak → bergerak menuju Wall.
-   - **Tanpa batas jarak aggro (`NO AGGRO DISTANCE LIMIT`)**: monster mengejar target terpilih sejauh apa pun selama target tetap valid, menciptakan mekanik taktis *baiting/luring* yang dikendalikan pemain.
-4. **Seeded Random Tie-Break**:
-   - Apabila beberapa kandidat valid memiliki jarak navigasi minimum yang sama (dalam toleransi floating-point aman), pilih salah satu secara acak menggunakan **seeded deterministic RNG** proyek.
-   - **Jangan reroll setiap tick**: pertahankan target terpilih hingga kondisi retarget eksplisit terpenuhi.
-   - Wajib 100% reproduksibel pada automated tests dengan seed terkontrol.
-5. **Retreat & Target Reset**:
-   - Saat player mengeluarkan `RETREAT` pada Soldier/Party, seluruh monster yang sedang menarget unit mundur tersebut **wajib mereset referensi targetnya** dan mengevaluasi ulang target valid berikutnya atau Wall.
-   - Monster yang menarget unit lain **tidak boleh di-reset**.
-   - Kebijakan pencegahan re-lock seketika ke unit yang sama dianalisis pada **§9** dan memerlukan persetujuan eksplisit developer.
-6. **Individual Monster Integrity**:
-   - Setiap monster tetap `MonsterEntity` independen (unique `entity_id`, HP, stats, posisi WU, movement state, target, combat state, kematian, dan reward settlement individual). M1–M4A tetap utuh.
+### 5.1 Resolusi Kontradiksi Draft Sebelumnya (`48 × 36` vs `36 × 28`)
+Audit terhadap draft awal (`a6ce85d`) menemukan inkonsistensi:
+- §10 sebelumnya menyebut contoh grid **`48 × 36 = 1.728` sel**, sedangkan §13 menyebut **`36 × 28 = 1.008` sel**.
+- Setelah developer menyetujui **Battlefield World Dimensions = `36.0 × 28.0 WU`** (§2.6), angka `48 × 36` terbukti **tidak konsisten secara matematis** dengan `36 × 28 WU`:
+  - Jika `cell_size = 1.0 WU`, maka `36 / 1.0 = 36` dan `28 / 1.0 = 28` (`36 × 28 = 1.008` sel), bukan `48 × 36`.
+  - Jika `cell_size = 0.75 WU`, maka `36 / 0.75 = 48` tetapi `28 / 0.75 = 37.333...` (tidak habis dibagi bilangan bulat dan membuat rasio `48 × 36` = `4:3` bertentangan dengan rasio medan `36 × 28` = `9:7`).
+- **Keputusan Resolusi**: Angka **`48 × 36 = 1.728` sel RESMI DIHAPUS / SUPERSEDED**. Seluruh kalkulasi grid navigasi kini diturunkan secara ketat dari dimensi medan `36.0 × 28.0 WU` menggunakan rumus konversi eksplisit di bawah.
 
----
+### 5.2 Pemisahan Tegas 5 Konsep Dimensi
 
-## 4. World Unit (`WU`) Coordinate Model
+| # | Konsep | Definisi & Satuan | Nilai Resmi / Status |
+| :-: | :--- | :--- | :--- |
+| **1** | **Battlefield World Dimensions** | Ukuran total ruang simulasi kontinu dalam `WU` | **`36.0 × 28.0 WU`** *(APPROVED MV1 Baseline — 15 Dec 2026)* |
+| **2** | **Tactical Zone Dimensions** | Pembagian ruang simulasi menjadi 6 zona + approach dalam `WU` | 3 kolom × `12.0 WU`; `OUTER_FIELD` `12.0 WU` + `FRONT` `8.0 WU` + `REAR` `8.0 WU` *(APPROVED MV1 Baseline)* |
+| **3** | **Navigation Cell Size (`CELL_SIZE_WU`)** | Lebar & tinggi 1 sel grid navigasi bujur sangkar dalam `WU/sel` | **Kandidat Utama MV2: `1.0 WU/sel`** *(kandidat uji pembanding: `0.5 WU/sel` — divalidasi di benchmark MV2)* |
+| **4** | **Navigation Grid Resolution** | Jumlah kolom × baris sel navigasi (bilangan bulat, tanpa satuan) | Diturunkan dari rumus: `grid_cols = ceil(FIELD_WIDTH_WU / CELL_SIZE_WU)`, `grid_rows = ceil(FIELD_HEIGHT_WU / CELL_SIZE_WU)` |
+| **5** | **Rendering Resolution** | Ukuran viewport layar & skala proyeksi kamera dalam `pixels` | `1280×720` / `1560×720` / `1600×720` (`WU → px` **BELUM DIKUNCI**; bukan bagian MV1) |
 
-### 4.1 Ruang Koordinat Logis (Independen dari Piksel & Viewport)
-Medan pertempuran didefinisikan sebagai bidang 2D kontinu dalam **World Unit (`WU`)** dengan sumbu:
-- **`x` (Lateral, Barat → Timur / Kiri → Kanan)**: `x ∈ [0.0, FIELD_WIDTH_WU]`, dengan centerline medan di `x = FIELD_WIDTH_WU / 2.0`.
-- **`y` (Kedalaman, Utara → Selatan / Approach → Wall)**: `y ∈ [0.0, FIELD_DEPTH_WU]`, di mana `y = 0.0` adalah batas utara `OUTER_FIELD` dan `y = WALL_LINE_Y_WU` adalah garis kontak **Wall**.
+### 5.3 Analisis Kandidat Resolusi Grid untuk `36 × 28 WU`
 
-*Contoh dimensi kanonikal awal (kandidat parameter data-driven, belum dikunci ke piksel)*:
-- `FIELD_WIDTH_WU = 36.0 WU` (3 kolom lane masing-masing lebar `12.0 WU`: `LEFT [0..12)`, `CENTER [12..24)`, `RIGHT [24..36]`).
-- `OUTER_FIELD` (Northern Approach): `y ∈ [0.0, 12.0)` (`depth = 12.0 WU`).
-- **Front Row (Zones 1–3)**: `y ∈ [12.0, 20.0)` (`depth = 8.0 WU`) → `Zone 1 (FRONT-L)`, `Zone 2 (FRONT-C)`, `Zone 3 (FRONT-R)`.
-- **Rear Row (Zones 4–6)**: `y ∈ [20.0, 28.0)` (`depth = 8.0 WU`) → `Zone 4 (REAR-L)`, `Zone 5 (REAR-C)`, `Zone 6 (REAR-R)`.
-- **Wall Contact Line**: segmen horizontal pada `y = 28.0 WU`, `x ∈ [0.0, 36.0]` (objek pertahanan tunggal; monster menyerang titik kontak terdekat di sepanjang garis Wall yang dapat dijangkau).
-
-### 4.2 Klasifikasi Spasial Turunan (Bukan Rel Pergerakan)
-Dari koordinat kontinu `pos: Vector2` (WU), fungsi pure-domain menentukan klasifikasi turunan secara deterministik:
-- `derive_lane(pos.x) -> String`: `LEFT` jika `x < 12.0`, `CENTER` jika `12.0 <= x < 24.0`, `RIGHT` jika `x >= 24.0`.
-- `derive_tactical_zone(pos) -> int`:
-  - `0` (`OUTER_FIELD`) jika `pos.y < 12.0`
-  - `1 / 2 / 3` (`FRONT-L/C/R`) jika `12.0 <= pos.y < 20.0`
-  - `4 / 5 / 6` (`REAR-L/C/R`) jika `pos.y >= 20.0`
-- Saat monster melintasi batas `x = 12.0` atau `y = 20.0`, `pos` berubah mulus secara kontinu tanpa lompatan/teleport, sementara `lane` dan `tactical_zone` terbarui otomatis untuk telemetri M4A, `counts_by_zone`, dan Debug UI 6 zona.
-
-### 4.3 Representasi Posisi Unit Player & Parameter Konversi Visual
-- **Player Units (`PartyModel` / `HeroModel` / `DeploymentComposition`)**: memiliki koordinat `world_pos_wu: Vector2` (default diinisialisasi di anchor zona taktisnya, mis. pusat zona `1..6`, dan bergerak kontinu saat perintah `MOVE`/`ADVANCE`/`RETREAT` atau mengikuti target).
-- **Konversi `WU → Screen Pixels` (Belum Dikunci)**: layer presentasi (`Camera B — Vertical-Centered Isometric`) memetakan `(x_wu, y_wu) → (world_px_x, world_px_y)` menggunakan skala presentasi terpisah (`wu_to_iso_scale`) yang **tidak pernah dibaca oleh domain/simulasi** dan akan dikunci saat uji visual Phase 9C.
-
----
-
-## 5. Continuous Movement Model
-
-- **State Gerak Per-Entitas (`MonsterEntity`)**:
-  - `world_pos: Vector2` (posisi aktual dalam WU)
-  - `prev_world_pos: Vector2` (posisi pada awal tick simulasi sebelumnya, khusus interpolasi presentasi)
-  - `move_speed_wu: float` (kecepatan dalam `WU/s`, diturunkan secara data-driven dari katalog monster tanpa mengubah stat combat/balance)
-  - `velocity: Vector2` (vektor arah × kecepatan aktual dalam `WU/s`)
-  - `attack_range_wu: float` (jarak serang internal dalam WU)
-  - `at_wall: bool` (true bila jarak path ke segmen Wall `<= attack_range_wu`)
-- **Integrasi Pergerakan Fixed-Timestep (`dt_sim`)**:
-  1. Jika entitas `DEAD`, `PENDING_BOSS`, atau `QUEUED` (`arrival_delay_ticks > 0`): tidak bergerak.
-  2. Jika target valid berada dalam `attack_range_wu` (dan LOS/kontak terpenuhi untuk melee/ranged): `velocity = Vector2.ZERO`, `movement_state = MOVE_HOLDING` (atau `MOVE_AT_WALL`), `combat_state = COMBAT_ENGAGED` (atau `COMBAT_ATTACKING_WALL`).
-  3. Jika di luar `attack_range_wu`: ambil vektor arah satuan `dir` menuju waypoint/gradien path navigasi berikutnya, hitung `step = min(move_speed_wu * dt_sim, dist_to_waypoint)`, perbarui `world_pos += dir * step`, clamp ke batas medan valid `[0..FIELD_WIDTH_WU] × [0..WALL_LINE_Y_WU]`, lalu perbarui klasifikasi turunan `lane` dan `tactical_zone`.
-- **Pemetaan Kecepatan Katalog (`move_speed_ticks` → `WU/s`, Kandidat Awal — Perlu Konfirmasi Balancing Visual)**:
-  - `SPEED_VERY_FAST` (Bat, Bloodwing Bat): mis. `3.6 WU/s`
-  - `SPEED_FAST` (Goblin, Goblin Warlord): mis. `3.0 WU/s`
-  - `SPEED_MEDIUM` (Skeleton, Skeleton Knight, Dullahan): mis. `2.2 WU/s`
-  - `SPEED_MEDIUM_SLOW` (Orc, Orc Berserker): mis. `1.8 WU/s`
-  - `SPEED_VERY_SLOW` (Golem, Crystal Golem): mis. `1.2 WU/s`
-  *(Nilai absolut `WU/s` ditandai sebagai parameter konfigurasi data-driven yang dikalibrasi agar total waktu tempuh Approach → Wall tetap sebanding dengan pacing Phase 8B–8F.)*
-- **Domain Gerak (`MOVEMENT_GROUND` vs `MOVEMENT_AIR`)**:
-  - `MOVEMENT_GROUND`: mengikuti grid/graf navigasi yang menghindari rintangan tanah (barikade/terrain tak dapat dilalui).
-  - `MOVEMENT_AIR` (`Bat`, `Bloodwing Bat`): menavigasi lapisan udara (mengabaikan rintangan tanah rendah, tetap dibatasi batas medan luar & jarak serang ke target/Wall).
-
----
-
-## 6. Free Movement & Navigation Model
-
-- Medan pertempuran direpresentasikan oleh satu **Shared Navigation Map** milik sesi pertempuran (bukan per monster).
-- Monster di `OUTER_FIELD` maupun di salah satu dari **6 zona taktis** dapat menavigasi ke titik mana pun yang dapat dilalui (`traversable`) di seluruh medan:
-  - Monster dari `FRONT-L` dapat berbelok ke `FRONT-C`, `FRONT-R`, `REAR-C`, dst. jika unit player terdekat berada di sana.
-  - Rintangan statis/taktis (mis. batu, pilar, celah medan di masa depan) menandai sel sebagai *blocked* pada layer `GROUND` sehingga monster memutari rintangan secara natural.
-- **Zero Teleport on Zone Crossing**: tidak ada fungsi `tactical_zone = get_front_tactical_zone_for_lane()`. Transisi zona terjadi semata-mata karena `world_pos` melewati koordinat batas zona.
-- **Wall sebagai Multi-Cell Goal Segment**: Wall bukan 1 titik di tengah (`CENTER`), melainkan seluruh garis selatan (`y = WALL_LINE_Y_WU`, `x ∈ [0, FIELD_WIDTH_WU]`), sehingga monster yang menuju Wall mengambil rute terpendek menuju titik Wall terdekat di jalurnya tanpa seluruh 3.700 monster menumpuk di satu piksel tengah.
-
----
-
-## 7. Path-Distance Target Selection
-
-### 7.1 Algoritma Pemilihan Target per Monster
-Untuk setiap `MonsterEntity` `m` yang `ACTIVE` dan membutuhkan evaluasi target:
-1. Kumpulkan seluruh kandidat unit player valid (`Soldier` deployment dengan `count > 0` dan `Hero` hidup di medan laga; tidak sedang di-exclude oleh aturan Retreat §9).
-2. Untuk setiap kandidat `c`, hitung **`path_dist(m.world_pos, c)`** menggunakan **traversable navigation path distance** (layer `GROUND` untuk monster darat, layer `AIR` untuk monster udara). Kandidat tak terjangkau (`path_dist == INF`) diabaikan.
-3. Hitung **`path_dist(m.world_pos, WALL_SEGMENT)`** menggunakan traversable navigation path distance menuju segmen Wall.
-4. Cari jarak minimum global `d_min` dari seluruh kandidat unit player yang terjangkau:
-   - Jika terdapat minimal satu kandidat unit player dengan `path_dist(m, c) <= path_dist(m, WALL) + TIE_EPS` (atau secara ketat `< path_dist(m, WALL)` — lihat klarifikasi tie Player-vs-Wall di §8 & §17):
-     - Kumpulkan seluruh kandidat unit player yang memenuhi `|path_dist(m, c) - d_min| <= TIE_DISTANCE_EPSILON_WU`.
-     - Jika jumlah kandidat seri `== 1` → pilih kandidat tersebut.
-     - Jika jumlah kandidat seri `> 1` → jalankan **Deterministic Seeded Random Tie-Break (§8)**.
-   - Jika tidak ada kandidat unit player yang lebih dekat daripada Wall (atau tidak ada unit player terjangkau) → pilih **`WALL`**.
-5. **No Aggro Distance Limit**: tidak ada cutoff `MAX_AGGRO_RANGE`. Monster yang telah memilih unit player `c` akan mengejar `c` lintas seluruh medan selama `c` tetap valid dan lebih dekat (atau hingga kondisi retarget terjadi). Pemain dapat sengaja memancing (*bait/lure*) monster menjauh dari Wall atau mengarahkannya ke zona pembantaian.
-
-### 7.2 Kebijakan Retensi Target vs Kondisi Retarget Eksplisit
-Agar monster tidak berosilasi (*thrashing*) dan tie-break tidak di-reroll setiap tick, monster **mempertahankan targetnya** hingga salah satu kondisi retarget eksplisit terjadi:
-1. Target saat ini menjadi tidak valid (unit mati / `count == 0` / keluar dari medan).
-2. Target saat ini terkena perintah **`RETREAT`** (memicu reset target wajib §9).
-3. Target saat ini tidak lagi dapat dijangkau (`path_dist == INF`).
-4. Terdapat kandidat lain yang **secara tegas lebih dekat** melewati ambang histeresis tipis (`candidate_dist < current_target_dist - RETARGET_HYSTERESIS_WU`, mis. `0.25 WU`) saat interval re-evaluasi berkala dijalankan, sehingga monster tetap responsif bila unit player baru mencegat di depannya tanpa reroll pada jarak seri.
-5. Target saat ini adalah `WALL` dan sebuah unit player masuk menjadi lebih dekat daripada `WALL`.
-
----
-
-## 8. Random Tie-Break Behavior & Floating-Point Tolerance
-
-- **Kebijakan Toleransi Floating-Point (`TIE_DISTANCE_EPSILON_WU`)**:
-  - Kesetaraan float eksak (`a == b`) tidak reliabel lintas operasi diagonal `sqrt(2)` dan arsitektur CPU ARM/x64.
-  - Didefinisikan konstanta deterministik: **`TIE_DISTANCE_EPSILON_WU = 0.05` WU** (atau perbandingan integer *fixed-point* jarak dalam satuan `centi-WU` = `round(dist * 100)` pada grid pathfinding — sangat direkomendasikan karena menghilangkan drift float sepenuhnya!).
-  - Dua kandidat `A` dan `B` dianggap **seri (tied)** apabila `abs(dist_A - dist_B) <= TIE_DISTANCE_EPSILON_WU`.
-- **Urutan Kandidat Kanonikal Sebelum Pengundian**:
-  - Sebelum memilih acak dari daftar seri `tied_candidates`, urutkan daftar secara leksikografis berdasarkan `(target_kind, target_id)` agar hasil pengundian **tidak pernah bergantung pada urutan iterasi Dictionary/Array**.
-- **Deterministic Seeded Selection (Tanpa Global RNG)**:
-  - Gunakan fungsi hash deterministik atau `RandomNumberGenerator` lokal ber-seed dari tuple `(battle_seed, entity.entity_id, entity.target_selection_epoch)`:
-    - `target_selection_epoch` adalah counter integer per `MonsterEntity` yang **hanya bertambah saat monster benar-benar memilih target baru** (bukan setiap tick!).
-    - Implikasi:
-      1. **No per-tick reroll**: selama target valid & tidak ada retarget, target dipertahankan.
-      2. **Reproducible**: seed dan urutan aksi yang sama selalu memilih kandidat seri yang identik di Desktop maupun Android.
-      3. **Independen antar monster**: 100 Goblin di titik yang sama tetap tersebar natural memilih di antara 2 target seri karena `entity_id` berbeda, bukan 100% menumpuk pada target yang sama.
-- **Tie antara Player Unit vs Wall (Pertanyaan Klarifikasi §17)**:
-  - Rekomendasi default: bila jarak unit player dan Wall sama persis (dalam `TIE_DISTANCE_EPSILON_WU`), **prioritaskan unit player** (menjaga sifat *body-blocking* & *luring*), atau masukkan keduanya ke undian seri — dicatat sebagai keputusan minor untuk konfirmasi developer.
-
----
-
-## 9. Retreat Disengagement Analysis & Alternatives
-
-### 9.1 Analisis Masalah Inti (*Immediate Re-Acquisition Loop*)
-Saat player mengeluarkan perintah **`RETREAT`** kepada unit `U`:
-1. Seluruh monster yang `target_id == U.id` mereset targetnya (`target_kind = NONE`, `target_id = ""`).
-2. Namun pada tick evaluasi berikutnya, `U` masih berada di sekitar posisi lamanya (karena baru mulai mundur).
-3. Jika aturan pemilihan target langsung mengevaluasi `U` kembali tanpa aturan disengagement, `U` kemungkinan besar **masih menjadi kandidat terdekat** → monster **langsung mengunci ulang `U` pada tick yang sama** → perintah `RETREAT` gagal melepaskan kejaran musuh (*disengage*).
-
-### 9.2 Evaluasi 4 Alternatif Disengagement
-
-| Opsi | Mekanisme | Kelebihan | Risiko / Implikasi Gameplay |
-| :---: | :--- | :--- | :--- |
-| **R1** | **Temporary Timed Exclusion** *(mengecualikan unit `U` dari kandidat monster yang di-reset selama `T_exclude` detik, mis. `X` detik — durasi HARUS disetujui developer)* | Sangat jelas dan dapat diprediksi; memberi jendela waktu nyata bagi unit `U` untuk mundur sementara monster beralih ke defender lain atau Wall. | Risiko *kite/cheese* jika player dapat spam `RETREAT` tanpa cooldown; memerlukan penentuan angka durasi `T_exclude` (tidak boleh dikarang diam-diam). |
-| **R2** | **State-Based Exclusion During Active Retreat** *(unit `U` dikecualikan bagi monster yang di-reset selama `U.tactical_intent == RETREAT` dan masih bergerak mundur ke tujuan mundurnya; berakhir segera saat `U` tiba di posisi aman atau menerima perintah baru)* | **Zero magic-number timer!** Selaras 100% dengan state perintah `RETREAT`; unit yang sedang mundur benar-benar lepas dari aggro monster pengejar sampai selesai mundur atau kembali bertempur. | Jika unit `U` adalah satu-satunya defender dan monster beralih ke Wall, Wall menerima tekanan saat `U` mundur (trade-off taktis yang wajar); perlu aturan jelas bila `U` sudah berada di posisi mundur (tidak bisa spam `RETREAT` di tempat). |
-| **R3** | **Exclusion Until Monster Acquires & Resolves Another Target (atau Kontak Wall)** *(monster yang di-reset tidak boleh memilih `U` lagi sampai ia mengunci target lain dan target baru itu tidak valid, atau ia mencapai Wall)* | Disengagement kuat dan permanen terhadap pengejaran awal tanpa timer. | Bisa terasa janggal jika `U` kemudian maju tepat di depan wajah monster tersebut (mencegat di depan Wall) namun monster tetap mengabaikan `U` karena masih terkunci ke Wall. |
-| **R4** | **Hybrid: State-Based Retreat Exclusion + Intercept Break (`R2` + Re-Engage Trigger)** *(eksklusi berlaku selama `U` dalam status `RETREAT` aktif [seperti R2] DAN terhapus otomatis bila `U` selesai mundur, diberi perintah baru seperti `HOLD`/`ADVANCE`/`MOVE`, atau secara eksplisit berada dalam jarak serang melee monster setelah selesai mundur)* | Menghilangkan magic timer, mencegah spam `RETREAT` di tempat (hanya berlaku bila `RETREAT` valid & benar-benar mengubah state/tujuan mundur), dan tetap terasa alami: begitu unit selesai mundur atau kembali bertempur, monster dapat menargetnya lagi sesuai jarak path. | Sedikit lebih banyak state per pasangan/unit (`retreat_epoch` pada unit `U` + `ignored_target_id`/`ignored_retreat_epoch` pada `MonsterEntity` — hanya 2 field ringan, tanpa koleksi besar!). |
-
-### 9.3 Rekomendasi *(REQUIRES DEVELOPER APPROVAL)*
-- **Rekomendasi**: **Opsi R4 (State-Based Retreat Exclusion dengan `retreat_epoch` — tanpa timer durasi arbitrer)**, dengan catatan:
-  - Perintah `RETREAT` menaikkan `U.retreat_epoch += 1` dan menandai `U.is_retreating = true` hingga `U` mencapai tujuan mundur atau diberi perintah taktis lain.
-  - Setiap monster yang sedang menarget `U` mereset targetnya dan menyimpan `(excluded_target_id = U.id, excluded_retreat_epoch = U.retreat_epoch)` (hanya 2 scalar field di `MonsterEntity`, `O(1)` memori, `0` alokasi Array/Dictionary).
-  - Selama `U.is_retreating == true` dan `U.retreat_epoch == monster.excluded_retreat_epoch`, monster tersebut mengecualikan `U` dan memilih target valid terdekat berikutnya atau Wall.
-  - Monster lain yang **tidak** sedang menarget `U` tetap tidak terpengaruh.
-  - **Penting**: Aturan ini merupakan **keputusan gameplay baru** dan **TIDAK diimplementasikan** sampai developer memilih secara eksplisit antara **R1**, **R2**, **R3**, atau **R4** (§17).
-
----
-
-## 10. Pathfinding Technology Comparison (Godot 4)
-
-Evaluasi objektif 4 pendekatan untuk **3.700 monster individual** pada **laptop 4 GB RAM & Android** dengan arsitektur domain murni (`RefCounted`):
-
-| Kriteria Evaluasi | 1. `NavigationServer2D` / `NavigationAgent2D` | 2. `AStarGrid2D` (Godot Built-in) | 3. `AStar2D` (Graph Nodes) | 4. **Custom Pure-Domain 2D Grid + Target-Centric Reverse Flow/Distance Fields** *(Recommended)* |
-| :--- | :--- | :--- | :--- | :--- |
-| **Continuous 2D Movement** | Baik (navmesh polygon + path smoothing) | Baik jika ditambah string-pulling / waypoint smoothing | Baik untuk graf waypoint tetap | **Sangat Baik** (gradien kontinu / bilinear flow vector + LOS shortcut / string-pulling pada koordinat `Vector2` WU) |
-| **Arbitrary Destination Positions** | Ya (di dalam navmesh) | Ya (snap ke sel grid terdekat + offset sub-sel) | Terbatas ke node graf (kurang fleksibel untuk titik sembarang) | **Ya** (snap sel grid untuk field + vektor presisi sub-sel ke titik target eksak) |
-| **Cross-Zone Navigation** | Ya | Ya | Ya (perlu edge manual) | **Ya** (1 grid tunggal mencakup `OUTER_FIELD` + seluruh 6 zona taktis + garis Wall) |
-| **Obstacle Handling** | Sangat baik (polygon navmesh) | Sangat baik (solid cells) | Terbatas (harus rebuild edge graf) | **Sangat baik** (bitset/PackedByteArray cell solid; mudah mendukung obstacle statis & dinamis) |
-| **Path-Distance untuk Perbandingan Target (`M × T`)** | **Sangat mahal**: harus memanggil `map_get_path()` per monster × per target (`3.700 × T` panggilan C++ + alokasi `PackedVector2Array`) | **Mahal jika per-monster**: `3.700 × T` panggilan `get_point_path()` saat semua monster retarget bersamaan | Sama mahalnya (`O(M × T × E log V)`) | **`O(1)` per `(monster, target)`!** Cukup 1× Dijkstra/BFS terbalik per target aktif (`T ≤ 10`) → tabel `PackedFloat32Array` ukuran `~1.728` sel memberi jarak path eksak ke setiap target untuk seluruh 3.700 monster! |
-| **Runtime Allocation Cost** | **Tinggi**: 3.700 `NavigationAgent2D` Node = 3.700 SceneTree nodes + ratusan MB/overhead signal + alokasi array path tiap query | Sedang–Tinggi jika dipanggil per-entitas (alokasi `PackedVector2Array` berulang) | Sedang | **Sangat Rendah**: ~`10` reusable `PackedFloat32Array` + `PackedInt32Array` (`< 200 KB` total RAM), zero per-monster Node, zero per-tick path array allocation |
-| **Performa pada 3.700 Monster** | **Tidak direkomendasikan** untuk 1 `NavigationAgent2D` per monster (SceneTree & avoidance RVO sangat berat di mobile) | Layak hanya dengan budgeting/caching agresif; tetap rentan spike saat mass retarget (mis. `RETREAT` atau unit mati) | Rentan spike saat mass retarget | **Ideal secara algoritmik**: biaya navigasi berskala dengan jumlah **target (`T`)**, bukan jumlah **monster (`M`)**; mass retarget `3.700` monster tetap `O(M × T)` lookup array sederhana! *(Wajib dibuktikan lewat prototype benchmark!)* |
-| **4 GB RAM Laptop & Android** | Buruk bila 1 Agent/monster; butuh `NavigationServer2D` raw API tanpa Node | Cukup baik bila dibatasi budget query | Cukup baik | **Sangat cocok**: memori statis minimal (`< 1 MB`), zero SceneTree bloat, ramah GC Android |
-| **Deterministic Testing & Reproducibility** | **Lemah**: `NavigationServer2D` melakukan sinkronisasi map secara *async* antar physics frame; sulit diuji sinkron di headless domain test | **Baik** (sinkron, `RefCounted`), tetapi urutan internal tie C++ perlu diverifikasi | **Baik** (sinkron, `RefCounted`) | **Sempurna**: 100% sinkron, pure-domain `RefCounted`, urutan ekspansi deterministik penuh, dapat diuji langsung di headless unit tests tanpa SceneTree |
-| **Integrasi dengan Pure-Domain Architecture** | Melanggar isolasi domain (bergantung pada SceneTree / PhysicsServer / NavigationServer) | Cocok (`RefCounted`), dapat dipakai sebagai *fallback point-to-point A** bila diperlukan | Cocok (`RefCounted`) | **Native**: cocok 100% dengan `CombatEngine` / `GameCoordinator` / `MonsterEntity` pure-domain |
-
-### Pemisahan Tegas Fakta Terverifikasi vs Asumsi Memerlukan Benchmark
-- **Fakta Terverifikasi**:
-  - `NavigationAgent2D` adalah `Node` Godot; menempatkan 3.700 `Node` agent di SceneTree bertentangan dengan arsitektur pure-domain proyek dan batasan mobile (`plans/PHASE_9B_VISUAL_LAYOUT.md` §12.5).
-  - Jumlah target aktif player + Wall (`T`) jauh lebih kecil (`2–10`) dibanding jumlah monster late-game (`M = 3.700`), sehingga kompleksitas target-centric flow field `O(T × V + M × T)` secara asimtotik jauh lebih rendah daripada per-monster A* `O(M × T × V log V)`.
-  - `PackedFloat32Array` ukuran `48 × 36 = 1.728` sel hanya memakan `~6,9 KB` per target field (10 target = `< 70 KB`).
-- **Asumsi yang WAJIB Divalidasi Lewat Prototype Benchmark (Jangan Diklaim Sebelum Diukur)**:
-  - Waktu aktual (ms) pembangunan 1 reverse Dijkstra field `1.728` sel di GDScript 4 pada Desktop Headless, laptop 4 GB RAM, dan Android.
-  - Waktu aktual (ms/tick) iterasi gerak kontinu + lookup flow field untuk `3.700` monster pada `10 Hz` vs `20 Hz` di GDScript 4.
-  - Apakah `AStarGrid2D` (implementasi C++ bawaan Godot) lebih cepat dari Dijkstra GDScript untuk query jarang / grid lebih halus, atau apakah kombinasi **C++ `AStarGrid2D` untuk validasi/fallback + GDScript coarse flow field (`cell = 1.0 WU`, `36 × 28 = 1.008` sel)** memberi performa terbaik.
-
----
-
-## 11. Proposed Architecture & Data Ownership
-
+Rumus konversi koordinat dunia ↔ sel grid:
 ```text
-┌─────────────────────────────────────────────────────────────────────────┐
-│ PRESENTATION LAYER (Godot Scene / PrototypeDebugView / Phase 9C IsoView)│
-│  - Reads detached GameStateSnapshot (prev_pos, curr_pos, alpha)         │
-│  - Visual sprite interpolation at display FPS (60 FPS)                  │
-│  - WU -> Isometric Screen Pixel projection (Camera B)                   │
-│  - ZERO mutation of domain state; WU values NEVER shown in player UI    │
-└────────────────────────────────────┬────────────────────────────────────┘
-                                     │ Detached Read-Only Snapshot
-┌────────────────────────────────────┴────────────────────────────────────┐
-│ APPLICATION LAYER (GameCoordinator / GameController)                    │
-│  - Owns fixed-step battle clock & speed (1x / 2x / 4x / Pause)          │
-│  - Owns authoritative _battle_monster_entities + pending boss           │
-│  - Translates RETREAT command -> target reset + retreat_epoch update    │
-│  - Exposes full-population exact entity_id lookup (M4A contract intact) │
-└────────────────────────────────────┬────────────────────────────────────┘
-                                     │ Authoritative Simulation Step
-┌────────────────────────────────────┴────────────────────────────────────┐
-│ DOMAIN / SIMULATION LAYER (Pure RefCounted — Zero SceneTree Dependency) │
-│  1. NavigationMap2D & NavigationService:                                │
-│     - Shared 2D grid (e.g., 36x28 cells @ 1.0 WU/cell = 1,008 cells)    │
-│     - Static/dynamic obstacle bitmask (GROUND layer vs AIR layer)       │
-│     - Cached TargetFlowField per active target anchor + WALL segment    │
-│     - O(1) query_path_distance(pos, target_key) & sample_flow_dir(...)  │
-│  2. TargetSelectionService:                                             │
-│     - Global nearest path-distance comparison (all player units vs WALL)│
-│     - Deterministic seeded random tie-break (centi-WU / epsilon policy) │
-│     - Retreat exclusion & retarget trigger evaluation                   │
-│  3. MonsterEntity (Pure Domain Model):                                  │
-│     - Owns individual world_pos, prev_world_pos, velocity, target_kind, │
-│       target_id, target_selection_epoch, retreat exclusion scalars,     │
-│       derived lane & tactical_zone, HP, stats, traits, death, reward    │
-│  4. CombatEngine:                                                       │
-│     - Runs fixed-step movement + engagement + Option A combat + Wall HP │
-└─────────────────────────────────────────────────────────────────────────┘
+grid_cols   = int(ceil(FIELD_WIDTH_WU  / CELL_SIZE_WU))
+grid_rows   = int(ceil(FIELD_HEIGHT_WU / CELL_SIZE_WU))
+total_cells = grid_cols * grid_rows
+cell_x      = clampi(int(floor(world_pos.x / CELL_SIZE_WU)), 0, grid_cols - 1)
+cell_y      = clampi(int(floor(world_pos.y / CELL_SIZE_WU)), 0, grid_rows - 1)
+cell_center = Vector2((cell_x + 0.5) * CELL_SIZE_WU, (cell_y + 0.5) * CELL_SIZE_WU)
 ```
 
-### Kepemilikan Data & Prinsip Local Avoidance
-- **Single Source of Truth**: `MonsterEntity` tetap satu-satunya pemilik posisi, target, HP, dan status hidupnya; `NavigationService` tidak pernah menyimpan HP atau state combat monster.
-- **Local Collision Avoidance (OFF Secara Default)**:
-  - **Dilarang** mengaktifkan RVO/ORCA/per-agent avoidance untuk `3.700` monster tanpa bukti profiling nyata (biaya tetangga `O(N × k)` pada kepadatan ratusan monster di 1 titik sangat berat di mobile).
-  - Sebagai gantinya, variasi posisi natural dicapai ringan melalui: (a) titik spawn tersebar deterministik di `OUTER_FIELD`, (b) Wall sebagai segmen lebar (bukan 1 titik), dan (c) evaluasi opsional *lightweight grid-density push* pada tahap profiling M5 hanya jika uji visual menunjukkan tumpukan yang mengganggu keterbacaan.
-
----
-
-## 12. Simulation vs Visual Interpolation
-
-- **Fixed Simulation Timestep**:
-  - Simulasi berjalan dengan timestep tetap **`SIM_DT`** (kandidat: **`0.10 s` / `10 Hz`** — atau `0.05 s` / `20 Hz`, diputuskan setelah benchmark prototipe) yang dikendalikan akumulator waktu `accumulator += delta * battle_speed` (`1x / 2x / 4x`, berhenti total saat `battle_paused == true`).
-  - Keuntungan `10 Hz` (`0.10 s` per step):
-    - Pada `1x` speed: hanya `10` sim tick/detik (`100 ms` budget/tick); pada `4x` speed: `40` sim tick/detik (`25 ms` budget/tick) — jauh lebih ramah mobile dibanding `60 Hz`!
-    - Pergerakan Goblin (`3.0 WU/s`) hanya `0.30 WU` per sim tick — mulus, presisi untuk jarak serang & crossing batas zona, dan 100% deterministik pada `1x`, `2x`, `4x`, dan headless test!
-  - **Pacing Combat Tetap Setara**: attack cooldown (`1.0 / attack_speed`), arrival delay, dan efek periodik dikonversi berbasis detik simulasi (`sim_time_elapsed += SIM_DT`) sehingga DPS dan balance Phase 8B–8F tetap konsisten.
-- **Visual Interpolation Independen dari Sim Tick**:
-  - Setiap `MonsterEntity` menyimpan `prev_world_pos` dan `world_pos`.
-  - Layer presentasi menghitung faktor interpolasi `alpha = clampf(time_accumulator / SIM_DT, 0.0, 1.0)` setiap render frame (`_process`), lalu merender sprite pada:
-    `render_world_pos = prev_world_pos.lerp(world_pos, alpha)` → diproyeksikan ke koordinat layar Camera B.
-  - Saat `battle_paused == true`, `alpha` membeku (nol drift). Saat `Instant Resolve`, posisi langsung snap ke hasil akhir.
-
----
-
-## 13. Performance Strategy for 3,700 Monsters
-
-Seluruh strategi berikut menjaga 100% kesetaraan jumlah monster, TB, TC, 90/10, boss timing, Option A, dan reward:
-
-1. **Target-Centric Reverse Flow Fields (`O(T × V)` alih-alih `O(M × T × V log V)`)**:
-   - Grid navigasi `36 × 28 = 1.008` sel (`1.0 WU/sel`).
-   - Jumlah target aktif `T` = jumlah regu/hero player aktif + `1` segmen Wall (tipikal `T = 2..10`).
-   - 1× reverse BFS/Dijkstra dari sel Wall (statis — dihitung **1× per battle** kecuali obstacle berubah!) + 1× per unit player aktif **hanya saat unit player berpindah melampaui `>= 0.5 WU`** (*dirty cache invalidation*).
-   - Selama unit player diam (mayoritas waktu battle!), **biaya rebuild pathfinding = `0 ms/tick`**!
-2. **Path / Retarget Scheduling & Invalidation Events**:
-   - Monster **tidak** melakukan re-evaluasi global setiap frame.
-   - Re-evaluasi target hanya berjalan pada: (a) spawn pertama / keluar dari `QUEUED`, (b) invalidation event (`target mati`, `RETREAT`, `target unreachable`), atau (c) **staggered periodic re-check** (mis. setiap monster memeriksa kandidat lebih dekat setiap `N = 5` sim tick, terdistribusi deterministik lewat `(sim_tick + entity_spawn_index) % N == 0` → hanya `3.700 / 5 = 740` monster mengecek retarget per tick!).
-3. **Spatial Partitioning untuk Combat & Range Queries**:
-   - Indeks entitas hidup ke dalam bucket grid sel/zona (`zone_buckets[0..6]` atau coarse spatial hash `6 × 5`) sehingga pencarian target oleh defender (`Hero`/`Soldier`) tetap `O(1)` lokal tanpa memindai seluruh 3.700 monster.
-4. **Shared Immutable Static Metadata (Sinergi M4B)**:
-   - Menghilangkan deep-copy `_traits`/`_trait_definitions`/`_mechanics_config` per instance `MonsterEntity` (proyeksi hemat ~`22–28 MB` static RAM pada Wave 99 — wajib diukur di M4B).
-5. **Active / Queued / Dead Partitioning**:
-   - Entitas `DEAD` dan `QUEUED` dipisahkan dari loop gerak & combat aktif sehingga hanya monster `ACTIVE` yang diproses pada hot path.
-6. **Penolakan Prematur terhadap Multithreading & Object Pooling**:
-   - **Tanpa multithreading**: simulasi single-threaded deterministik di GDScript menghindari overhead sinkronisasi thread dan race condition di mobile low-end.
-   - **Tanpa object pooling `MonsterEntity` pada tahap awal**: alokasi entitas terjadi 1× per wave (bukan per frame), sementara pooling membawa risiko tinggi terhadap ownership token M1 dan guard `reward_settled`; hanya dipertimbangkan ulang jika profiling nyata membuktikan GC spike tak teratasi.
-
----
-
-## 14. Determinism & Testing Strategy
-
-- **100% Pure-Domain Headless Testability**: `NavigationMap2D`, `NavigationService`, `TargetSelectionService`, dan integrasi gerak kontinu di `CombatEngine` seluruhnya `RefCounted` (tanpa SceneTree, tanpa `NavigationServer2D` async delay).
-- **Fixed-Point / Epsilon Tie Determinism**: jarak sel disimpan dengan bobot integer kanonikal (mis. orthogonal = `100`, diagonal = `141`, setara `1.00 WU` / `1.41 WU` dalam *centi-WU*) sehingga perbandingan jarak lintas platform (Windows x64 vs Android ARM64) bebas drift floating-point.
-- **Reproducible Seeded Tie-Break Tests**: seed sama → pilihan target seri 100% identik; seed berbeda / `entity_id` berbeda → distribusi acak terverifikasi tanpa reroll per tick.
-- **Replay Parity**: menjalankan battle dengan kecepatan `1x`, `2x`, `4x`, atau `step_simulation()` manual menghasilkan posisi WU akhir, target, kematian, Wall HP, dan reward **bit-identical** karena seluruhnya menggunakan `SIM_DT` tetap yang sama.
-
----
-
-## 15. Migration Impact on M1–M4A (Backward Compatibility)
-
-| Komponen Approved (M1–M4A) | Dampak Migrasi Movement | Jaminan Proteksi |
+| Parameter Evaluasi | **Kandidat Utama MV2: `1.0 WU/sel`** | **Kandidat Pembanding MV2: `0.5 WU/sel`** |
 | :--- | :--- | :--- |
-| **M1 (`MonsterEntity`)** | Menambah field runtime kontinu (`world_pos`, `prev_world_pos`, `velocity`, `move_speed_wu`, `attack_range_wu`, `target_selection_epoch`, retreat exclusion scalars) + method sync `lane`/`tactical_zone` turunan. | Seluruh 36 test M1 (ownership registry, static data getter-only, strict deserialization, Option A, trait mechanics) **wajib tetap 100% PASS**. |
-| **M2 (`IndividualSpawnManifest`)** | Menginisialisasi `world_pos` WU deterministik di koridor `OUTER_FIELD` (`y ∈ [0..12)`, `x` sesuai lane hint & lateral offset deterministik). | Formula TB `ceil(wave/5)*200`, 90/10, 1 family/wave, Boss luar TB, dan 15 test M2 **tidak berubah**. |
-| **M3 (`CombatEngine` & `GameCoordinator`)** | Menambah/mengganti step gerak diskret menjadi gerak kontinu + global path-distance target selection + `RETREAT` target reset. | Option A (excess damage discarded), semua trait Phase 8B, delayed Boss `≤50%`, Wall-only HP + capped overkill, reward 1×/kematian, dan 38 test M3 tetap dijaga paritasnya (test M3 yang menguji asumsi fixed-lane lama diaudit transparan bersama developer saat tahap terkait dibuka). |
-| **M4A (`GameStateSnapshot` & `PrototypeDebugView`)** | `monster_entities_data` dapat menambah `world_pos_x` / `world_pos_y` internal untuk layer presentasi visual (tidak ditampilkan sebagai angka WU di UI player); `lane` & `tactical_zone` terbarui otomatis sebagai klasifikasi turunan. | Batas tampilan **512**, summary populasi penuh, full-population exact `entity_id` lookup, 6 zona taktis `FRONT/REAR L/C/R` + `OUTER_FIELD`, Wall-only HP bar & Game Over, dan hidden-tab gating **tetap 100% utuh**. |
-| **Player Models (`PartyModel`, `DeploymentComposition`)** | Menambah koordinat `world_pos` WU (disinkronkan dengan `tactical_zone` & perintah `MOVE`/`ADVANCE`/`RETREAT`). | Kapasitas Party 1 (`MAX_MEMBERS = 3`), isolasi Party 2/Reserve, dan sistem equipment/deployment tetap utuh. |
+| **Grid Resolution** | **`36 × 28`** *(membagi habis `12 WU`, `8 WU`, `12 WU` tanpa sisa)* | **`72 × 56`** *(membagi habis `12 WU`, `8 WU`, `12 WU` tanpa sisa)* |
+| **Total Node (`V`)** | **`1.008` sel** | **`4.032` sel** (`4×` lebih banyak node) |
+| **Akurasi Pathfinding** | Cukup presisi untuk rintangan ukuran `≥ 1.0 WU` dan navigasi lintas zona `12 × 8 WU`; pada jarak dekat dengan target (`< 1.5 WU`), gerak memakai vektor sub-sel langsung ke `target.world_pos` sehingga tidak ada efek snapping kotak. | Lebih halus untuk celah rintangan sempit (`0.5–1.0 WU`); masih memerlukan vektor sub-sel pada kontak langsung. |
+| **Estimasi Memori per Target Field** *(kompleksitas memori teoritis, bukan benchmark)* | `PackedInt32Array(1.008)` jarak (`4,03 KB`) + `PackedByteArray(1.008)` arah (`1,01 KB`) ≈ **`5,04 KB` / target** → `10` target ≈ **`~50,4 KB`** | `PackedInt32Array(4.032)` (`16,13 KB`) + `PackedByteArray(4.032)` (`4,03 KB`) ≈ **`20,16 KB` / target** → `10` target ≈ **`~201,6 KB`** |
+| **Estimasi Biaya Rebuild & Query** *(kompleksitas algoritmik, BELUM diukur)* | Rebuild 1 target field: `O(V log V)` dengan `V = 1.008` (~`8×` tepi per sel → `~8.064` relaksasi worst-case); Query jarak/arah per monster: **`O(1)`** (1 akses array). | Rebuild `~4,5×` lebih berat dari `1.0 WU/sel` (`V = 4.032`, `~32.256` relaksasi worst-case); Query tetap **`O(1)`**. |
+| **Kecocokan untuk 3.700 Monster** | **Sangat cocok sebagai kandidat awal MV2** karena rebuild field jauh lebih ringan di CPU Celeron/Pentium & Android low-end sementara query 3.700 monster tetap `O(1)` per `(monster, target)`. | Hanya dipakai jika uji visual/gameplay MV2 membuktikan resolusi `1.0 WU/sel` gagal menavigasi celah rintangan penting. |
+
+> [!NOTE]
+> Seluruh angka biaya rebuild/query di atas adalah **analisis kompleksitas algoritmik dan ukuran struktur data teoritis**, **bukan hasil benchmark runtime**. Waktu milidetik aktual wajib diukur saat prototipe MV2 dibangun.
 
 ---
 
-## 16. Proposed Implementation Staging & M4B Sequencing Review
+## 6. Continuous Movement Model
 
-### 16.1 Tahapan Implementasi yang Diusulkan (`MV1 → MV6`)
+### 6.1 Pemetaan Kecepatan Katalog (`move_speed_ticks` → `move_speed_wu`)
+Kecepatan pergerakan setiap monster didefinisikan dalam `WU/s` secara data-driven dari tingkat kecepatan katalog Phase 8B tanpa mengubah stat combat (`HP/ATK/DEF/MDEF/ASPD/TC`):
 
-| Tahap | Ruang Lingkup | File Eksak yang Disentuh | Prasyarat | Test Baru Wajib | Verifikasi Manual | Risiko Utama | Kesulitan (1–10) | Batas Rollback |
-| :---: | :--- | :--- | :--- | :--- | :--- | :--- | :---: | :--- |
-| **MV1** | **WU Coordinate & Continuous Movement Foundation** *(tanpa mengubah aturan targeting dulu; tambah `world_pos`, `prev_world_pos`, `move_speed_wu`, `derive_lane`/`derive_tactical_zone`, `SIM_DT`)* | `monster_entity.gd`, `individual_spawn_manifest.gd`, `party_model.gd`, `deployment_composition.gd`, `game_state_snapshot.gd` | Approval desain dokumen ini | `tests/test_mv1_wu_continuous_movement.gd` (konversi zona turunan, gerak kontinu tanpa teleport, determinisme spawn WU, M1–M4A regression) | Cek Debug UI 6 zona menunjukkan transisi zona mulus saat `world_pos` melintas batas | Drift pacing antara `1 Hz` lama dan `SIM_DT` baru; penyesuaian `to_dictionary()`/`from_dictionary()` M1 | **5 / 10** | Revert 1 commit MV1 |
-| **MV2** | **Pure-Domain Navigation & Pathfinding Service** *(shared `NavigationMap2D`, `NavigationService`, obstacle bitmask `GROUND`/`AIR`, reverse Dijkstra/flow field `O(T × V)` + micro-benchmark 3.700 monster)* | Baru: `scripts/domain/navigation/navigation_map_2d.gd`, `scripts/domain/navigation/navigation_service.gd` | MV1 PASS & approved | `tests/test_mv2_navigation_pathfinding.gd` (rute keliling obstacle, ground vs air, multi-cell Wall goal, determinisme centi-WU, benchmark build/query 3.700) | Headless benchmark report (Desktop Headless) | Grid terlalu kasar menyebabkan sudut patah, terlalu halus memperlambat rebuild field | **7 / 10** | Hapus 2 file standalone MV2 (nol dampak runtime) |
-| **MV3** | **Global Cross-Zone Path-Distance Target Selection & Seeded Tie-Break** *(ganti lane-lock di `CombatEngine` ke global nearest path distance vs Wall, no aggro limit, seeded random tie-break, retarget hysteresis)* | `combat_engine.gd`, `game_coordinator.gd`, `monster_entity.gd` | MV1 + MV2 PASS & approved | `tests/test_mv3_global_path_targeting_tiebreak.gd` (cross-lane chase, baiting/luring tanpa batas aggro, obstacle membuat unit jauh secara garis lurus jadi lebih dekat/jauh secara path, seeded tie-break reproduksibel tanpa per-tick reroll) | Playtest debug: pancing monster dari LEFT ke RIGHT melintasi zona | Konflik dengan test Phase 6E/8B/M3 lama yang secara eksplisit mengasumsikan *"tidak pernah pindah lane"* (perlu daftar rekonsiliasi eksplisit) | **7 / 10** | Revert 1 commit MV3 |
-| **MV4** | **Retreat Disengagement & Target Reset** *(reset target monster yang mengejar unit mundur + implementasi opsi disengagement yang disetujui developer dari §9)* | `game_coordinator.gd`, `combat_engine.gd`, `monster_entity.gd`, `party_model.gd`, `deployment_composition.gd` | MV3 PASS & keputusan §9 (R1/R2/R3/R4) disetujui | `tests/test_mv4_retreat_disengagement.gd` (reset hanya monster terkait, tidak reset monster lain, tidak langsung re-lock ke unit mundur, re-acquire legal sesuai aturan disetujui) | Playtest manual: tekan `RETREAT` saat dikejar, verifikasi monster melepas target & beralih ke unit lain/Wall | Edge case: unit mundur di zona paling belakang / spam `RETREAT` | **5 / 10** | Revert 1 commit MV4 |
-| **MV5** | **Large-Population Optimization (3.700 Monster) & M4B Integration** *(shared immutable static profile flyweight, active/queued/dead partition, staggered retarget scheduling, dirty-section snapshot, benchmark `100/300/500/1.000/2.467/3.700`)* | `monster_entity.gd`, `combat_engine.gd`, `game_coordinator.gd`, `navigation_service.gd`, `game_state_snapshot.gd` | MV4 PASS & fresh pre-optimization baseline | `tests/test_m4b_lategame_scaling_benchmark.gd` (`100..3.700` benchmark + deterministic parity + 0 leaks) | Desktop Headless automated benchmark *(Laptop 4 GB & Android tetap gerbang M5)* | Kebocoran immutability static flyweight atau perubahan hasil deterministik akibat staggered scheduling | **7 / 10** | Revert 1 commit MV5 |
-| **MV6** | **Visual Sprite Movement & Frame-Rate Interpolation** *(membaca `prev_world_pos`/`world_pos` + `alpha`, proyeksi `WU → Camera B screen pixels`, pause freeze, zero WU text di player UI — dieksekusi saat scene visual dibuka)* | Layer presentasi visual (pra-Phase 9C / Phase 9C) | MV5 PASS + persetujuan Phase 9C | Automated interpolation & pause-freeze tests + visual inspection | Uji visual di Godot Editor (1x/2x/4x/Pause, crossing 6 zona tanpa teleport) | Kalibrasi `WU-to-pixel` terhadap ukuran sprite `32×32`/`48×48` & Boss `64×64`/`96×96` | **6 / 10** | Isolasi penuh di presentation layer |
+| Tingkat Kecepatan Phase 8B | Monster Contoh | `move_speed_ticks` Lama (1 Hz) | Baseline Awal `move_speed_wu` (MV1) | Perpindahan per Tick `10 Hz` (`0.1 s`) | Estimasi Waktu Tempuh `OUTER_FIELD → Wall` (`~22–28 WU`, tanpa halangan) |
+| :--- | :--- | :---: | :---: | :---: | :---: |
+| `SPEED_VERY_FAST` | Bat, Bloodwing Bat | `1` | `3.6 WU/s` | `0.36 WU/tick` | `~6.1–7.8 s` |
+| `SPEED_FAST` | Goblin, Goblin Warlord | `1` | `3.0 WU/s` | `0.30 WU/tick` | `~7.3–9.3 s` |
+| `SPEED_MEDIUM` | Skeleton, Skeleton Knight, Dullahan | `2` | `2.2 WU/s` | `0.22 WU/tick` | `~10.0–12.7 s` |
+| `SPEED_MEDIUM_SLOW` | Orc, Orc Berserker | `3` | `1.8 WU/s` | `0.18 WU/tick` | `~12.2–15.6 s` |
+| `SPEED_VERY_SLOW` | Golem, Crystal Golem | `4` | `1.2 WU/s` | `0.12 WU/tick` | `~18.3–23.3 s` |
 
-### 16.2 Review Urutan M4B terhadap Migrasi Movement *(Rekomendasi Penting)*
-Audit rencana M4B eksisting (§12.7.2 `plans/PHASE_9B_VISUAL_LAYOUT.md`) menunjukkan bahwa **M4B memiliki dua kelompok kerja yang sifatnya sangat berbeda**:
-1. **Komponen M4B yang Independen dari Movement (Aman Dikerjakan Lebih Awal *atau* Digabung di MV5)**:
-   - Shared immutable static profile flyweight (`monster_entity.gd`, memangkas ~`22–28 MB` RAM Wave 99).
-   - Dirty-section snapshot updates saat `STATE_BATTLE` (`game_coordinator.gd`).
-   - Pemisahan `active / queued / dead` di `GameCoordinator`.
-2. **Komponen M4B yang Bergantung Erat pada Movement (TIDAK Efisien Jika Dikerjakan Sebelum Movement Prototype)**:
-   - Optimasi spatial partitioning lama (`zone_buckets[1..6]` per-lane fixed-rail) dan cache `lane_target_front/rear` akan **segera usang** begitu free 2D movement + global path-distance targeting masuk.
-   - Fresh pre-M4B benchmark yang dijalankan di atas loop diskret lama tidak lagi mewakili biaya nyata loop gerak kontinu + pathfinding!
+*(Nilai `WU/s` bersifat data-driven dalam helper konfigurasi dan dapat dituning setelah playtest MV1 tanpa mengubah struktur kode.)*
 
-**Rekomendasi Urutan**:
-- **Opsi Urutan S1 (Direkomendasikan — Hindari Kerja Ganda)**:
-  1. Eksekusi **MV1 → MV2 (Movement Foundation & Navigation Prototype)** terlebih dahulu untuk memvalidasi biaya nyata flow-field + gerak kontinu,
-  2. Lanjutkan **MV3 → MV4 (Global Path-Distance Targeting & Retreat Disengagement)**,
-  3. Gabungkan/eksekusi **M4B sebagai MV5** (flyweight + active/queued/dead + staggered retarget + dirty snapshot + benchmark `100..3.700` langsung pada mesin movement final),
-  4. Lalu **M4C** (legacy safe cleanup) dan **M5** (profiling nyata Laptop 4 GB & Android).
-- **Opsi Urutan S2 (Alternatif Jika RAM Wave 99 Ingin Diturunkan Segera)**:
-  - Jalankan **M4B-Lite** (*hanya* flyweight static profile + dirty-section snapshot + active/dead partition, tanpa mengutak-atik spatial rail lama), lalu lanjut `MV1 → MV4 → benchmark ulang → M4C → M5`.
+### 6.2 Integrasi Gerak Kontinu per Tick (`SIM_DT = 0.1 s`)
+1. Simpan `prev_world_pos = world_pos` pada awal setiap fixed simulation tick.
+2. Entitas dengan status `DEAD`, `PENDING_BOSS`, atau `QUEUED` (`arrival_delay_seconds > 0.0`) tidak bergerak (`velocity = Vector2.ZERO`).
+3. Jika target valid berada dalam `attack_range_wu` (atau jarak ke Wall `<= attack_range_wu` saat menarget Wall): `velocity = Vector2.ZERO`, entitas masuk status `MOVE_HOLDING` / `MOVE_AT_WALL`.
+4. Jika di luar jangkauan serang:
+   - Ambil vektor arah gerak satuan `dir: Vector2` (pada MV1: vektor arah kontinu lurus menuju tujuan di lane/zona baseline; pada MV2–MV3: vektor arah dari `NavigationService` / flow field + sub-cell precision).
+   - Hitung langkah terbatas tanpa overshoot: `step_dist = minf(move_speed_wu * SIM_DT, dist_to_stop_point)`.
+   - Perbarui `velocity = dir * (step_dist / SIM_DT)` dan `world_pos += dir * step_dist`.
+   - Clamp `world_pos` ke dalam batas medan sah `[0.0, 36.0] × [0.0, 28.0]`.
+   - Perbarui klasifikasi turunan: `lane = derive_lane(world_pos.x)` dan `tactical_zone = derive_tactical_zone(world_pos)`.
+
+### 6.3 Domain Gerak (`MOVEMENT_GROUND` vs `MOVEMENT_AIR`)
+- `MOVEMENT_GROUND` (Goblin, Skeleton, Orc, Golem, Dullahan): mengikuti layer navigasi darat yang menghormati obstacle statis/dinamis.
+- `MOVEMENT_AIR` (Bat, Bloodwing Bat): menggunakan layer udara (mengabaikan rintangan darat rendah, tetap dibatasi batas medan luar `36 × 28 WU` dan jangkauan serang). *(Lihat pertanyaan terbuka gameplay §17.1 #8 terkait jangkauan/interaksi serangan udara.)*
+
+### 6.4 Analisis Risiko `10 Hz` (`SIM_DT = 0.1 s`) & Kriteria Pengujian Memadai
+Karena `SIM_HZ = 10` (`SIM_DT = 0.1 s`) disetujui sebagai baseline resmi:
+1. **Risiko Tunneling**:
+   - Monster tercepat (`3.6 WU/s`) hanya berpindah **`0.36 WU` per tick** — lebih kecil dari ukuran sel navigasi `1.0 WU` (`36%` lebar sel) dan jauh lebih kecil dari ketebalan zona (`8.0 WU`) maupun jangkauan melee (`≥ 0.8–1.2 WU`).
+   - *Mitigasi*: setiap langkah di-clamp dengan `minf(move_speed_wu * SIM_DT, dist_to_stop_point)` dan `world_pos` selalu di-clamp ke `[0.0, 36.0] × [0.0, 28.0]` sehingga monster **tidak mungkin** melompati Wall (`y = 28.0`) atau menembus target berhenti.
+2. **Risiko Collision / Range Detection**:
+   - Pemeriksaan kontak berbasis radius/jarak (`dist <= attack_range_wu`) dengan langkah `≤ 0.36 WU/tick` tidak akan melewatkan target jika `attack_range_wu >= 0.5 WU` (atau jika pemeriksaan *swept segment distance* digunakan bila kecepatan ditingkatkan di atas `5.0 WU/s`).
+3. **Risiko Target Update Cadence**:
+   - Pada `10 Hz`, respons terhadap kematian target atau `RETREAT` terjadi dalam `≤ 0.1 s` waktu simulasi (tidak terasa lag bagi pemain). Staggered periodic re-check (mis. tiap `N = 5` tick = `0.5 s`) menjaga respons *baiting/luring* tetap cepat tanpa memindai 3.700 monster tiap tick.
+4. **Risiko Movement Stability (Jitter/Overshoot)**:
+   - Overshoot di sekitar target atau sudut sel dicegah dengan *arrival clamping* (`step_dist <= dist_to_target`) serta smoothing arah flow field / retarget hysteresis (`RETARGET_HYSTERESIS_WU`).
+5. **Kriteria Pengujian Wajib MV1 untuk Membuktikan `10 Hz` Memadai**:
+   - Tidak ada monster (`1.2–3.6 WU/s`) yang melewati `y > 28.0 WU` atau keluar `[0, 36]` pada `1x`, `2x`, `4x`, dan headless stepping.
+   - Tidak ada monster yang melompati batas zona tanpa melewati posisi di dalam zona tersebut secara kontinu (`|world_pos(t) - world_pos(t-1)| <= move_speed_wu * SIM_DT + 1e-5`).
+   - Total waktu tempuh dan DPS combat pada `10 Hz` (dengan cooldown berbasis detik simulasi) tetap konsisten secara deterministik lintas kecepatan `1x / 2x / 4x`.
+   - Jika pengujian MV1/MV2 membuktikan `10 Hz` menimbulkan instabilitas gerak atau ketidakakuratan kontak yang tidak dapat diselesaikan dengan *arrival clamping*, hasil eksperimen `10 Hz` vs `20 Hz` wajib dilaporkan ke developer sebelum mengubah baseline.
 
 ---
 
-## 17. Risks & Unresolved Decisions Requiring Developer Approval
+## 7. Navigation Architecture
 
-Seluruh keputusan berikut **belum dikunci** dan memerlukan persetujuan eksplisit developer sebelum implementasi dimulai:
+### 7.1 Evaluasi Ulang Teknologi Pathfinding (Kriteria: 3.700 Monster, Laptop 4 GB Celeron/Pentium, Low-End Android)
 
-1. **Kebijakan Retreat Disengagement (§9)**: Pilih **R1** (Timed Exclusion + tentukan durasi), **R2** (State-Based During Active Retreat), **R3** (Until Other Target/Wall), atau **R4** *(Rekomendasi: State-Based Retreat Exclusion + `retreat_epoch`, zero magic timer)*.
-2. **Urutan M4B vs Movement Migration (§16.2)**: Pilih **Opsi S1** *(Rekomendasi: MV1–MV4 dulu, lalu M4B/MV5 di atas engine movement final agar tidak mengoptimasi loop rail lama)* atau **Opsi S2** *(M4B-Lite RAM/snapshot dulu, baru MV1–MV4)*.
-3. **Simulation Fixed Timestep (`SIM_DT`)**: Konfirmasi kandidat **`10 Hz` (`0.10 s`)** vs **`20 Hz` (`0.05 s`)** untuk gerak kontinu (akan diuji trade-off CPU vs kehalusan pada benchmark MV2).
-4. **Tie-Break Player Unit vs Wall**: Saat jarak path ke unit player sama persis dengan jarak path ke Wall (dalam toleransi `0.05 WU` / `5 centi-WU`), apakah **unit player selalu menang** *(rekomendasi)* atau ikut diundi acak bersama Wall?
-5. **Rekonsiliasi Test Fixed-Lane Lama (`Phase 6E / Phase 8B / M3`)**: Beberapa test lama secara eksplisit menguji *"monster tidak pernah berpindah lane"* dan *"monster hanya menarget unit di lane yang sama"*. Konfirmasi bahwa saat **MV3** dimulai, test tersebut direkonsiliasi/diperbarui untuk mencerminkan aturan baru *Free 2D Cross-Zone Movement & Global Path-Distance Targeting* tanpa melemahkan jaminan Option A, Wall-only HP, atau reward 1×.
-6. **Dimensi Medan WU & Kecepatan `WU/s` Awal (§4–§5)**: Konfirmasi apakah dimensi kandidat `36.0 × 28.0 WU` (6 zona `12 × 8 WU` + Approach `36 × 12 WU`) dan pemetaan kecepatan `1.2–3.6 WU/s` dapat dijadikan baseline awal MV1 (tetap data-driven dan dapat dituning sebelum Phase 9C).
-7. **Konversi `WU → Screen Pixels` & Ukuran Sprite**: Tetap **belum dikunci** pada tahap ini; akan divalidasi saat integrasi visual MV6 / Phase 9C.
+Aturan keras yang wajib dipenuhi:
+- **TIDAK** membuat `3.700` `NavigationAgent2D` secara otomatis.
+- **TIDAK** menjalankan path query untuk seluruh monster pada setiap frame.
+- **TIDAK** mengaktifkan local avoidance (RVO/ORCA) untuk seluruh monster tanpa bukti kebutuhan dan benchmark nyata.
+- **TIDAK** mengasumsikan fixed lane pada navigasi.
+- Mendukung obstacle, Wall goal, dan navigasi `GROUND` vs `AIR`.
+
+| Pendekatan | Kesesuaian 3.700 Monster & 4 GB Celeron / Android | Biaya Query Target Selection (`M × T`) | Determinisme & Pure-Domain | Keputusan |
+| :--- | :--- | :--- | :--- | :--- |
+| **`NavigationServer2D` / `NavigationAgent2D`** | **TIDAK COCOK** bila per-monster Node (3.700 SceneTree Nodes + RVO avoidance sangat berat di mobile low-end & 4 GB RAM). | `3.700 × T` panggilan `map_get_path()` + alokasi `PackedVector2Array` (mahal saat mass retarget). | **Lemah**: sinkronisasi navmesh *async* antar physics frame; bergantung pada SceneTree/Server. | **DITOLAK** sebagai mesin navigasi utama |
+| **`AStarGrid2D` (Godot Built-in C++)** | Layak untuk query jarang, tetapi **rentan spike** bila 3.700 monster melakukan mass retarget bersamaan (`RETREAT` / unit mati). | `O(M × T × V log V)` bila dipanggil per pasangan `(monster, target)`. | Baik (`RefCounted`, sinkron), tetapi masih per-pair A*. | **Kandidat Fallback / Validator MV2 saja** (bukan query per-monster tiap frame) |
+| **`AStar2D` (Manual Graph)** | Tidak fleksibel untuk tujuan arbitrer & dynamic obstacle; tetap mahal untuk mass retarget. | `O(M × T × E log V)`. | Baik (`RefCounted`), tetapi maintenance edge graf tinggi. | **DITOLAK** |
+| **Custom Pure-Domain 2D Grid + Shared Target-Centric Reverse Flow/Distance Fields** | **PALING COCOK**: zero per-monster `Node`, zero RVO default, `< 200 KB` buffer reusable, biaya rebuild berskala dengan jumlah **target (`T ≤ 10`)** bukan jumlah **monster (`M = 3.700`)**. | **`O(1)` per `(monster, target)`** dari tabel jarak integer `centi-WU` (`PackedInt32Array`) yang dihitung 1× per target dirty! | **100% Pure-Domain `RefCounted`**, sinkron, urutan ekspansi & tie deterministik penuh, mudah diuji headless. | **DIREKOMENDASIKAN (Divalidasi Benchmark MV2)** |
+
+### 7.2 Pemisahan Tanggung Jawab 6 Lapisan Navigasi & Gerak
+
+| Lapisan | Pemilik | Tanggung Jawab Eksak | Tidak Boleh Melakukan |
+| :--- | :--- | :--- | :--- |
+| **1. Static Navigation Data** | `NavigationMap2D` | Dimensi `36 × 28 WU`, `CELL_SIZE_WU`, grid resolusi `36 × 28`, bitmask rintangan statis (`GROUND` vs `AIR`), daftar sel Wall goal. | Menyimpan HP, target monster, atau referensi `Node`. |
+| **2. Dynamic Obstacles** | `NavigationMap2D` (overlay bitmask) | Bitmask terpisah untuk rintangan sementara (jika diaktifkan nanti); menaikkan `map_revision` agar cache field tahu kapan harus rebuild. | Mengubah stat monster atau memicu render langsung. |
+| **3. Path Distance & Flow Fields** | `NavigationService` | Menyimpan cache `TargetFlowField` per target aktif + Wall (di-rebuild **hanya saat target pindah `>= 0.5 WU` atau `map_revision` berubah**). Menyediakan `query_path_distance_centi_wu(pos, target_key, domain)` dan `sample_move_direction(pos, target_key, domain)` dalam `O(1)`. | Mengubah `MonsterEntity` secara langsung atau memakai global RNG. |
+| **4. Target Selection** | `TargetSelectionService` | Membaca jarak path dari `NavigationService`, menerapkan aturan Player vs Wall (`0.05 WU`), seeded random tie-break, retensi target, dan pengecualian Retreat R4. | Melakukan integrasi posisi atau perhitungan damage. |
+| **5. Movement Integration** | `CombatEngine` (+ `ContinuousMovementRules`) | Menjalankan integrasi `world_pos` pada `SIM_DT = 0.1 s`, clamping batas `36 × 28 WU`, dan pembaruan klasifikasi turunan `lane` & `tactical_zone`. | Membaca ukuran layar/piksel atau `_process(delta)`. |
+| **6. Presentation Interpolation** | View / Visual Layer (MV6 / Phase 9C) | Menghitung `alpha`, menginterpolasi `prev_world_pos.lerp(world_pos, alpha)`, dan memproyeksikan `WU → Camera B screen pixels`. | Memutasi `MonsterEntity` atau menentukan hasil simulasi. |
+
+### 7.3 Pseudocode Konseptual Shared Navigation / Reverse Flow Field
+
+```gdscript
+# KONSEPTUAL SAJA — BUKAN IMPLEMENTASI RUNTIME (Akan dibangun & di-benchmark pada MV2)
+# Bobot integer centi-WU untuk determinisme penuh lintas CPU (Windows x64 / Android ARM64):
+const COST_ORTHO_CWU: int = 100   # 1.00 WU
+const COST_DIAG_CWU: int  = 141   # ~1.41 WU (floor(sqrt(2)*100))
+const INF_DIST_CWU: int   = 2147483647
+
+# Dipanggil 1x saat target baru muncul / berpindah >= 0.5 WU / map_revision berubah.
+# Untuk WALL: goal_cells = seluruh sel walkable pada baris selatan (y = 27, x = 0..35).
+func rebuild_reverse_field(goal_cells: PackedInt32Array, movement_domain: String) -> TargetFlowField:
+    var dist_cwu := PackedInt32Array()
+    dist_cwu.resize(total_cells)
+    dist_cwu.fill(INF_DIST_CWU)
+
+    var next_dir := PackedByteArray()  # 0..7 arah 8-tetangga, 255 = GOAL/UNREACHABLE
+    next_dir.resize(total_cells)
+    next_dir.fill(255)
+
+    var heap := MinBinaryHeap.new()    # Deterministic tie-order: (dist_cwu, cell_idx)
+    for g_cell in goal_cells:
+        if is_walkable(g_cell, movement_domain):
+            dist_cwu[g_cell] = 0
+            heap.push(0, g_cell)
+
+    while not heap.is_empty():
+        var curr := heap.pop_min()     # {dist, cell}
+        if curr.dist > dist_cwu[curr.cell]:
+            continue
+        # Urutan 8 tetangga TETAP (N, S, W, E, NW, NE, SW, SE) + cek corner-cutting diagonal
+        for dir_idx in range(8):
+            var nb_cell: int = get_neighbor_cell(curr.cell, dir_idx)
+            if nb_cell < 0 or not is_walkable(nb_cell, movement_domain):
+                continue
+            if is_diagonal(dir_idx) and blocks_diagonal_corner(curr.cell, dir_idx, movement_domain):
+                continue
+            var step_cost: int = COST_DIAG_CWU if is_diagonal(dir_idx) else COST_ORTHO_CWU
+            var cand_dist: int = curr.dist + step_cost
+            if cand_dist < dist_cwu[nb_cell]:
+                dist_cwu[nb_cell] = cand_dist
+                next_dir[nb_cell] = opposite_dir(dir_idx)  # Menunjuk dari nb_cell ke curr.cell
+                heap.push(cand_dist, nb_cell)
+
+    return TargetFlowField.new(dist_cwu, next_dir, map_revision)
+
+# Query O(1) per monster (tanpa alokasi array per monster):
+func query_path_distance_cwu(world_pos: Vector2, field: TargetFlowField, goal_exact_pos: Vector2) -> int:
+    var cell_idx: int = world_to_cell_index(world_pos)
+    var grid_d: int = field.dist_cwu[cell_idx]
+    if grid_d >= INF_DIST_CWU:
+        return INF_DIST_CWU
+    if grid_d == 0:
+        # Sudah di sel tujuan: gunakan jarak Euclidean langsung dalam centi-WU
+        return int(round(world_pos.distance_to(goal_exact_pos) * 100.0))
+    return grid_d + subcell_offset_cwu(world_pos, cell_idx, field.next_dir[cell_idx])
+```
+
+*(Catatan: untuk `MOVEMENT_AIR` tanpa obstacle udara, `query_path_distance_cwu` dapat langsung menghitung jarak Euclidean `int(round(pos.distance_to(goal) * 100.0))` dalam `O(1)` tanpa perlu membangun grid field sama sekali!)*
 
 ---
 
-## 18. Acceptance Criteria for Future Implementation
+## 8. Global Path-Distance Targeting
 
-Implementasi arsitektur movement baru hanya dinyatakan **PASS** apabila memenuhi seluruh kriteria berikut:
-1. Seluruh posisi, jarak, jangkauan, dan kecepatan simulasi menggunakan **World Unit (`WU`)** internal; tidak ada nilai WU ditampilkan di UI player normal, dan simulasi 100% independen dari ukuran piksel/resolusi layar.
-2. Monster bergerak kontinu 2D lintas seluruh **6 zona taktis** (`FRONT-L/C/R`, `REAR-L/C/R`) dan `OUTER_FIELD` tanpa teleport pada batas zona; `lane` dan `tactical_zone` terbarui otomatis sebagai klasifikasi turunan akurat.
-3. Pemilihan target mengevaluasi seluruh Soldier/Hero terjangkau lintas zona berdasarkan **traversable path distance** terhadap kandidat dan Wall, tanpa batas jarak aggro (*luring/baiting* bekerja lintas seluruh medan).
-4. Jarak seri dalam toleransi aman (`TIE_DISTANCE_EPSILON_WU` / *centi-WU*) memilih target secara acak deterministik ber-seed, **tidak reroll tiap tick**, dan 100% reproduksibel di automated tests.
-5. `RETREAT` mereset target seluruh monster yang mengejar unit mundur (tanpa mereset monster lain) dan menjalankan kebijakan disengagement yang disetujui developer (§9) tanpa immediate re-lock bug.
-6. Seluruh integritas individual M1–M4A tetap terjaga (`MonsterEntity` independen, Option A, Wall-only HP, batas tampilan 512 + full-population exact-`entity_id` targeting, 6 zona taktis tanpa Gate/Fortress cards, hidden-tab gating, reward 1×/kematian).
-7. Benchmark otomatis pada `100 / 300 / 500 / 1.000 / 2.467 / 3.700` monster individual lolos tanpa degradasi tak terkendali dan tanpa memory leak (`0 LEAKS`), dengan profil perangkat nyata (Laptop 4 GB RAM & Android) diverifikasi pada gerbang M5.
-8. Seluruh regression suite + Smoke Playtest lulus (`0 FAILED`, `0 LEAKS`).
+1. **Evaluasi Lintas Seluruh Medan**: Setiap monster aktif (`is_alive`, bukan `QUEUED`/`PENDING_BOSS`) membandingkan **traversable navigation path distance** dari `monster.world_pos` menuju:
+   - Seluruh unit player yang masih hidup & aktif di medan (`DeploymentComposition` dengan `count > 0`, serta `HeroModel` yang hidup pada Party 1) yang **tidak dikecualikan** oleh aturan Retreat R4 (§10), dan
+   - **Wall** (sebagai multi-cell goal segment di `y = 28.0 WU`, `x ∈ [0.0, 36.0]`).
+2. **Tanpa Batas Jarak Aggro (`NO AGGRO DISTANCE LIMIT`)**: Tidak ada radius aggro maksimum. Jika satu unit player di `REAR-R` adalah target paling dekat secara path dibanding Wall (misal monster berada di `FRONT-R` atau terhalang menuju Wall), monster akan mengejar unit player tersebut lintas zona. Ini mengaktifkan mekanik taktis *luring/baiting* secara penuh.
+3. **Kandidat Tidak Valid atau Tidak Terjangkau**:
+   - Unit player yang mati (`count <= 0` / `PERMADEATH`), tidak aktif di battle, atau dikecualikan R4 langsung dilewati.
+   - Kandidat dengan `path_dist == INF_DIST_CWU` (terblokir penuh oleh obstacle) diabaikan; jika seluruh unit player tak terjangkau tetapi Wall terjangkau → pilih Wall. *(Kasus ekstrem bila Wall pun tak terjangkau dicatat di §17.1 #3.)*
+4. **Option A & Combat Parity**: Perubahan targeting hanya menentukan **siapa yang dikejar dan diserang monster**; seluruh perhitungan damage, mitigasi `DEF/MDEF`, trait Phase 8B, **Option A (excess damage discarded)**, Wall-only HP, dan reward settlement tidak berubah.
+
+---
+
+## 9. Tie-Break and Target Retention
+
+### 9.1 Konstanta & Aturan Deterministik (LOCKED — 15 December 2026)
+- **`TIE_DISTANCE_EPSILON_WU = 0.05` WU** (setara **`TIE_EPS_CWU = 5` centi-WU**).
+- **Prioritas Player Unit vs Wall**: Jika `min_player_dist_cwu <= wall_dist_cwu + TIE_EPS_CWU`, maka **unit player menang atas Wall**. Wall hanya dipilih jika `wall_dist_cwu + TIE_EPS_CWU < min_player_dist_cwu` atau tidak ada unit player yang valid & terjangkau.
+- **Seeded Random Tie-Break Antarsesama Player Unit**: Jika lebih dari satu unit player memiliki jarak `<= min_player_dist_cwu + TIE_EPS_CWU`, urutkan kandidat seri secara kanonikal berdasarkan `(target_kind, target_id)`, lalu pilih 1 indeks secara acak deterministik menggunakan seed `(battle_seed, monster.entity_id, monster.target_selection_epoch)`.
+- **Target Retention (Zero Per-Tick Reroll)**: Setelah target dipilih, `target_selection_epoch` dinaikkan `+1` dan target tersebut **dipertahankan** pada tick-tick berikutnya sampai salah satu kondisi invalidation/retarget yang sah terjadi.
+
+### 9.2 Pseudocode Tidak Ambigu (Targeting, Tie-Break, Retention & Invalidation)
+
+```gdscript
+const TIE_EPS_CWU: int = 5                 # 0.05 WU (APPROVED: 15 Dec 2026)
+const RETARGET_HYSTERESIS_CWU: int = 25    # 0.25 WU (kandidat teknis — lihat §17.1 #6)
+const INF_DIST_CWU: int = 2147483647
+
+func evaluate_monster_target(
+    monster: MonsterEntity,
+    player_targets: Array,          # Semua Soldier/Hero hidup di battle
+    nav_service: NavigationService,
+    battle_seed: int,
+    allow_periodic_recheck: bool
+) -> void:
+    # 1. Cek validitas target saat ini (Retention vs Invalidation)
+    var has_valid_current: bool = false
+    var current_dist_cwu: int = INF_DIST_CWU
+
+    if monster.target_kind == "WALL":
+        current_dist_cwu = nav_service.query_wall_distance_cwu(monster.world_pos, monster.movement_domain)
+        has_valid_current = (current_dist_cwu < INF_DIST_CWU)
+    elif monster.target_kind in ["SOLDIER", "HERO"] and not monster.target_id.is_empty():
+        var cur_unit = find_living_player_target(player_targets, monster.target_kind, monster.target_id)
+        if cur_unit != null and not is_excluded_by_retreat_r4(monster, cur_unit):
+            current_dist_cwu = nav_service.query_unit_distance_cwu(monster.world_pos, cur_unit, monster.movement_domain)
+            has_valid_current = (current_dist_cwu < INF_DIST_CWU)
+
+    # Jika target saat ini masih valid dan bukan jadwal re-check berkala -> PERTAHANKAN (NO REROLL!)
+    if has_valid_current and not allow_periodic_recheck:
+        return
+
+    # 2. Kumpulkan jarak path untuk seluruh kandidat player valid & terjangkau
+    var wall_dist_cwu: int = nav_service.query_wall_distance_cwu(monster.world_pos, monster.movement_domain)
+    var min_player_dist_cwu: int = INF_DIST_CWU
+    var reachable_players: Array = []   # Array[{kind, id, dist_cwu}]
+
+    for unit in player_targets:
+        if not unit.is_alive_and_active():
+            continue
+        if is_excluded_by_retreat_r4(monster, unit):
+            continue
+        var d_cwu: int = nav_service.query_unit_distance_cwu(monster.world_pos, unit, monster.movement_domain)
+        if d_cwu >= INF_DIST_CWU:
+            continue
+        reachable_players.append({"kind": unit.kind, "id": unit.id, "dist_cwu": d_cwu})
+        if d_cwu < min_player_dist_cwu:
+            min_player_dist_cwu = d_cwu
+
+    # 3. Prioritas Player Unit vs Wall (APPROVED: Player menang jika seri dalam 0.05 WU)
+    var choose_player: bool = (
+        not reachable_players.is_empty()
+        and (wall_dist_cwu >= INF_DIST_CWU or min_player_dist_cwu <= wall_dist_cwu + TIE_EPS_CWU)
+    )
+
+    if not choose_player:
+        # Tidak ada unit player yang lebih dekat/seri terhadap Wall -> pilih WALL
+        if monster.target_kind != "WALL":
+            _assign_target(monster, "WALL", "WALL")
+        return
+
+    # 4. Jika target saat ini adalah unit player valid, tahan target KECUALI ada kandidat
+    #    yang secara tegas lebih dekat melampaui hysteresis (mencegah per-tick tie reroll!)
+    if has_valid_current and monster.target_kind != "WALL":
+        if min_player_dist_cwu >= current_dist_cwu - RETARGET_HYSTERESIS_CWU:
+            return   # Target lama tetap dipertahankan tanpa reroll!
+
+    # 5. Kumpulkan semua kandidat player yang seri dengan jarak minimum (dalam TIE_EPS_CWU)
+    var tied_candidates: Array = []
+    for cand in reachable_players:
+        if cand["dist_cwu"] <= min_player_dist_cwu + TIE_EPS_CWU:
+            tied_candidates.append(cand)
+
+    # 6. Urutkan kanonikal sebelum pengundian agar 100% independen dari urutan array
+    tied_candidates.sort_custom(func(a, b):
+        if a["kind"] != b["kind"]:
+            return a["kind"] < b["kind"]
+        return a["id"] < b["id"]
+    )
+
+    var chosen: Dictionary
+    if tied_candidates.size() == 1:
+        chosen = tied_candidates[0]
+    else:
+        # Deterministic Seeded RNG lokal — TIDAK menyentuh global RNG
+        var rng := RandomNumberGenerator.new()
+        rng.seed = hash("%d|%s|%d" % [battle_seed, monster.entity_id, monster.target_selection_epoch])
+        var idx: int = rng.randi_range(0, tied_candidates.size() - 1)
+        chosen = tied_candidates[idx]
+
+    _assign_target(monster, chosen["kind"], chosen["id"])
+
+func _assign_target(monster: MonsterEntity, new_kind: String, new_id: String) -> void:
+    if monster.target_kind != new_kind or monster.target_id != new_id:
+        monster.target_kind = new_kind
+        monster.target_id = new_id
+        monster.target_selection_epoch += 1
+```
+
+---
+
+## 10. Retreat R4
+
+### 10.1 Spesifikasi Mekanisme `R4 — State-Based Retreat Exclusion + retreat_epoch` (LOCKED — 15 December 2026)
+
+*(Alternatif `R1`, `R2`, dan `R3` dari draft awal dinyatakan **`REJECTED / SUPERSEDED BY R4`**.)*
+
+- **State pada Unit Player (`PartyModel` / `DeploymentComposition`)**:
+  - `is_retreating: bool` — `true` selama unit berada dalam siklus `RETREAT` aktif; `false` saat `RETREAT` selesai atau diinterupsi oleh perintah baru (`HOLD_POSITION`, `MOVE`, `ADVANCE`, `PROTECT`, `FOCUS_TARGET`, `FOLLOW`).
+  - `retreat_epoch: int` — dimulai dari `0`; bertambah `+1` setiap kali perintah `RETREAT` baru yang sah dimulai pada unit tersebut.
+- **State pada `MonsterEntity`** *(hanya 2 field skalar, `O(1)` RAM, zero alokasi Array/Dictionary)*:
+  - `excluded_retreat_target_id: String = ""`
+  - `excluded_retreat_epoch: int = 0`
+- **Alur Eksekusi Saat Perintah `RETREAT` Diterima Unit `U`**:
+  1. Validasi bahwa `RETREAT` sah untuk unit `U`.
+  2. Naikkan `U.retreat_epoch += 1`, set `U.is_retreating = true`, set `U.tactical_intent = "RETREAT"`.
+  3. Lakukan satu pass deterministik atas monster aktif:
+     - **Hanya** monster yang saat ini memenuhi `m.target_id == U.id` (atau anggota Hero dari `party_1` bila `RETREAT` dikeluarkan ke `party_1`):
+       - Reset target: `m.target_kind = TARGET_NONE`, `m.target_id = ""`.
+       - Catat pengecualian: `m.excluded_retreat_target_id = U.id`, `m.excluded_retreat_epoch = U.retreat_epoch`.
+     - Monster yang menargetkan unit lain atau `WALL` **tidak disentuh sama sekali**.
+  4. Pada jadwal evaluasi target normal berikutnya (bukan reroll per frame):
+     ```gdscript
+     func is_excluded_by_retreat_r4(monster: MonsterEntity, unit) -> bool:
+         return (
+             unit.is_retreating
+             and monster.excluded_retreat_target_id == unit.id
+             and monster.excluded_retreat_epoch == unit.retreat_epoch
+         )
+     ```
+     - Selama `unit.is_retreating == true` dan `retreat_epoch` cocok → monster yang di-reset mengecualikan `U` dan memilih kandidat terdekat lain atau `WALL`.
+     - Begitu `unit.is_retreating` menjadi `false` (Retreat selesai atau unit diberi perintah baru) → `is_excluded_by_retreat_r4()` otomatis `false` tanpa perlu sweep pembersihan atas 3.700 monster!
+     - Jika di kemudian hari unit `U` melakukan `RETREAT` baru (`U.retreat_epoch` naik lagi), monster lama yang tidak lagi menarget `U` memiliki `excluded_retreat_epoch` lama sehingga **tidak mewarisi** exclusion state basi.
+
+### 10.2 Audit Kondisi "Retreat Selesai" — `REQUIRES DEVELOPER APPROVAL`
+
+> [!WARNING]
+> **Temuan Audit Kode Aktual (`game_coordinator.gd:2626-2635`)**:
+> Saat ini perintah `RETREAT` **langsung memindahkan unit secara instan** ke `get_retreat_target_zone()` dan menyetel `tactical_intent = "RETREAT"`, namun **tidak pernah secara otomatis mengubah `tactical_intent` kembali ke `"HOLD_POSITION"`**. Tidak ada durasi, tidak ada jarak tempuh mundur, dan tidak ada event "tiba di posisi aman".
+>
+> Karena R4 menolak *magic timer*, definisi eksak **"kapan `unit.is_retreating` berubah dari `true` menjadi `false`"** belum dapat diputuskan sepihak oleh AI dan berstatus **`REQUIRES DEVELOPER APPROVAL`** (lihat §17.1 #1) sebelum **MV4** dimulai:
+> - **Kandidat Penyelesaian A (Arrival-Based Continuous Retreat — Direkomendasikan untuk Gerak Kontinu)**: Unit player yang diberi `RETREAT` bergerak kontinu dalam WU menuju titik tujuan mundur aman (mis. anchor `REAR` row di kolomnya); `is_retreating` menjadi `false` secara deterministik tepat ketika `unit.world_pos.distance_to(retreat_goal_wu) <= ARRIVAL_EPS_WU` (atau lebih awal bila pemain memberi perintah baru).
+> - **Kandidat Penyelesaian B (Explicit Command-Only Exit)**: `is_retreating` tetap `true` hingga pemain secara eksplisit mengeluarkan perintah baru (`HOLD_POSITION`, `MOVE`, `ADVANCE`, `PROTECT`, `FOCUS_TARGET`, `FOLLOW`). *(Risiko: jika unit mundur lalu dibiarkan tanpa perintah baru, monster yang sebelumnya di-reset tidak akan pernah menarget unit itu lagi walaupun unit sudah diam di belakang.)*
+> - **Edge Case Tambahan yang Perlu Konfirmasi**: Apa perilaku jika unit **sudah berada di posisi paling belakang** (`REAR` row) lalu pemain menekan `RETREAT` lagi? (Apakah `RETREAT` ditolak agar tidak bisa di-spam di tempat, atau tetap diterima?)
+
+### 10.3 Mandatory Test Specification untuk Retreat R4 (MV4)
+Seluruh 7 skenario berikut wajib diimplementasikan dan lulus pada suite `tests/test_mv4_retreat_disengagement.gd`:
+1. **Scoped Reset Only**: Reset target terjadi **hanya** pada monster yang sedang menargetkan unit `U` yang mundur.
+2. **Isolation of Other Monsters**: Monster yang menargetkan unit lain (`V`) atau `WALL` tidak terpengaruh (`target_id` dan `target_selection_epoch` tetap utuh).
+3. **No Immediate Reacquisition**: Pada tick simulasi langsung sesudah `RETREAT`, selama `U.is_retreating == true`, monster yang di-reset tidak mengunci ulang `U` meskipun `U` adalah unit terdekat secara path; monster beralih ke unit valid terdekat lain atau `WALL`.
+4. **Re-Eligibility After Retreat Ends**: Setelah `U` menyelesaikan `RETREAT` (`is_retreating == false`), `U` kembali menjadi kandidat target legal pada jadwal retarget normal.
+5. **Repeated Retreat Epoch Isolation**: `RETREAT` ke-2 pada unit `U` menaikkan `retreat_epoch` (`1 → 2`); monster yang hanya di-reset pada `epoch = 1` dan tidak menarget `U` pada saat `RETREAT` ke-2 **tidak** mewarisi exclusion state untuk `epoch = 2`.
+6. **Simultaneous Multi-Unit Retreat**: Dua atau lebih unit (`U1`, `U2`) menerima `RETREAT` bersamaan; masing-masing memiliki `retreat_epoch` independen dan hanya monster pengejar masing-masing unit yang di-reset dan dikecualikan dari unit terkait.
+7. **Command Interruption During Active Retreat**: Unit `U` yang masih dalam status `is_retreating == true` menerima perintah baru (`HOLD_POSITION` / `MOVE` / `ADVANCE` / `PROTECT` / `FOCUS_TARGET`); `is_retreating` segera berakhir (`false`) dan unit kembali menjadi kandidat target valid pada siklus retarget normal.
+
+---
+
+## 11. Fixed Timestep and Determinism
+
+### 11.1 Kontrak Clock Fixed Timestep (`SIM_HZ = 10`, `SIM_DT = 0.1 s`)
+- `SIM_HZ: int = 10`
+- `SIM_DT: float = 0.1`
+- Akumulator waktu di `GameCoordinator`:
+  ```text
+  if not battle_paused:
+      sim_accumulator += delta * battle_speed   # battle_speed ∈ {1.0, 2.0, 4.0}
+      sim_accumulator = minf(sim_accumulator, MAX_ACCUMULATOR_SECONDS)  # anti spiral-of-death
+      while sim_accumulator >= SIM_DT and battle_active:
+          step_simulation()     # mengeksekusi tepat 1 fixed step = 0.1 s waktu simulasi
+          sim_accumulator -= SIM_DT
+  ```
+- **Konversi Pacing Waktu Nyata (Menjaga Balance Phase 8B–8F)**:
+  - Saat ini `1 tick = 1.0 s` (`1 Hz`). Saat pindah ke `10 Hz` (`0.1 s/tick`), seluruh timer/cooldown berbasis waktu (`attack_cooldown`, `arrival_delay`, durasi efek) memakai satuan **detik simulasi** (`sim_time_elapsed += SIM_DT`), **bukan** asumsi implisit `1 tick = 1 detik`, sehingga ASPD, DPS, dan tempo kedatangan monster tetap setara dengan balance Phase 8B–8F.
+  - Kompatibilitas backward untuk test Phase 6–8 yang memanggil `step_simulation()` langsung akan diaudit eksplisit pada saat implementasi MV1 (agar tidak merusak test existing).
+
+### 11.2 Jaminan Determinisme Lintas Platform
+- **100% Pure-Domain Headless**: Seluruh modul movement, navigation, dan targeting mewarisi `RefCounted`, bebas SceneTree dan bebas async physics/navigation server.
+- **Zero Global RNG**: Semua tie-break menggunakan `RandomNumberGenerator` lokal ber-seed dari `(battle_seed, entity_id, target_selection_epoch)`.
+- **Integer Centi-WU Path Distances**: Bobot grid `100` (orthogonal) dan `141` (diagonal) mencegah drift floating-point antara Windows x64 dan Android ARM64.
+- **Speed-Agnostic Replay Parity**: Menjalankan pertempuran pada `1x`, `2x`, `4x`, atau manual stepping menghasilkan posisi WU akhir, target, kematian, Wall HP, dan reward **identik bit-per-bit** untuk jumlah fixed step yang sama.
+
+---
+
+## 12. Simulation/Presentation Separation
+
+```text
+┌──────────────────────────────────────────────────────────────────────────────┐
+│ PRESENTATION LAYER (PrototypeDebugView / Phase 9C Isometric View — MV6)      │
+│  - Reads detached GameStateSnapshot (prev_world_pos, world_pos, sim_alpha)   │
+│  - render_pos_wu = prev_world_pos.lerp(world_pos, sim_alpha)                 │
+│  - Projects render_pos_wu -> Camera B Screen Pixels (WU-to-px NOT LOCKED)    │
+│  - ZERO mutation of domain state; ZERO WU numbers shown in player UI         │
+└───────────────────────────────────────┬──────────────────────────────────────┘
+                                        │ Detached Read-Only Snapshot (≤ 512 display cap)
+┌───────────────────────────────────────┴──────────────────────────────────────┐
+│ APPLICATION LAYER (GameCoordinator / GameController)                         │
+│  - Owns fixed-step clock (SIM_HZ = 10, SIM_DT = 0.1 s) & 1x/2x/4x/Pause      │
+│  - Owns authoritative _battle_monster_entities + _battle_pending_boss_entity │
+│  - Full-population exact entity_id lookup (M4A contract preserved 100%)      │
+└───────────────────────────────────────┬──────────────────────────────────────┘
+                                        │ Fixed-Step Simulation Tick (SIM_DT = 0.1 s)
+┌───────────────────────────────────────┴──────────────────────────────────────┐
+│ DOMAIN / SIMULATION LAYER (Pure RefCounted — Zero SceneTree Dependency)      │
+│  - MV1: BattlefieldCoordinateSpace (36x28 WU), MonsterEntity kinematics      │
+│  - MV2: NavigationMap2D (36x28 grid @ 1.0 WU) + NavigationService            │
+│  - MV3: TargetSelectionService (Global Path Dist + Player>Wall + Seeded Tie) │
+│  - MV4: Retreat R4 (is_retreating + retreat_epoch + scoped target reset)     │
+│  - M3 Core Intact: Option A, Wall-only HP, Phase 8B Traits, 1x Reward        │
+└──────────────────────────────────────────────────────────────────────────────┘
+```
+
+- **Rendering Tidak Pernah Menentukan Simulasi**: FPS layar (`30 / 60 / 120 FPS`) hanya mengubah `sim_alpha = clampf(sim_accumulator / SIM_DT, 0.0, 1.0)` untuk kehalusan interpolasi visual.
+- **Pause Freeze & Instant Resolve**: Saat `battle_paused == true`, `sim_alpha` membeku (nol drift). Saat `Instant Resolve`, visual langsung snap ke `world_pos` akhir.
+
+---
+
+## 13. MV1 Implementation Specification
+
+> [!CAUTION]
+> **STATUS MV1: SPECIFICATION ONLY — WAITING FOR DEVELOPER APPROVAL.**
+> **JANGAN menulis atau mengubah file runtime mana pun sebelum developer memberikan persetujuan eksplisit atas spesifikasi MV1 di bawah ini.**
+
+### 13.1 Ruang Lingkup Eksak MV1 (In-Scope vs Explicitly Out-of-Scope)
+- **IN-SCOPE MV1**:
+  1. Fondasi koordinat **World Unit (`WU`)** & batas medan **`36.0 × 28.0 WU`** (`OUTER_FIELD` `12 WU`, `FRONT` `8 WU`, `REAR` `8 WU`, 3 kolom × `12 WU`).
+  2. Fondasi **Continuous 2D Movement** (`world_pos`, `prev_world_pos`, `velocity`, `move_speed_wu`).
+  3. **Fixed Timestep `10 Hz`** (`SIM_HZ = 10`, `SIM_DT = 0.1 s`) pada loop simulasi kontinu.
+  4. **Derived `lane`** dan **Derived `tactical_zone`** otomatis dari `world_pos` tanpa teleport di batas zona.
+  5. **Deterministic initial spawn coordinates** dalam WU di koridor `OUTER_FIELD` oleh M2 `IndividualSpawnManifest`.
+  6. Sinkronisasi anchor `world_pos_wu` untuk unit player (`PartyModel`, `DeploymentComposition`) dari `tactical_zone` mereka agar siap dikonsumsi MV2–MV3.
+- **EXPLICITLY OUT-OF-SCOPE MV1** *(Dilarang dikerjakan pada MV1)*:
+  - **TIDAK** membangun `NavigationMap2D` / `NavigationService` / pathfinding global (itu **MV2**).
+  - **TIDAK** mengubah aturan target selection ke global cross-lane path distance atau seeded tie-break (itu **MV3**).
+  - **TIDAK** mengimplementasikan Retreat R4 target reset / exclusion (itu **MV4**).
+  - **TIDAK** menjalankan optimasi flyweight / dirty snapshot M4B (itu **M4B/MV5**).
+  - **TIDAK** mengunci konversi `WU → screen pixels`, membuat sprite visual, atau mengubah layout UI 6 zona (itu **MV6 / Phase 9C**).
+
+### 13.2 Audit Kepemilikan Data (`MonsterEntity` vs Sistem Movement Terpisah)
+
+Setiap field diaudit secara ketat agar `MonsterEntity` tidak membengkak oleh logika sistem, sekaligus tidak menciptakan paralel dictionary yang rawan desync dengan M1 ownership registry:
+
+| Field / Logika | Pemilik Otoritatif | Alasan Kepemilikan (Evidence-Based) |
+| :--- | :--- | :--- |
+| `world_pos: Vector2` | **`MonsterEntity`** | State spasial inti milik individu monster (16 byte primitif `Vector2`). Menaruhnya di dictionary eksternal berisiko bocor memori/desync saat `MonsterEntity` mati, di-clone, atau di-deserialize (M1). |
+| `prev_world_pos: Vector2` | **`MonsterEntity`** | Diperlukan langsung berpasangan dengan `world_pos` untuk snapshot detached & interpolasi presentasi (8 byte; nol alokasi heap). |
+| `velocity: Vector2` | **`MonsterEntity`** | State gerak aktual per entitas (`WU/s`) pada tick berjalan; berguna untuk telemetri debug dan verifikasi stabilitas gerak `10 Hz`. |
+| `move_speed_wu: float` | **`MonsterEntity`** *(read-only static getter atau initialized dari katalog)* | Diturunkan deterministik dari tingkat kecepatan katalog Phase 8B (`move_speed_ticks` / `speed_tier`) saat konstruksi entitas, sehingga setiap entitas selalu mengetahui kecepatan dasarnya tanpa lookup tabel berulang tiap tick. |
+| `lane: String`, `tactical_zone: int`, `at_wall: bool` | **`MonsterEntity`** *(dipertahankan sebagai klasifikasi turunan)* | Menjaga 100% backward compatibility dengan M1–M4A, `GameStateSnapshot`, `counts_by_lane`, `counts_by_zone`, dan `PrototypeDebugView` 6 zona. Diperbarui oleh `sync_derived_spatial_classification()` setiap `world_pos` berubah. |
+| `approach_distance: int`, `position_in_lane: float`, `lateral_offset: float` | **`MonsterEntity`** *(legacy compatibility fields — disinkronkan turunan dari `world_pos`)* | Dipertahankan agar test M1/M2/M3/M4A existing tidak rusak; `approach_distance` diturunkan dari `world_pos.y` saat di `OUTER_FIELD` (`y < 4 → 2`, `4 <= y < 8 → 1`, `8 <= y < 12 → 0`). |
+| **Konstanta Medan `36 × 28 WU`, `derive_lane()`, `derive_tactical_zone()`, `clamp_world_pos()`, `speed_ticks_to_wu()`, `zone_center_wu()`, Pure Kinematic Integrator** | **Modul Domain Baru Terpisah**: `scripts/domain/movement/battlefield_coordinate_space.gd` (`RefCounted`, static/pure functions) | Aturan geometri medan dan rumus integrasi adalah aturan dunia (*world rules*), bukan state milik satu monster. Memisahkannya menjaga `MonsterEntity` tetap ramping, mudah diuji terisolasi, dan menjadi single source of truth bagi MV1, MV2, MV3, dan MV6. |
+| `world_pos_wu: Vector2` (Unit Player) | **`PartyModel` & `DeploymentComposition`** *(disinkronkan saat `set_tactical_zone` / `set_zone`)* | Menyiapkan koordinat WU otoritatif bagi defender tanpa mengubah perilaku command Phase 6D pada MV1. |
+| `sim_accumulator: float`, `sim_time_elapsed: float`, `SIM_HZ = 10`, `SIM_DT = 0.1` | **`GameCoordinator`** *(+ penyesuaian jadwal timer `GameController`)* | Clock battle adalah tanggung jawab application coordinator (`step_simulation()`), bukan tanggung jawab domain entity. |
+
+> [!NOTE]
+> **Field yang SENGAJA TIDAK ditambahkan di MV1**: `target_selection_epoch`, `excluded_retreat_target_id`, `excluded_retreat_epoch`, dan referensi path/waypoint **tidak ditambahkan** pada MV1 karena baru digunakan pada MV3 dan MV4 (prinsip *no scope creep*).
+
+### 13.3 Kandidat File yang Akan Disentuh pada MV1 *(BELUM DIMODIFIKASI)*
+1. **Baru**: `scripts/domain/movement/battlefield_coordinate_space.gd` — definisi batas `36 × 28 WU`, konstanta `SIM_HZ = 10` / `SIM_DT = 0.1`, pemetaan `speed → move_speed_wu`, `derive_lane()`, `derive_tactical_zone()`, `clamp_world_pos()`, `zone_center_wu()`, dan helper integrasi kinematik murni.
+2. **Modifikasi Terbatas**: `scripts/domain/model/monster_entity.gd` — menambah `world_pos`, `prev_world_pos`, `velocity`, `move_speed_wu`, `arrival_delay_seconds`, method `set_world_position_wu()` / `sync_derived_spatial_classification()`, serta dukungan opsional backward-compatible pada `to_dictionary()` / `from_dictionary_validated()` dan `clone()`.
+3. **Modifikasi Terbatas**: `scripts/domain/model/individual_spawn_manifest.gd` — menghitung koordinat spawn deterministik `world_pos` dalam `OUTER_FIELD` (`y ∈ [0.0, 12.0)`, `x` di dalam rentang kolom lane awal) menggunakan `_make_local_rng()` yang sudah ada, sekaligus mengisi `prev_world_pos = world_pos`.
+4. **Modifikasi Terbatas**: `scripts/domain/model/party_model.gd` & `scripts/domain/model/deployment_composition.gd` — menambah `world_pos_wu: Vector2` yang otomatis tersinkron ke `zone_center_wu(tactical_zone)`.
+5. **Modifikasi Terbatas**: `scripts/simulation/combat_engine.gd` — mengganti lompatan zona diskret pada jalur individual M3 menjadi langkah gerak kontinu `SIM_DT = 0.1 s` (tetap mempertahankan aturan targeting lane saat ini hingga MV3, serta mempertahankan seluruh combat/Option A/Wall-only HP/trait/reward).
+6. **Modifikasi Terbatas**: `scripts/application/coordinators/game_coordinator.gd` & `scripts/presentation/controllers/game_controller.gd` — menambahkan konstanta `SIM_HZ = 10` / `SIM_DT = 0.1`, akumulator fixed timestep, dan `sim_alpha` pada snapshot tanpa memecahkan kontrak `step_simulation()` existing.
+7. **Modifikasi Terbatas**: `scripts/domain/state/game_state_snapshot.gd` — menambah field internal detached `sim_alpha`, `world_pos_x`, `world_pos_y`, `prev_world_pos_x`, `prev_world_pos_y` pada record `monster_entities_data` (tetap batas `≤ 512`, tetap **tidak** ditampilkan sebagai angka WU di UI player).
+8. **Test Baru**: `tests/test_mv1_wu_continuous_movement.gd`.
+
+### 13.4 State Transitions & Update Order dalam Fixed Timestep (`SIM_DT = 0.1 s`)
+
+**State Transition `MonsterEntity` pada MV1**:
+```text
+PENDING_BOSS ──(remaining_threat <= 50% initial TB)──► ACTIVE (y dalam OUTER_FIELD)
+QUEUED       ──(arrival_delay_seconds <= 0.0)────────► MOVE_ADVANCING (OUTER_FIELD, tz=0)
+MOVE_ADVANCING ──(melintas y=12.0 kontinu)───────────► MOVE_ADVANCING (FRONT, tz=1..3)
+MOVE_ADVANCING ──(kontak defender / jarak serang)────► MOVE_HOLDING / COMBAT_ENGAGED
+MOVE_ADVANCING ──(melintas y=20.0 kontinu)───────────► MOVE_ADVANCING (REAR, tz=4..6)
+MOVE_ADVANCING ──(mencapai y=28.0 - attack_range_wu)─► MOVE_AT_WALL / COMBAT_ATTACKING_WALL
+ANY ALIVE      ──(current_hp <= 0 & no resurrect)────► DEAD (reward_settled 1x)
+```
+
+**Urutan Update Deterministik per Fixed Tick (`SIM_DT = 0.1 s`)**:
+1. **Snapshot Posisi Sebelumnya**: Untuk semua monster hidup, set `prev_world_pos = world_pos`.
+2. **Arrival Queue Countdown**: Untuk monster `QUEUED`, kurangi `arrival_delay_seconds = maxf(0.0, arrival_delay_seconds - SIM_DT)`. Jika `<= 0.0`, transisi ke `MOVE_ADVANCING`.
+3. **Target Resolution (MV1 Parity)**: Pertahankan evaluasi target eksisting sementara (belum diubah ke global path-distance sampai MV3).
+4. **Continuous Movement Integration**:
+   - Jika tidak ter-engage dan belum di jarak serang Wall: hitung `dir` menuju tujuan, `step = minf(move_speed_wu * SIM_DT, dist_to_stop)`, perbarui `world_pos`, clamp ke `[0.0, 36.0] × [0.0, 28.0]`, perbarui `velocity`, dan panggil `sync_derived_spatial_classification()` (`lane`, `tactical_zone`, `at_wall`).
+5. **Combat & Trait Resolution**: Jalankan cooldown serangan berbasis `SIM_DT` (`attack_cooldown -= SIM_DT`), Option A single-target damage, Wall-only damage capped ke `wall_hp_before`, Blood Drain, Resurrection, Phase 2, dan Aura.
+6. **Delayed Boss Trigger Check**: Cek `remaining_regular_threat <= 50% * initial_regular_tb`; jika terpenuhi, aktifkan `pending_boss_entity` pada posisi spawn WU deterministik di `OUTER_FIELD` (bukan teleport ke tengah Wall).
+7. **Victory / Game Over Resolution**: `wall_hp <= 0` selalu mengalahkan `VICTORY` pada tick yang sama.
+8. **Snapshot Refresh**: Perbarui detached snapshot (`≤ 512` display cap + full-population summary).
+
+### 13.5 Deterministic Spawn Initialization & Zone Derivation (MV1)
+- Pada `IndividualSpawnManifest`:
+  - Untuk setiap entitas reguler pada `lane_id` awal (`LEFT: [0.5, 11.5]`, `CENTER: [12.5, 23.5]`, `RIGHT: [24.5, 35.5]` — margin `0.5 WU` dari tepi kolom awal):
+    - `spawn_x = snappedf(pos_rng.randf_range(col_min_x, col_max_x), 0.01)`
+    - `spawn_y = snappedf(pos_rng.randf_range(0.5, 11.5), 0.01)` *(selalu di dalam `OUTER_FIELD`, `tactical_zone == 0`)*
+  - `ent.set_world_position_wu(Vector2(spawn_x, spawn_y), true)` *(sekaligus menyetel `prev_world_pos = world_pos` dan menyinkronkan `lane`/`tactical_zone`/`approach_distance`)*.
+  - Untuk Boss (`Dullahan`): spawn deterministik di `OUTER_FIELD` pada kolom `boss_lane` (`spawn_y = 2.0 WU` atau deterministik dalam `[0.5, 4.0]`) saat threshold `≤ 50%` terpenuhi.
+- Seed yang sama selalu menghasilkan himpunan koordinat `(x, y)` identik hingga perseratusan WU (`0.01 WU`).
+
+### 13.6 MV1 Test Specification (`tests/test_mv1_wu_continuous_movement.gd`)
+1. **Coordinate Bounds & Clamping**: Uji batas `36 × 28 WU`, tepi `0.0`, `36.0`, `28.0`, dan penolakan koordinat `NaN`/`INF`.
+2. **Derived Lane & Zone Classification**: Uji seluruh batas `x ∈ {0, 11.99, 12.0, 23.99, 24.0, 36.0}` dan `y ∈ {0, 11.99, 12.0, 19.99, 20.0, 28.0}` → tepat menghasilkan `0..6` dan `LEFT/CENTER/RIGHT`.
+3. **Continuous Movement Without Zone Teleport**: Uji monster berjalan dari `OUTER_FIELD` (`y = 2.0`) hingga Wall (`y = 28.0`) pada `SIM_DT = 0.1 s`; verifikasi setiap tick `delta_pos <= move_speed_wu * 0.1 + 1e-5` dan `tactical_zone` berubah mulus `0 → Front → Rear` tanpa lompatan koordinat.
+4. **10 Hz Stability & Anti-Tunneling**: Uji semua 5 tier kecepatan (`1.2` hingga `3.6 WU/s`); verifikasi tidak ada monster melewati `y > 28.0` atau melompati zona.
+5. **Deterministic Spawn Parity**: Dua run `IndividualSpawnManifest` dengan seed sama menghasilkan `world_pos` bit-identical untuk seluruh entitas Wave 1, Wave 10, dan Wave 99 (`3.700` entitas).
+6. **Speed Multiplier Parity (`1x / 2x / 4x`)**: Jalankan `advance_simulation_time()` dengan variasi chunk `delta` berbeda yang berjumlah sama → posisi WU akhir, HP, dan Wall HP 100% identik.
+7. **M1–M4A Protection & Backward Compatibility**:
+   - M1 ownership registry (`36/36`), `to_dictionary()`/`from_dictionary_validated()`, static getter immutability tetap PASS.
+   - M2 manifest validator (`15/15`) tetap PASS.
+   - M3 individual combat, Option A, Wall-only HP, delayed Boss, reward 1× (`38/38`) tetap PASS.
+   - M4A detached snapshot, batas `512`, full-population exact `entity_id` targeting, 6 zona taktis, zero WU di label player UI (`20/20`) tetap PASS.
+   - Full Regression `44/44` suites + Smoke Playtest (`0 FAILED`, `0 LEAKS`).
+
+### 13.7 Rollback Boundary, Acceptance Criteria & Difficulty Estimate
+- **Rollback Boundary**: Seluruh perubahan MV1 diisolasi dalam **1 commit atomik MV1** (tanpa menyentuh save/load, ekonomi, aset visual, atau scene final) sehingga dapat di-revert bersih ke baseline M4A (`9627e4f`).
+- **Acceptance Criteria MV1**:
+  1. Seluruh 7 kelompok test di `tests/test_mv1_wu_continuous_movement.gd` PASS (`0 FAILED`, `0 LEAKS`).
+  2. Seluruh kriteria stabilitas `10 Hz` (§6.4 #5) terpenuhi.
+  3. Seluruh kontrak M1–M4A, Wall-only HP, Option A, dan Phase 1–8 regression + Smoke Playtest tetap PASS (`0 FAILED`, `0 LEAKS`).
+  4. Manual verification di Godot Editor memastikan 6 zona pada Debug UI memperlihatkan transisi kontinu tanpa teleport, tanpa angka WU di UI player normal, dan tanpa regresi pause/`1x`/`2x`/`4x`.
+- **Estimasi Kesulitan MV1**: **`5 / 10`** *(risiko utama ada pada menjaga paritas pacing `10 Hz` vs asumsi `1 Hz` pada sebagian test Phase 6/8 lama)*.
+
+---
+
+## 14. MV1–MV6 Staging and Dependencies
+
+### 14.1 Urutan Resmi (`S1` — LOCKED 15 December 2026)
+
+| Tahap | Nama & Ruang Lingkup Inti | Prasyarat Wajib | Batas Scope Keras | Estimasi Kesulitan |
+| :---: | :--- | :--- | :--- | :---: |
+| **MV1** | **WU Coordinate & Continuous 2D Movement Foundation (`36×28 WU`, `10 Hz`)** | Approval developer atas Dokumen ini & Spesifikasi MV1 | **TIDAK** membuat pathfinding global, **TIDAK** mengubah targeting ke global, **TIDAK** membuat R4 Retreat | `5 / 10` |
+| **MV2** | **Pure-Domain Navigation & Pathfinding Service (`NavigationMap2D`, `NavigationService`, Reverse Flow Fields `36×28 @ 1.0 WU` + Benchmark Skala 3.700)** | MV1 `Automated PASS` + `Manual PASS` + `Developer Approved` | Standalone pure-domain + benchmark `10 Hz` vs `20 Hz` & `1.0 WU` vs `0.5 WU`; belum mengubah aturan targeting di `CombatEngine` | `7 / 10` |
+| **MV3** | **Global Path-Distance Target Selection & Seeded Tie-Break (`Player > Wall` dalam `0.05 WU`, No Aggro Limit, Retention)** | MV1 + MV2 `Developer Approved` + persetujuan rekonsiliasi test fixed-lane lama (§17.1 #10) | Mengganti targeting lane-locked di `CombatEngine` ke global path distance + seeded tie-break; Option A & Wall-only HP utuh | `7 / 10` |
+| **MV4** | **Retreat Disengagement `R4` (`State-Based Retreat Exclusion + retreat_epoch`)** | MV3 `Developer Approved` + keputusan developer atas definisi *"Retreat selesai"* (§17.1 #1) | Mengimplementasikan reset target scoped, `is_retreating` + `retreat_epoch`, dan seluruh 7 skenario test §10.3 | `5 / 10` |
+| **M4B / MV5** | **Late-Game Scaling & Allocation Optimization pada Engine Movement Final** | MV4 `Developer Approved` + fresh reproducible pre-M4B baseline pada engine movement final | Flyweight static metadata, partisi `active/queued/dead`, staggered retarget scheduling, dirty-section snapshot, benchmark `100..3.700` | `7 / 10` |
+| **M4C** | **Legacy Compatibility Audit & Safe Cleanup** | M4B/MV5 `Developer Approved` | Hanya pembersihan Kategori D (lazy on-demand `enemy_groups_data` adapter); Kategori E (`EnemyGroup` dll.) tetap utuh | `4 / 10` |
+| **M5** | **Real-Device Runtime Profiling & Visual Integration Readiness** | M4C `Developer Approved` | Profiling nyata pada **Laptop 4 GB RAM (Celeron/Pentium)** & **Android** (`100..3.700` monster) | `6 / 10` |
+| **MV6** | **Visual Sprite Movement & Frame-Rate Interpolation (`WU → Camera B Pixels`)** | M5 `Developer Approved` + gerbang visual **Phase 9C** dibuka developer | Layer presentasi murni (`prev_world_pos.lerp(world_pos, alpha)`); **Phase 9C tetap LOCKED** hingga saat itu | `6 / 10` |
+
+### 14.2 Pemisahan 4 Status Verifikasi (Wajib Diterapkan di Semua Laporan)
+Agar tidak pernah terjadi kerancuan status progres, setiap tahap dibedakan tegas dalam 4 status terpisah:
+1. **`Design Document Approved`**: Dokumen spesifikasi & keputusan arsitektur telah disetujui developer *(belum ada kode yang ditulis)*.
+2. **`Implementation Not Approved`**: Kode telah ditulis atau sedang dalam review, **belum** mendapat persetujuan penutupan dari developer.
+3. **`Automated Tests Passed`**: Suite unit/integration/regression Godot headless telah dijalankan nyata dan lulus (`0 FAILED`, `0 LEAKS`).
+4. **`Manual Godot Verification Passed`**: Developer telah memverifikasi secara langsung di Godot Editor dan memberikan persetujuan resmi (`Developer Approved`).
+
+*(Status **M1, M2, M3, dan M4A** tetap **`Developer Approved`** dan tidak berubah. **Phase 9C** tetap **`LOCKED / NOT STARTED`**.)*
+
+---
+
+## 15. M4B Sequencing
+
+- **Keputusan Resmi (`APPROVED BY DEVELOPER — 15 DECEMBER 2026`)**: **`S1 — MV1 → MV2 → MV3 → MV4 → M4B/MV5 → M4C → M5 → MV6`**.
+- *(Opsi `S2` M4B-Lite sebelum MV1 dinyatakan **`REJECTED / SUPERSEDED BY S1`**.)*
+- **Justifikasi Teknis S1**:
+  1. Optimasi spatial partitioning lama (`zone_buckets[1..6]` per-lane) dan cache `lane_target_front`/`lane_target_rear` di `CombatEngine` akan segera dihapus saat gerak 2D bebas dan global path-distance targeting masuk di MV1–MV3. Mengoptimasinya lebih dulu merupakan pemborosan kerja (*throwaway optimization*).
+  2. Fresh reproducible baseline sebelum M4B harus diukur pada **engine movement & pathfinding final** (MV4) agar dampak optimasi M4B benar-benar mencerminkan biaya riil di Wave 99 (`3.700` monster).
+- **Analisis Optimasi Independen M4B *(Dokumentatif Saja — DILARANG Diimplementasikan Sekarang)***:
+  - Komponen independen seperti *shared immutable static profile flyweight* (`monster_entity.gd`, proyeksi penghematan ~22–28 MB RAM Wave 99), partisi `active / queued / dead`, dan *dirty-section snapshot* tetap dicatat sebagai bahan kerja **M4B/MV5** (bukan dikerjakan sekarang).
+
+---
+
+## 16. Performance Assumptions and Benchmark Requirements
+
+### 16.1 Batas Klaim Jujur (Fakta Terukur vs Asumsi Teoritis)
+- **Fakta Terukur Historis (Desktop Headless ONLY — BUKAN Engine Movement Baru)**:
+  - Rekam jejak M3 (`tests/test_m3_individual_combat_integration.gd::_test_22`, Godot v4.7.2 Windows, single-run 5-tick avg pada loop diskret lama): Wave 100 (`2.467` entitas) = `46.11–47.63 ms/tick`, delta static RAM `18.77 MB`; Wave 99 (`3.700` entitas) = `110.16–115.16 ms/tick`, delta static RAM `37.50 MB`.
+- **Asumsi Teoritis yang BELUM Diukur (Wajib Di-Benchmark di MV2 & M4B/MV5)**:
+  - Biaya milidetik aktual build 1× reverse Dijkstra field (`1.008` sel vs `4.032` sel) di GDScript 4.
+  - Biaya milidetik aktual iterasi 3.700 monster kontinu + lookup flow field pada `10 Hz` vs eksperimen pembanding `20 Hz`.
+  - Penghematan RAM aktual dari flyweight static metadata pada `M4B/MV5`.
+  - **Belum ada bukti performa nyata** pada Laptop 4 GB RAM (Intel Celeron/Pentium) maupun perangkat Android low-end — keduanya **wajib** diverifikasi pada gerbang **M5**.
+
+### 16.2 Matriks Benchmark Wajib (MV2, M4B/MV5, M5)
+
+| Skenario Populasi | Jumlah Entitas | Metrik Wajib | Tahap & Lingkungan |
+| :--- | :---: | :--- | :--- |
+| Tier 1–4 Stress | `100 / 300 / 500 / 1.000` | Field rebuild ms, Movement tick avg & p99 ms, Target eval ms, Static RAM delta (MB), Leaks | MV2 & M4B/MV5 (Desktop Headless) → M5 (4 GB Laptop + Android) |
+| Wave 100 (Skeleton + Dullahan) | `2.467` | Sama + perbandingan `1.0 WU` vs `0.5 WU` & eksperimen `10 Hz` vs `20 Hz` (MV2) | MV2 & M4B/MV5 (Desktop Headless) → M5 (4 GB Laptop + Android) |
+| Wave 99 (Goblin Worst-Case) | `3.700` | Sama + mass retarget spike (`RETREAT` / unit mati) + snapshot ms | MV2 & M4B/MV5 (Desktop Headless) → M5 (4 GB Laptop + Android) |
+
+---
+
+## 17. Risks and Unresolved Decisions
+
+Keputusan terbuka di bawah dipisahkan secara tegas antara **Keputusan Gameplay (`REQUIRES DEVELOPER APPROVAL`)** dan **Keputusan Implementasi Teknis** agar tidak ada aturan gameplay baru yang diciptakan secara diam-diam.
+
+### 17.1 Keputusan Gameplay yang Masih Terbuka — `REQUIRES DEVELOPER APPROVAL`
+
+| # | Topik Audit | Pertanyaan Gameplay Terbuka | Kandidat / Rekomendasi | Gerbang Wajib Sebelum |
+| :-: | :--- | :--- | :--- | :---: |
+| **1** | **Kondisi Pasti Unit Selesai `RETREAT`** *(Hasil Audit §10.2)* | Kode saat ini memindahkan unit instan dan **tidak pernah otomatis mengakhiri** `tactical_intent = "RETREAT"`. Kapan `unit.is_retreating` berubah menjadi `false`? Dan apakah `RETREAT` boleh dipanggil ulang bila unit sudah berada di `REAR` row? | **Kandidat A (Direkomendasikan)**: Unit bergerak kontinu mundur ke anchor `REAR` row; `is_retreating` berakhir otomatis saat tiba (`<= ARRIVAL_EPS_WU`) atau saat menerima perintah baru; `RETREAT` ditolak jika sudah di posisi mundur paling belakang. **Kandidat B**: Hanya berakhir saat player memberi perintah baru. | **MV4** |
+| **2** | **Penanganan Target Mati / Tidak Valid** | Saat target unit player mati di tengah tick atau hilang, apakah monster langsung mengevaluasi ulang target pada tick yang sama (`0.1 s`) atau menunggu siklus periodic re-check? | **Rekomendasi**: Segera evaluasi ulang pada tick yang sama (invalidation event langsung), sehingga tidak ada jeda diam canggung setelah membunuh defender. | **MV3** |
+| **3** | **Penanganan Path Sementara Tidak Tersedia (`INF`)** | Jika obstacle (statis/dinamis) memblokir seluruh jalur menuju seorang unit player (atau ekstremnya menuju seluruh Wall), apa perilaku monster? | **Rekomendasi**: Jika hanya unit player yang terblokir → abaikan unit tersebut & pilih kandidat/Wall terjangkau berikutnya. Jika seluruh Wall terblokir (seharusnya dicegah validator peta) → monster berhenti di sel terjangkau terdekat (`MOVE_HOLDING`) tanpa crash/loop tak hingga. | **MV2 / MV3** |
+| **4** | **Dynamic Obstacles** | Apakah Phase 9B memerlukan rintangan dinamis saat battle (mis. barikade hancur/pasang di tengah battle), atau cukup obstacle statis per peta terlebih dahulu? | **Rekomendasi**: Dukung hook `map_revision` + bitmask overlay di desain MV2, tetapi **tidak menambahkan mekanik gameplay barikade baru** di Phase 9B (menjaga *no scope creep*). | **MV2** |
+| **5** | **Wall sebagai Multi-Cell Navigation Goal** | Konfirmasi bahwa seluruh garis selatan `y = 28.0 WU`, `x ∈ [0.0, 36.0]` adalah multi-cell goal Wall sehingga monster menyerang titik Wall terdekat di jalurnya (bukan semuanya mengerumuni 1 titik tengah). | **Rekomendasi**: Ya — seluruh segmen selatan `y = 28.0 WU` adalah Wall goal agar selaras dengan desain Wall-only HP dan mencegah penumpukan 3.700 monster di 1 titik. | **MV1 / MV2** |
+| **6** | **Target Retention Saat Path Berubah** | Ketika monster sudah mengejar Unit A, lalu Unit B muncul/berpindah lebih dekat: seberapa jauh lebih dekat (`RETARGET_HYSTERESIS_WU`, kandidat `0.25 WU`) dan seberapa sering (`N = 5` tick = `0.5 s`) monster boleh beralih ke Unit B? | **Rekomendasi**: Tetap pertahankan target lama kecuali kandidat baru lebih dekat melampaui hysteresis (`0.25 WU`) pada jadwal re-check berkala (`0.5 s`), atau saat target lama invalid/Retreat. | **MV3** |
+| **7** | **Collision & Overlap Antar Monster** | Apakah monster diperbolehkan saling tumpang-tindih posisi (soft overlap) pada simulasi gameplay demi performa 3.700 entitas (tanpa solid body collision / RVO), dengan variasi posisi dari spawn spread & segmen Wall? | **Rekomendasi**: Ya — zero hard monster-vs-monster collision/RVO pada simulasi gameplay; evaluasi kepadatan visual dilakukan di M5. | **MV1 / MV2** |
+| **8** | **Ground vs Air Navigation (`Bat` / `Bloodwing Bat`)** | Konfirmasi bahwa `MOVEMENT_AIR` terbang lurus melintasi rintangan tanah (Euclidean path distance di lapisan udara) namun tetap dapat menarget & menyerang unit player darat maupun Wall sesuai aturan global path distance. | **Rekomendasi**: Ya — selaras dengan metadata `MOVEMENT_AIR` Phase 8B tanpa menambah mekanik anti-air baru di luar scope Phase 8. | **MV2 / MV3** |
+| **9** | **Batas Medan & Spawn di `OUTER_FIELD`** | Konfirmasi apakah monster yang masih `QUEUED` (`arrival_delay_seconds > 0`) berada di dalam `OUTER_FIELD` (`y ∈ [0.5, 11.5]`) namun belum aktif/bergerak hingga delay habis, atau diparkir di luar batas utara (`y < 0`) lalu masuk ke `y = 0` saat aktif. | **Rekomendasi**: Koordinat awal di dalam tepi utara `OUTER_FIELD` (`y ∈ [0.5, 4.0]` atau `[0.5, 11.5]`), status `QUEUED` tidak bergerak & tidak dapat ditarget sampai delay habis (konsisten penuh dengan kontrak M2/M4A `tactical_zone == 0`). | **MV1** |
+| **10** | **Rekonsiliasi Test Fixed-Lane Lama (`Phase 6E / 8B / M3`)** | Beberapa test existing secara eksplisit menguji aturan lama (*"monster tidak boleh pindah lane"*). Konfirmasi bahwa saat **MV3** dimulai, assertion fixed-lane pada test terkait direkonsiliasi ke aturan baru tanpa melemahkan Option A, Wall-only HP, atau reward 1×. | **Rekomendasi**: Ya — daftar eksak test yang terdampak diaudit dan dilaporkan transparan sebelum eksekusi MV3. | **MV3** |
+
+### 17.2 Keputusan Implementasi Teknis (Non-Gameplay / Kalibrasi Data-Driven)
+
+| # | Parameter Teknis | Nilai Kandidat Awal | Cara Validasi |
+| :-: | :--- | :--- | :--- |
+| **T1** | `CELL_SIZE_WU` Grid Navigasi | `1.0 WU/sel` (`36 × 28 = 1.008` sel) | Di-benchmark vs `0.5 WU/sel` (`72 × 56`) di MV2 |
+| **T2** | Pemetaan `move_speed_wu` (`1.2–3.6 WU/s`) | Tabel §6.1 (data-driven) | Diverifikasi pacing tempuh Approach → Wall di MV1 |
+| **T3** | Threshold Dirty Rebuild Flow Field Target Player | `>= 0.5 WU` perpindahan target | Diukur rasio cache hit & CPU rebuild di MV2 |
+| **T4** | Interval Staggered Periodic Retarget | `N = 5` sim tick (`0.5 s`) | Diukur trade-off responsivitas vs CPU di MV3 / M4B |
+| **T5** | Konversi `WU → Screen Pixels` & Ukuran Sprite | **Belum dikunci** (`32×32` vs `48×48`; Boss `64×64` vs `96×96`) | Divalidasi pada gerbang visual MV6 / Phase 9C |
+
+---
+
+## 18. Acceptance Criteria
+
+Arsitektur Movement, Navigation, Pathfinding & Target Selection baru hanya dinyatakan **PASS** secara menyeluruh apabila seluruh kriteria berikut terpenuhi:
+1. Seluruh koordinat, jarak, kecepatan, dan jangkauan simulasi menggunakan **World Unit (`WU`)** di ruang **`36.0 × 28.0 WU`**; tidak ada angka WU yang ditampilkan kepada pemain di UI normal; simulasi 100% independen dari piksel dan resolusi layar.
+2. Simulasi berjalan pada fixed timestep **`SIM_HZ = 10` (`SIM_DT = 0.1 s`)** yang deterministik (replay parity identik pada `1x`, `2x`, `4x`, dan headless stepping) dan lolos seluruh pengujian anti-tunneling & stabilitas §6.4.
+3. Monster bergerak 2D kontinu melintasi seluruh 6 zona taktis dan `OUTER_FIELD` tanpa teleport batas zona; `lane` dan `tactical_zone` terbarui otomatis sebagai klasifikasi turunan akurat.
+4. Pemilihan target mengevaluasi seluruh Soldier/Hero hidup terjangkau lintas zona terhadap Wall berdasarkan **traversable path distance** (tanpa batas jarak aggro); unit player menang terhadap Wall dalam toleransi **`0.05 WU`**; seri antar unit player dipilih secara **seeded deterministic random** tanpa per-tick reroll.
+5. `RETREAT` menerapkan **`R4 — State-Based Retreat Exclusion + retreat_epoch`** dan meloloskan seluruh 7 skenario pengujian §10.3.
+6. Seluruh kontrak M1–M4A tetap 100% terjaga (`MonsterEntity` individual, Option A, Wall-only HP, batas tampilan 512 + full-population exact `entity_id` lookup, 6 zona taktis tanpa kartu Gate/Fortress, hidden-tab gating, reward 1×/kematian).
+7. Benchmark otomatis pada `100 / 300 / 500 / 1.000 / 2.467 / 3.700` monster individual lolos tanpa degradasi tak terkendali (`0 LEAKS`), dan performa nyata pada **Laptop 4 GB RAM (Celeron/Pentium)** serta **Android** terverifikasi di gerbang **M5**.
+8. Seluruh regression suite Phase 1–8 + M1–M4A + MV1–MV5 + Smoke Playtest lulus (`0 FAILED`, `0 LEAKS`).
+
+---
+
+## 19. Developer Approval Gates
+
+| Gerbang | Status Saat Ini | Syarat untuk Berlanjut |
+| :--- | :--- | :--- |
+| **Phase 9A — Visual Foundation & Camera B** | **`APPROVED`** | Selesai & dikunci. |
+| **Phase 9B — M1, M2, M3** | **`DEVELOPER APPROVED`** (`dfce87e`) | Selesai & dikunci; tidak boleh ditulis ulang. |
+| **Phase 9B — M4A (Snapshot & Debug UI)** | **`DEVELOPER APPROVED / CLOSED`** (`9627e4f`) | Selesai & dikunci (Manual Godot Verification PASS). |
+| **Movement Architecture Decisions (§2.1–§2.6)** | **`APPROVED BY DEVELOPER — 15 DECEMBER 2026`** | Free 2D WU, `R4`, `S1`, `10 Hz`, Player > Wall (`0.05 WU`), `36 × 28 WU` terkunci. |
+| **MV1 Implementation Specification (§13)** | **`WAITING FOR DEVELOPER APPROVAL`** | **HARD GATE**: Developer harus menyetujui §13 + pertanyaan MV1 (§17.1 #5, #7, #9) secara eksplisit sebelum 1 baris kode MV1 ditulis. |
+| **MV2 (Navigation Service)** | **`LOCKED / NOT STARTED`** | Membutuhkan MV1 `Developer Approved` + keputusan §17.1 #3, #4, #8. |
+| **MV3 (Global Path Targeting & Tie-Break)** | **`LOCKED / NOT STARTED`** | Membutuhkan MV2 `Developer Approved` + keputusan §17.1 #2, #6, #10. |
+| **MV4 (Retreat R4)** | **`LOCKED / NOT STARTED`** | Membutuhkan MV3 `Developer Approved` + keputusan §17.1 #1 (definisi *Retreat selesai*). |
+| **M4B/MV5 (Late-Game Scaling)** | **`PLANNING / NOT STARTED`** | Membutuhkan MV4 `Developer Approved` + fresh pre-M4B baseline. |
+| **M4C (Legacy Safe Cleanup)** | **`NOT STARTED`** | Membutuhkan M4B/MV5 `Developer Approved`. |
+| **M5 (Real Device Profiling)** | **`NOT STARTED`** | Membutuhkan M4C `Developer Approved` + uji nyata Laptop 4 GB & Android. |
+| **MV6 & Phase 9C+ (Visual Integration)** | **`LOCKED / NOT STARTED`** | Membutuhkan M5 `Developer Approved` + pembukaan resmi Phase 9C oleh developer. |

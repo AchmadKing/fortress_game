@@ -318,9 +318,9 @@ Setiap entitas dihitung dari `zone_center_world + sub_slot_offset` (piksel *Proj
 | **Enemy — Boss (`Dullahan`)** | Eksklusif pada `boss_lane` otoritatif | `(0, -10)` | **Boss Center Reservation** hanya pada zona di lane tempat Boss berada (`LEFT`, `CENTER`, atau `RIGHT`); entitas pengiring individual di zona tersebut bergeser ke sayap koridor `|dx| ∈ [24, 52] px`. |
 | **Enemy — Air (`Bat`, `Bloodwing` Individual)** | Ground Shadow / Sprite Visual | Shadow di `(entity_world_x, entity_world_y)`, Sprite di `(entity_world_x, entity_world_y - 14)` | Setiap entitas udara memiliki bayangan tanah terkunci di koordinat kaki logisnya agar identitas lane & zona tidak ambigu. |
 
-### 7.4 Enemy Movement Presentation (`NORTH → SOUTH`) *(Sebagian Superseded oleh [plans/PHASE_9B_MOVEMENT_ARCHITECTURE.md](file:///d:/fortress_game/plans/PHASE_9B_MOVEMENT_ARCHITECTURE.md))*
+### 7.4 Enemy Movement Presentation (`NORTH → SOUTH`) *(Sebagian Superseded oleh [PHASE_9B_MOVEMENT_ARCHITECTURE.md](PHASE_9B_MOVEMENT_ARCHITECTURE.md))*
 > [!NOTE]
-> **Pembaruan Arah Pergerakan (Superseded Notice)**: Asumsi lama pada bagian ini bahwa monster terkunci pada lane asal (*"tidak pernah memotong lane"*) dan melompat antar titik zona diskret telah **digantikan** oleh rancangan **Free 2D Continuous Movement (WU) + Pathfinding + Frame-Rate Interpolation** pada [plans/PHASE_9B_MOVEMENT_ARCHITECTURE.md](file:///d:/fortress_game/plans/PHASE_9B_MOVEMENT_ARCHITECTURE.md). Tata letak 6 zona, `OUTER_FIELD`, Camera B, dan Wall-only HP tetap berlaku penuh.
+> **Pembaruan Arah Pergerakan (Superseded Notice)**: Asumsi lama pada bagian ini bahwa monster terkunci pada lane asal (*"tidak pernah memotong lane"*) dan melompat antar titik zona diskret telah **digantikan** oleh keputusan resmi (**APPROVED 15 December 2026**) **Free 2D Continuous Movement (`36 × 28 WU`, `10 Hz`) + Pathfinding + Frame-Rate Interpolation** pada [PHASE_9B_MOVEMENT_ARCHITECTURE.md](PHASE_9B_MOVEMENT_ARCHITECTURE.md). Tata letak 6 zona, `OUTER_FIELD`, Camera B, dan Wall-only HP tetap berlaku penuh.
 
 - **Historical M3–M4A Baseline (Discrete Lane Presentation)**: Setiap **entitas monster individual (`MonsterEntity`)** saat ini menyimpan `lane`, `arrival_delay_ticks`, `approach_distance` / `position_in_lane`, `tactical_zone`, `movement_state`, dan `at_wall` pada lane otoritatifnya (`LEFT`, `CENTER`, atau `RIGHT`):
   1. `tactical_zone == 0` (`OUTER_FIELD`):
@@ -540,9 +540,9 @@ Contoh konseptual (100 Goblin pada sebuah wave/lane):
 ```
 - **Optimasi Penyimpanan & Inisialisasi yang Diizinkan**: `WaveGenerator` diperbolehkan menyimpan jadwal spawn secara ringkas (*compact spawn schedule / lazy instantiation* + *object pooling*) agar RAM tetap hemat pada Wave 99 (`3.700` entitas), **selama setiap monster yang diinisialisasi ke dalam simulasi memiliki Unique ID dan state gameplay individual yang utuh**.
 
-#### B. Aturan Target Combat Individual *(Catatan: Aturan #1 & #2 tentang fixed-lane telah **SUPERSEDED** oleh Free 2D Movement & Global Path-Distance Targeting di [plans/PHASE_9B_MOVEMENT_ARCHITECTURE.md](file:///d:/fortress_game/plans/PHASE_9B_MOVEMENT_ARCHITECTURE.md); aturan #3–#7 tetap berlaku penuh)*
-1. **Pergerakan Individual per Lane *(Superseded — lihat `PHASE_9B_MOVEMENT_ARCHITECTURE.md` §2.2 & §5–§6)***: Pada baseline M3–M4A, monster bergerak `NORTH → SOUTH` terkunci di lane masing-masing. Pada rancangan target baru, monster bergerak 2D bebas berbasis World Unit (`WU`) lintas 6 zona tanpa terkunci lane.
-2. **Targeting Otoritatif Individual *(Superseded — lihat `PHASE_9B_MOVEMENT_ARCHITECTURE.md` §2.3 & §7–§9)***: Pada baseline M3–M4A, monster mencari defender terdekat pada lane-nya saja. Pada rancangan target baru, monster membandingkan traversable path distance ke seluruh Soldier/Hero hidup lintas zona vs Wall (tanpa batas jarak aggro, seeded random tie-break, dan target reset saat `RETREAT`).
+#### B. Aturan Target Combat Individual *(Catatan: Aturan #1 & #2 tentang fixed-lane telah **SUPERSEDED** oleh Free 2D Movement & Global Path-Distance Targeting di [PHASE_9B_MOVEMENT_ARCHITECTURE.md](PHASE_9B_MOVEMENT_ARCHITECTURE.md); aturan #3–#7 tetap berlaku penuh)*
+1. **Pergerakan Individual per Lane *(Superseded — lihat [PHASE_9B_MOVEMENT_ARCHITECTURE.md](PHASE_9B_MOVEMENT_ARCHITECTURE.md) §2.1 & §6)***: Pada baseline M3–M4A, monster bergerak `NORTH → SOUTH` terkunci di lane masing-masing. Pada keputusan resmi 15 December 2026, monster bergerak 2D bebas berbasis World Unit (`36 × 28 WU`, `10 Hz`) lintas 6 zona tanpa terkunci lane.
+2. **Targeting Otoritatif Individual *(Superseded — lihat [PHASE_9B_MOVEMENT_ARCHITECTURE.md](PHASE_9B_MOVEMENT_ARCHITECTURE.md) §2.2, §2.5 & §8–§10)***: Pada baseline M3–M4A, monster mencari defender terdekat pada lane-nya saja. Pada keputusan resmi 15 December 2026, monster membandingkan traversable path distance ke seluruh Soldier/Hero hidup lintas zona vs Wall (tanpa batas jarak aggro, Player menang atas Wall dalam `0.05 WU`, seeded random tie-break, dan Retreat `R4` State-Based Exclusion + `retreat_epoch`).
 3. **Isolasi Damage & HP Individual**: Damage dari serangan diterapkan langsung ke `current_hp` monster target yang diserang (setelah mitigasi `DEF`/`MDEF` monster tersebut). **HP monster lain tidak ikut berubah akibat serangan single-target tersebut** *(tidak ada shared HP pool spillover)*.
 4. **Kematian Individual**: Monster mati tepat ketika `current_hp <= 0` individual (dengan pengecualian mekanik resurrect eksplisit milik entitas tersebut: `Skeleton Knight` 100%/70% maks 3 kills, `Dullahan` 1× 50% Max HP). **Kematian satu monster tidak otomatis membunuh monster lain.**
 5. **Reward dari Kematian Aktual**: `Monster Core` (`BASIC`/`ELITE`/`BOSS`) dan `Monster Material` per-ID diberikan tepat berdasarkan monster individual yang benar-benar mati (dijaga guard `reward_settled` 1× per entitas).
@@ -726,9 +726,9 @@ MonsterEntity (Pure Domain Model — Implemented M1 Hardened):
   - `Bloodwing Bat`: menyembuhkan `entity.current_hp` sebesar 100% dari *actual post-mitigation damage* yang diberikan **oleh entitas Bloodwing Bat itu sendiri** (termasuk ke Wall).
   - `Dullahan`: spawn tertunda saat `sum(threat_cost entitas reguler alive + queued) <= 50% * initial_regular_tb`; Phase 2 saat HP `< 50%`; resurrect 1× ke `50% Max HP`; Skeleton Aura `+10% DEF` ke entitas family `skeleton`.
 
-#### 7. Integrasi dengan Targeting dan Movement *(Baseline M3–M4A; Arah Target Berikutnya **SUPERSEDED** oleh [plans/PHASE_9B_MOVEMENT_ARCHITECTURE.md](file:///d:/fortress_game/plans/PHASE_9B_MOVEMENT_ARCHITECTURE.md))*
+#### 7. Integrasi dengan Targeting dan Movement *(Baseline M3–M4A; Arah Target Berikutnya **SUPERSEDED** oleh [PHASE_9B_MOVEMENT_ARCHITECTURE.md](PHASE_9B_MOVEMENT_ARCHITECTURE.md))*
 - *(Baseline M3–M4A saat ini)*: Setiap `MonsterEntity` yang `is_alive == true` dan `arrival_delay_ticks == 0` menjalankan langkah gerak diskret `NORTH → SOUTH` sesuai `move_speed_ticks` pada `lane`-nya sendiri, dengan target lookup per lane (`Front → Rear → Wall`).
-- *(Rancangan Target Disetujui — Belum Diimplementasikan)*: Digantikan oleh gerak 2D bebas kontinu dalam World Unit (`WU/s`), pathfinding shared-grid target-centric flow field, pemilihan target global berdasarkan traversable path distance (tanpa batas jarak aggro), seeded random tie-break, dan reset target + disengagement saat `RETREAT` ([plans/PHASE_9B_MOVEMENT_ARCHITECTURE.md](file:///d:/fortress_game/plans/PHASE_9B_MOVEMENT_ARCHITECTURE.md)).
+- *(Keputusan Resmi 15 December 2026 — Belum Diimplementasikan; MV1 Spec Waiting Approval)*: Digantikan oleh gerak 2D bebas kontinu dalam World Unit (`36 × 28 WU`, `10 Hz`), pathfinding shared-grid target-centric flow field, pemilihan target global berdasarkan traversable path distance (tanpa batas jarak aggro; Player menang atas Wall dalam `0.05 WU`), seeded random tie-break, dan Retreat `R4` State-Based Exclusion + `retreat_epoch` ([PHASE_9B_MOVEMENT_ARCHITECTURE.md](PHASE_9B_MOVEMENT_ARCHITECTURE.md)).
 - `FOCUS_TARGET` diarahkan ke `entity_id` tertentu pada populasi penuh (kontrak M4A tetap utuh).
 
 #### 8. Integrasi dengan Death, Reward, Monster Core, dan Monster Materials
@@ -773,8 +773,8 @@ MonsterEntity (Pure Domain Model — Implemented M1 Hardened):
      - **Wall** sebagai satu-satunya objek HP pertahanan (1 bar HP Wall terpisah + headline `GAME OVER — WALL BREACHED`), tanpa kartu pertahanan `GATE` atau `FORTRESS` terpisah.
      - Hidden-tab refresh gating selama battle tick & refresh instan saat tab dibuka.
      - **Manual verification di Godot Editor: PASS** dan telah menerima **Developer Approval**.
-   - **M4B — `PLANNING / NOT STARTED`**: Belum dimulai; menunggu persetujuan eksplisit developer (termasuk keputusan Opsi B1 vs B2 & fresh pre-M4B baseline).
-   - **M4C — `NOT STARTED`**: Belum dimulai; menunggu penyelesaian dan persetujuan M4B.
+   - **M4B / MV5 — `PLANNING / NOT STARTED` *(Urutan S1 LOCKED 15 Dec 2026: dieksekusi SETELAH MV1–MV4)* **: Belum dimulai; sesuai keputusan urutan **S1** ([PHASE_9B_MOVEMENT_ARCHITECTURE.md](PHASE_9B_MOVEMENT_ARCHITECTURE.md) §2.3 & §15), M4B dijadwalkan sebagai **M4B/MV5** setelah prototipe movement & targeting (`MV1 → MV2 → MV3 → MV4`) stabil dan disetujui (dengan fresh pre-M4B baseline di atas engine movement final).
+   - **M4C — `NOT STARTED`**: Belum dimulai; menunggu penyelesaian dan persetujuan M4B/MV5.
 5. **Tahap M5 — Runtime Profiling & Visual Integration Readiness** — **`NOT STARTED`**: Jalankan benchmark `100 / 300 / 500 / 1.000 / 2.467 / 3.700` di laptop 4 GB RAM & perangkat Android untuk menentukan parameter Sprite Scaling, LOD, Animation Optimization, Viewport Culling, dan pooling visual/VFX sebelum produksi penuh aset Phase 9C.
 
 ---
@@ -782,12 +782,13 @@ MonsterEntity (Pure Domain Model — Implemented M1 Hardened):
 ### 12.7 M4 Preparation — Audit Findings & Phased Implementation Plan (`M4A` / `M4B` / `M4C`)
 
 > [!IMPORTANT]
-> **Status Subfase M4**:
+> **Status Subfase M4 & Pembaruan Urutan Resmi S1 (`APPROVED 15 DECEMBER 2026`)**:
 > - **M4A (`Snapshot & Debug UI Migration`)**: **OFFICIALLY CLOSED / Developer Approved** pada commit `9627e4f14a711a375c15ffaed575cab3b896c9d7` (automated `20/20` + `45/45` scripts PASS & manual Godot verification PASS).
-> - **M4B (`Late-Game Scaling`)**: **`PLANNING / NOT STARTED`** — belum ada perubahan kode optimasi; menunggu izin eksplisit developer.
-> - **M4C (`Legacy Safe Cleanup`)**: **`NOT STARTED`** — menunggu M4B selesai & disetujui.
+> - **Urutan Resmi Pasca-M4A (`S1` — LOCKED 15 Dec 2026)**: **`MV1 → MV2 → MV3 → MV4 → M4B/MV5 → M4C → M5 → MV6`** (menggantikan urutan lama `M4A → M4B → M4C` langsung; lihat [PHASE_9B_MOVEMENT_ARCHITECTURE.md](PHASE_9B_MOVEMENT_ARCHITECTURE.md) §2.3 & §14–§15).
+> - **M4B / MV5 (`Late-Game Scaling`)**: **`PLANNING / NOT STARTED`** — dijadwalkan setelah MV4 stabil agar tidak mengoptimasi fixed-lane spatial buckets yang akan diganti.
+> - **M4C (`Legacy Safe Cleanup`)**: **`NOT STARTED`** — menunggu M4B/MV5 selesai & disetujui.
 
-#### Dekomposisi & Urutan Eksekusi yang Direkomendasikan: `M4A → M4B → M4C`
+#### Dekomposisi & Urutan Subfase M4 *(Catatan Urutan: M4B kini dijalankan sebagai **M4B/MV5** setelah MV1–MV4 sesuai keputusan S1)*
 | Subfase | Fokus Utama | Alasan Urutan & Ketergantungan | Estimasi Kesulitan (1–10) |
 | :---: | :--- | :--- | :---: |
 | **M4A** | Snapshot Contract & Debug UI Full Migration | Dikerjakan **pertama** agar `PrototypeDebugView` tidak lagi bergantung pada `enemy_groups_data` (`quantity`/`current_hp_pool`) maupun kartu legacy `GATE`/`FORTRESS`, dan agar telemetri entitas individual + `FOCUS_TARGET` berbasis `entity_id` aktif sebagai observabilitas nyata sebelum optimasi M4B. | **5 / 10** |
