@@ -1,8 +1,8 @@
 # Phase 9B — Movement, Navigation, Pathfinding & Target Selection Architecture
 
-> **Document Status**: **`DECISIONS APPROVED (15 DECEMBER 2026) — MV1 SPECIFICATION ONLY (PENDING DEVELOPER APPROVAL)`** *(Documentation & Specification Only; ZERO runtime code modified)*
-> **Repository Baseline**: Commit `fce8d9c2fded3793c11d2ca96b3c9e6dd6818f31` (Runtime baseline unchanged since `b6955f4617f9ea897b1ff8fc5132f364231a9c38`; `M1`, `M2`, `M3` `DEVELOPER APPROVED` at `dfce87e`; `M4A` `DEVELOPER APPROVED` & CLOSED at `9627e4f`).
-> **Phase Gates**: Phase 9A `APPROVED` | Phase 9B `IN PROGRESS` | M1–M4A `DEVELOPER APPROVED` | MV1 `SPECIFICATION ONLY — PENDING DEVELOPER APPROVAL` | MV2–MV4 `NOT STARTED` | M4B/MV5 `NOT STARTED` | M4C `NOT STARTED` | M5 `NOT STARTED` | MV6 `NOT STARTED` | Phase 9C+ `LOCKED / NOT STARTED`.
+> **Document Status**: **`DECISIONS APPROVED (15 DECEMBER 2026) — COLLISION ARCHITECTURE DEEP REVIEW / MV1 SPECIFICATION ONLY (PENDING DEVELOPER APPROVAL)`** *(Documentation & Technical Design Only; ZERO runtime code modified)*
+> **Repository Baseline**: Commit `16e8e26d515021f12adabe206bf1993661b61fab` (Runtime baseline unchanged since `b6955f4617f9ea897b1ff8fc5132f364231a9c38`; `M1`, `M2`, `M3` `DEVELOPER APPROVED` at `dfce87e`; `M4A` `DEVELOPER APPROVED` & CLOSED at `9627e4f`).
+> **Phase Gates**: Phase 9A `APPROVED` | Phase 9B `IN PROGRESS` | M1–M4A `DEVELOPER APPROVED` | Physical Collision Requirement `APPROVED` | Collision Algorithm & Stage `PENDING DEVELOPER APPROVAL` | MV1 `SPECIFICATION ONLY — PENDING DEVELOPER APPROVAL` | MV2–MV6 `NOT STARTED` | Phase 9C+ `LOCKED / NOT STARTED`.
 
 ---
 
@@ -363,40 +363,151 @@ Sesuai keputusan **§2.8 (`APPROVED`)**, seluruh garis Wall valid (`y = 28.0 WU`
    - Jika obstacle udara ditambahkan di masa depan, `NavigationService` membangun `wall_air_field` terpisah menggunakan `wall_air_goal_cells` pada bitmask `AIR`.
 3. **Batas Tahap**: Seluruh pembangunan `NavigationMap2D` dan `NavigationService` untuk Wall goal dieksekusi pada **MV2**, bukan MV1.
 
-### 7.4 Monster-to-Monster Physical Collision Architecture (`Requirement: APPROVED | Exact Algorithm: PENDING DEVELOPER APPROVAL`)
+### 7.4 Monster-to-Monster Physical Collision Architecture (`Requirement: APPROVED | Exact Algorithm & Stage: PENDING DEVELOPER APPROVAL`)
 
-#### A. Pemisahan Tegas 3 Konsep Berbeda
-| Konsep | Layer & Tanggung Jawab | Apa yang Dipecahkan |
+#### A. Pemisahan Tegas Konsep Collision, Kompresi, & Overlap
+Agar tidak terjadi pelemahan diam-diam terhadap kebutuhan collision yang telah disetujui developer maupun klaim matematis yang mustahil dipenuhi, lima konsep berikut dipisahkan secara eksplisit:
+
+| Konsep | Definisi Eksak | Layer & Status |
 | :--- | :--- | :--- |
-| **1. Physical Monster-to-Monster Collision** *(WAJIB aktif — §2.9 `APPROVED`)* | **Domain / Simulasi (`WU`)** | Mencegah monster pada domain gerak yang sama (`GROUND↔GROUND`, `AIR↔AIR`) saling menembus dan menumpuk pada koordinat `(x, y)` identik seolah tidak memiliki volume fisik. |
-| **2. Visual Overlap** | **Presentasi (`Camera B pixels`, MV6 / Phase 9C)** | Tumpang-tindih kotak gambar sprite isometrik (tinggi sprite `32×32`/`48×48`/`64×64` tetap dapat menutupi monster di belakangnya secara visual walau kaki WU mereka tidak bertumpuk) — ditangani via Y-sort dan LOD, **bukan** dengan memutasi posisi simulasi. |
-| **3. Navigation Obstacle Avoidance** | **Navigasi (`NavigationMap2D` / `NavigationService`, MV2)** | Merutekan monster memutari rintangan peta statis/dinamis (batu, pilar, batas medan) menuju target player atau garis Wall. |
+| **1. Hard Non-Overlap** | Invarian matematis `dist(A, B) >= r_A + r_B` untuk **setiap** pasangan monster pada **setiap** tick tanpa pengecualian. *(Terbukti secara geometris **mustahil** pada Wave 99 `3.700` monster serentak dengan `r = 0.35 WU` di ruang `1.008 WU²` — lihat bukti §7.4.D.)* | Domain Simulasi (`WU`) |
+| **2. Soft Separation** | Dorongan posisi deterministik proporsional terhadap kedalaman penetrasi `(r_A + r_B - dist)` per tick `10 Hz` (dengan clamp perpindahan per tick agar tidak meledak/berosilasi), memisahkan pasangan tumpang-tindih secara penuh dalam 1–beberapa tick pada kepadatan normal. | Domain Simulasi (`WU`) |
+| **3. Bounded Compression** | Mode tekanan kerumunan terkendali yang aktif **hanya** saat total luas lingkaran monster di suatu area lokal melebihi kapasitas ruang geometris (mis. sabuk spawn `115.5 WU²` atau tumpukan Wave 99 di Wall): monster tetap saling mendorong keluar dan tersebar, tetapi penetrasi parsial diizinkan secara terkendali agar tidak terjadi deadlock, NaN, atau ledakan CPU `O(M²)`. | Domain Simulasi (`WU`) — `PENDING DEVELOPER APPROVAL` |
+| **4. Visual Overlap** | Tumpang-tindih piksel kotak gambar sprite isometrik Camera B (`32×32`/`48×48`/`64×64` px) akibat proyeksi kedalaman; tetap dapat terjadi walau kaki `WU` tidak bertumpuk — ditangani via Y-sort & LOD di MV6/M5 tanpa mengubah posisi simulasi. | Presentasi (`pixels`, MV6 / Phase 9C) |
+| **5. Navigation Obstacle Avoidance** | Perutean jalur memutari rintangan peta statis/dinamis menuju target player atau garis Wall. | Navigasi (`NavigationMap2D` / `NavigationService`, MV2) |
 
-#### B. Perbandingan 3 Pendekatan Collision untuk `3.700` Monster (4 GB RAM Celeron/Pentium & Android)
+---
 
-| Kriteria Evaluasi | 1. Simple Local Separation / Steering (Tanpa Indeks Spasial / Bucket Kasar) | 2. **Lightweight Spatial Partitioning + Deterministic Position-Based Collision Resolution** *(Direkomendasikan)* | 3. RVO / ORCA (Velocity Obstacle Solver) *(Benchmark / Referensi Saja — BUKAN Pilihan Otomatis)* |
-| :--- | :--- | :--- | :--- |
-| **Kompleksitas Komputasional** | `O(M²)` jika brute-force (`3.700² = 13,69 juta` cek/tick — **tidak layak**); `O(M × k)` pada bucket kasar (masih rentan `k > 500` saat kerumunan padat). | **`O(M)`** untuk build flat uniform spatial hash grid (`36 × 28 = 1.008` sel) + **`O(M × min(k, K_MAX))`** untuk resolusi dorongan lokal (`K_MAX = 8–12` tetangga terdekat pada 3×3 sel). | **`O(M × k × iter)`** + konstruksi half-plane & linear programming per agen per tick (`k = 10–30`). Sangat berat di GDScript 4 untuk `3.700` agen pada CPU Celeron/Android. |
-| **Determinisme** | Bergantung pada urutan iterasi bila mutasi posisi dilakukan *in-place* (Gauss-Seidel). | **Tinggi (Same-Runtime Deterministik)**: memakai **Jacobi double-buffer displacement** (`disp_x`, `disp_y` terakumulasi dulu dari `world_pos` awal tick, lalu diterapkan serentak) + urutan sweep kanonikal per index entitas → independen dari urutan tabrakan lokal. | Sensitif terhadap urutan half-plane & toleransi floating-point solver LP; sulit distabilkan lintas CPU tanpa implementasi C++. |
-| **Alokasi Memori** | Rendah jika tanpa array dinamis, tetapi bucket berbasis `Array` dinamis per sel memicu GC churn tiap tick. | **Zero per-tick heap allocation**: 2 reusable `PackedInt32Array` (`cell_head[1008]`, `entity_next[M]`) + 2 reusable `PackedFloat32Array` (`disp_x[M]`, `disp_y[M]`) ≈ **`~64 KB` total untuk `3.700` monster**! | Membutuhkan array ORCA lines per agen (`PackedVector2Array` sementara) dan state velocity obstacle → tekanan GC & memori jauh lebih tinggi di GDScript. |
-| **Perilaku Kerumunan Padat (`3.700` Monster di Wall / 1 Hero)** | Rentan osilasi/getaran (gaya tolak memantul bolak-balik pada `10 Hz`) atau ledakan dorongan jika tidak di-clamp. | **Stabil & terkendali**: setiap pasangan tumpang-tindih (`dist < r_a + r_b`) memberi dorongan lunak (*soft position separation*) dengan **clamp perpindahan maksimum per tick (`<= MAX_COLLISION_PUSH_WU`, mis. `0.20–0.25 WU`)**, hanya antar domain sama (`GROUND` tidak bertabrakan dengan `AIR`), dan **kompresi lunak adaptif** saat padat agar barisan belakang tidak memicu deadlock atau melontarkan monster menembus Wall (`clamp_world_pos` di akhir). | Secara teoritis mulus pada kepadatan sedang (`10–200` agen), tetapi pada kerumunan ekstrem `3.700` agen menuju satu target/Wall, solver ORCA sering menemukan infeasible LP dan jatuh kembali ke proyeksi fallback yang tetap bergetar sambil menghabiskan puluhan ms CPU. |
-| **Bottleneck Utama** | Ledakan pasangan `O(M²)` atau bucket terlalu besar. | Satu sel bisa berisi ratusan monster saat Wave 99; dimitigasi keras oleh **`K_MAX` cap** per entitas (iterasi linked-list di 3×3 sel berhenti setelah `K_MAX` tetangga aktif diperiksa) + pemisahan partisi `ACTIVE` saja (entitas `DEAD`/`QUEUED` tidak masuk grid). | Biaya CPU per tick di GDScript terlalu tinggi untuk budget `10 Hz` / `4x` pada laptop 4 GB RAM & Android low-end. |
+#### B. Audit Matematis Cakupan Tetangga Spasial (`3×3` vs `5×5` vs Radius-Dependent vs Broad-Phase Alternatif)
 
-#### C. Rekomendasi Strategi Implementasi & Kriteria Penerimaan Terukur (`Algorithm: PENDING DEVELOPER APPROVAL`)
-- **Rekomendasi Konkret**: **Pendekatan #2 — Zero-Allocation Flat Uniform Spatial Hash Grid (`36 × 28 @ 1.0 WU`, 1.008 sel) + Deterministic Bounded-Neighbor Jacobi Soft Position-Based Separation**:
-  - **Domain Isolation**: `MOVEMENT_GROUND` hanya ber-collision dengan `MOVEMENT_GROUND`; `MOVEMENT_AIR` hanya ber-collision dengan `MOVEMENT_AIR` (`Bat` terbang bebas di atas `Goblin`).
-  - **Parameter Awal Kandidat (`PENDING DEVELOPER APPROVAL`, data-driven)**:
-    - `collision_radius_wu`: Basic `0.35 WU`, Elite `0.45 WU`, Boss `0.65 WU` *(kandidat awal untuk diuji di Wave 1, 10, 99)*.
-    - `K_MAX_NEIGHBORS = 8` (maksimum tetangga yang diproses per monster per tick `10 Hz` pada area 3×3 sel).
-    - `SEPARATION_STIFFNESS = 0.5` & `MAX_COLLISION_PUSH_WU = 0.20 WU` per tick `0.1 s` (mencegah ledakan posisi & getaran pada `10 Hz`).
-  - **Urutan dalam Fixed Tick**: (1) integrasi gerak kontinu menuju tujuan, (2) bangun flat spatial hash grid dari entitas `ACTIVE`, (3) hitung `disp_x/disp_y` Jacobi bounded-neighbor & terapkan serentak, (4) `clamp_world_pos` ke `[0.0, 36.0] × [0.0, 28.0]` dan perbarui `lane`/`tactical_zone`/`at_wall`.
-  - **Pertanyaan Penjadwalan (`PENDING DEVELOPER APPROVAL` §17.1.A)**: Konfirmasi apakah collision ringan ini dimasukkan langsung pada **MV1** (bersama continuous movement foundation) atau diaktifkan tepat pada **MV2** (bersama shared spatial grid & benchmark 3.700 monster).
-- **Kriteria Penerimaan Terukur (Measurable Acceptance Criteria) untuk Collision**:
-  1. **Non-Pass-Through**: Dua monster domain sama yang bergerak berpapasan atau menuju tujuan sama **tidak** saling menembus ke koordinat identik; setelah stabilisasi di kepadatan normal, jarak pusat `>= 0.80 × (r_a + r_b)`.
-  2. **Zero Bounds Violation & Zero NaN**: Seluruh `world_pos` tetap di dalam `[0.0, 36.0] × [0.0, 28.0]` tanpa `NaN`/`INF` bahkan saat `3.700` monster berkumpul.
-  3. **Zero Deadlock & Combat Parity**: Monster di dekat Wall tetap dapat mencapai dan mempertahankan jarak serang Wall tanpa terpental keluar-masuk `attack_range_wu`; Option A, Wall-only HP, dan reward 1× tidak berubah.
-  4. **Same-Runtime Determinism**: Dua run berulang dengan seed & input sama pada runtime yang sama menghasilkan posisi akhir collision yang identik.
-  5. **Zero Per-Tick Heap Allocation & Benchmarked Scaling**: Buffer `PackedInt32Array` / `PackedFloat32Array` dipakai ulang antar tick; waktu CPU collision diukur eksplisit pada `100 / 300 / 500 / 1.000 / 2.467 / 3.700` monster di Desktop Headless dan diverifikasi pada 4 GB Celeron/Pentium & Android di **M5**.
+Misalkan grid seragam memiliki ukuran sel `C > 0` WU dan dua lingkaran `A, B` memiliki radius `r_A, r_B` dengan indeks sel `i_A = floor(x_A / C)`, `i_B = floor(x_B / C)`. Keduanya tumpang-tindih jika `dist(A, B) < r_A + r_B`, yang mensyaratkan `|x_A - x_B| < r_A + r_B` dan `|y_A - y_B| < r_A + r_B`.
+
+Ketika `A` berada tepat di tepi kanan sel `k - 1` (`x_A = k·C - ε`) dan `B` berada pada jarak `< r_A + r_B` ke kanan (`x_B = k·C + (r_A + r_B) - 2ε`), **selisih indeks sel maksimum** yang masih dapat bertabrakan adalah:
+```text
+max_cell_delta(r_A, r_B, C) = ceil((r_A + r_B) / C)
+```
+Syarat perlu dan cukup agar pencarian **`3×3` (`|Δi| ≤ 1`)** mendeteksi **100%** pasangan bertabrakan adalah **`C >= r_A + r_B`** untuk seluruh pasangan (dengan margin epsilon floating-point: **`C > r_A + r_B`**).
+
+**Verifikasi Eksak untuk Proposal Sebelumnya (`C = 1.0 WU`; Basic `0.35`, Elite `0.45`, Boss `0.65 WU`)**:
+
+| Pasangan `(A, B)` | Jumlah Radius `R = r_A + r_B` | `ceil(R / 1.0)` (`max |Δi|`) | Dapat Berjarak 2 Sel (`|Δi| = 2`)? | Apakah `3×3` pada `C = 1.0 WU` Cukup Secara Matematis? |
+| :--- | :---: | :---: | :---: | :--- |
+| **Basic + Basic** | `0.35 + 0.35 = 0.70 WU` | `1` | Tidak | **YA** (`100%` terdeteksi) |
+| **Basic + Elite** | `0.35 + 0.45 = 0.80 WU` | `1` | Tidak | **YA** (`100%` terdeteksi) |
+| **Elite + Elite** | `0.45 + 0.45 = 0.90 WU` | `1` | Tidak | **YA** (`100%` terdeteksi) |
+| **Boss + Basic** | `0.65 + 0.35 = 1.00 WU` | `1` *(tumpang-tindih ketat `d < 1.00`)* | Tidak untuk `d < 1.00` | **BATAS EKSAT (`0` margin epsilon float!)** — rentan celah pembulatan |
+| **Boss + Elite** | `0.65 + 0.45 = 1.10 WU` | **`2`** | **YA!** Contoh penyangkal: Boss `x = 0.99` (sel `0`), Elite `x = 2.05` (sel `2`) → `d = 1.06 < 1.10` (**OVERLAP!**) | **TIDAK — GAGAL MENDETEKSI PADA `3×3`!** |
+| **Boss + Boss** | `0.65 + 0.65 = 1.30 WU` | **`2`** | **YA!** Contoh penyangkal: Boss A `x = 0.95` (sel `0`), Boss B `x = 2.10` (sel `2`) → `d = 1.15 < 1.30` (**OVERLAP!**) | **TIDAK — GAGAL MENDETEKSI PADA `3×3`!** |
+
+**Kesimpulan Audit Broad-Phase**: Pencarian **`3×3` pada `C = 1.0 WU` TIDAK CUKUP secara matematis** untuk kombinasi `Boss + Elite` (`1.10 WU`) dan `Boss + Boss` (`1.30 WU`), serta tidak memiliki margin keamanan float untuk `Boss + Basic` (`1.00 WU`).
+
+**Perbandingan Alternatif Broad-Phase yang Secara Matematis Lengkap (`100%` Deteksi Pasangan)**:
+
+| Pendekatan Broad-Phase | Kelengkapan Deteksi (Matematis) | Jumlah Sel Diperiksa / Entitas | Kelebihan | Kekurangan / Trade-Off |
+| :--- | :---: | :---: | :--- | :--- |
+| **1. `3×3` pada `C = 1.0 WU`** *(Proposal Lama)* | **TIDAK LENGKAP** (gagal Boss+Elite & Boss+Boss) | `9` sel | Paling sedikit probe sel | **DITOLAK** jika `r_Boss + r_Elite > 1.0 WU` |
+| **2. `5×5` seragam pada `C = 1.0 WU`** | **100% LENGKAP** (hingga `R ≤ 2.0 WU`) | `25` sel (`2,78×` lebih banyak) | Sangat sederhana; 1 grid bersama navigasi | Memaksa seluruh `3.600` Basic Goblin memindai `25` sel walau hanya butuh `9` sel (`2,78×` overhead sia-sia) |
+| **3. Radius-Dependent / Asymmetric Search pada `C = 1.0 WU`** *(Regular `3×3` + Large/Boss `5×5`)* | **100% LENGKAP** bila setiap entitas memakai `s_i = ceil((r_i + r_max_active) / C)`, ATAU pass regular `3×3` (utk `r ≤ 0.45`) + pass terpisah `5×5` khusus Boss (jumlah Boss `≤ 1`!) | `9` sel untuk `3.700` reguler; `25` sel hanya untuk `1` Boss (`+16` probe total!) | Mempertahankan grid `1.0 WU` bersama navigasi, **100% matematis lengkap**, hampir nol overhead tambahan! | Membutuhkan 2 aturan probe (reguler vs entitas beradius besar `r > 0.50 WU`) |
+| **4. Grid Collision Terpisah `C_col = 1.5 WU` (`24 × 19 = 456` sel) + `3×3`** | **100% LENGKAP** (`1.50 > 1.30 WU`, margin `+0.20 WU`) | `9` sel seragam untuk semua kelas | 1 loop `3×3` seragam untuk semua entitas tanpa cabang Boss khusus | Sel `2,25×` lebih luas (`2,25 WU²`) sehingga rata-rata jumlah monster per sel `2,25×` lebih padat pada Wave 99 |
+| **5. Multi-Cell AABB Hash** *(insert tiap entitas ke semua sel `1..4` yang disentuh AABB-nya)* | **100% LENGKAP** | `1..4` sel yang ditempati entitas | Mendukung variasi radius ekstrem tanpa memperbesar `C` | Butuh deduplikasi pasangan & linked-list `4×M` (`~14.800` node di Wave 99), lebih kompleks |
+| **6. 1D Sweep-and-Prune (Sorted X-Axis)** | **100% LENGKAP** | Bervariasi (tergantung overlap sumbu X) | Sangat cepat jika entitas tersebar merata di sumbu X | Degradasi menuju `O(M²)` saat ratusan Goblin berjejer vertikal di kolom yang sama atau di garis Wall |
+
+*(Catatan tambahan: apabila radius kandidat diperkecil menjadi mis. Basic `0.22`, Elite `0.30`, Boss `0.45 WU` [lihat bukti luas §7.4.D], maka `Boss + Boss = 0.90 WU < 1.00 WU`, sehingga bahkan `3×3` seragam pada `C = 1.0 WU` menjadi `100%` lengkap dengan margin `+0.10 WU`!)*
+
+---
+
+#### C. Audit Pemilihan Tetangga `K_MAX = 8` — Apakah Menjamin Nearest-Neighbor Selection?
+
+**JAWABAN TEGAS: TIDAK.**
+Menghentikan traversal linked-list spatial hash setelah `K_MAX = 8` entri **TIDAK menjamin pemilihan 8 tetangga terdekat**, dan **TIDAK menjamin deteksi tabrakan fisik**:
+- Linked-list spatial hash menyimpan entitas berdasarkan urutan penyisipan (*LIFO prepend*: indeks entitas terbesar berada di kepala list), **bukan** berdasarkan jarak Euclidean.
+- *Contoh penyangkal nyata*: Misalkan sel `(10, 10)` berisi `40` Goblin. Goblin `#0` di `(10.50, 10.50)` tumpang-tindih langsung dengan Goblin `#1` di `(10.51, 10.50)` (`dist = 0.01 WU`). Namun karena `#39..#32` berada di kepala linked-list pada posisi `(10.95, 10.95)` (`dist = 0.64 WU`), traversal `First-K = 8` memeriksa `#39..#32` lalu **BERHENTI tanpa pernah mendeteksi Goblin `#1` yang duduk tepat di atas Goblin `#0`**!
+
+Oleh karena itu, **`First-K` linked-list HANYA merupakan aproksimasi dorongan kerumunan, BUKAN deteksi collision fisik yang terjamin**. Berikut perbandingan 5 strategi pemilihan kandidat:
+
+| Strategi Seleksi Kandidat | Menjamin Deteksi Penuh? | Menjamin Nearest-K? | Kompleksitas pada Sel Padat (`C_cell` entitas) | Catatan Jujur |
+| :--- | :---: | :---: | :---: | :--- |
+| **1. First-K Deterministic Candidates** *(stop setelah `K` node linked-list)* | **TIDAK** *(aproksimasi saja)* | **TIDAK** | `O(M × K)` *(selalu cepat)* | Dapat melewatkan monster yang berada `0.01 WU` di atas entitas bila sel padat; **dilarang** disebut collision fisik terjamin. |
+| **2. Bounded Nearest-K Selection** *(scan tetangga, simpan `K` pasangan tumpang-tindih terdekat di buffer tetap)* | **YA** *(terhadap semua pasangan dalam radius scan; memilih `K` terdalam)* | **YA** | `O(M × C_cell)` *(memburuk bila `C_cell = 500` → `250.000` cek di 1 sel!)* | Akurat untuk kepadatan sedang, tetapi tetap rentan spike CPU jika satu sel menampung ratusan monster tanpa pembatas sel. |
+| **3. Distance-Sorted Local Candidates** *(kumpulkan semua kandidat lalu sort)* | **YA** | **YA** | `O(M × C_cell log C_cell)` + buffer sementara | Paling presisi, namun terlalu mahal di GDScript untuk `3.700` monster pada Celeron/Android. |
+| **4. Two-Tier Cell-Based Hybrid (Exact Local + Extreme-Density Bounded Compression)** *(Direkomendasikan)* | **YA pada kepadatan normal/sedang (`cell_count ≤ CAP_EXACT`, mis. `≤ 16`/sel)**; **Aproksimasi terkendali (`Bounded Compression`) pada sel ekstrem (`> CAP_EXACT`)** | Exact semua pasangan saat `≤ CAP_EXACT`; gradien densitas + strided nearest-K saat `> CAP_EXACT` | **`O(M × CAP_EXACT)`** saat normal; **`O(M)`** (gradien kepadatan sel `0.5/1.0 WU` + bounded stride) saat ekstrem | Menggabungkan deteksi fisik **100% eksak** pada kepadatan wajar dengan proteksi anti-lag `O(M)` pada Wave 99, sambil jujur membedakan kedua rezim! |
+| **5. Pure Continuum Density-Gradient Field** *(hitung densitas sel `O(M)`, dorong menjauhi gradien)* | **TIDAK** *(aproksimasi makro saja)* | **TIDAK** | `O(M)` sangat cepat | Sangat baik untuk kerumunan 3.700, tetapi tidak memberikan pemisahan 1-lawan-1 yang tajam saat 2 monster berpapasan di ruang terbuka. |
+
+---
+
+#### D. Analisis Kerumunan Padat (`100 / 500 / 1.000 / 2.467 / 3.700`) — Bukti Geometri Wave 99
+
+**Bukti Geometris Kapasitas Packing (Prinsip Sarang Merpati / Hexagonal Close Packing `η = π / (2√3) ≈ 0.9069`)**:
+- Luas seluruh medan tempur (`36 × 28 WU`): **`1.008,0 WU²`**.
+- Luas sabuk spawn yang disetujui (`y ∈ [0.5, 4.0]`, 3 kolom × `11,0 WU` efektif): **`115,5 WU²`** (`126,0 WU²` penuh termasuk margin kolom).
+- Luas minimum per lingkaran (hex packing = `2√3 · r²`):
+  - **Skenario Radius Lama (`r_Basic = 0.35`, `r_Elite = 0.45`, `r_Boss = 0.65 WU`)**: Basic = `0,4244 WU²`, Elite = `0,7015 WU²`, Boss = `1,4636 WU²`.
+  - **Skenario Radius Ramping Kandidat (`r_Basic = 0.22`, `r_Elite = 0.30`, `r_Boss = 0.45 WU`)**: Basic = `0,1677 WU²`, Elite = `0,3118 WU²`, Boss = `0,7015 WU²`.
+
+| Populasi Uji | Luas Min Hex Packing (`r = 0.35 / 0.45 / 0.65`) | Luas Min Hex Packing (`r = 0.22 / 0.30 / 0.45`) | Kelengkapan Collision & Rezim | Kompleksitas CPU & Memori *(Estimasi Teoritis)* | Stabilitas `10 Hz`, `1x/2x/4x`, Wall & Deadlock |
+| :--- | :---: | :---: | :--- | :--- | :--- |
+| **`100` monster** | `42,4 WU²` (`4,2%` medan; `36,7%` spawn) | `16,8 WU²` (`1,7%` medan; `14,5%` spawn) | **100% Hard/Exact Non-Pass-Through** di spawn & seluruh medan | Sangat ringan (`O(M)` kecil; `< 10 KB` buffer) | Stabil penuh di `10 Hz` & `1x/2x/4x`; nol deadlock di Wall. |
+| **`500` monster** | `212,2 WU²` (`21%` medan; **`184%` spawn!**) | `83,9 WU²` (`8,3%` medan; `72,6%` spawn) | Pada `r = 0.22`: exact di spawn & medan. Pada `r = 0.35`: kompresi sesaat di sabuk spawn lalu exact di medan. | Ringan (`< 20 KB` buffer reusable) | Stabil penuh di `10 Hz`; tersebar rapi di garis Wall `36 WU`. |
+| **`1.000` monster** | `424,4 WU²` (`42%` medan; **`367%` spawn!**) | `167,7 WU²` (`16,6%` medan; **`145%` spawn**) | Kompresi awal di sabuk spawn (jika serentak tick 0), kembali exact saat menyebar ke `OUTER_FIELD` & zona taktis. | Sedang (`< 30 KB` buffer reusable) | Memerlukan clamp dorongan `<= MAX_PUSH_WU` agar tidak bergetar di `10 Hz` saat keluar sabuk spawn. |
+| **`2.467` monster** *(Wave 100 Skeleton + Dullahan)* | **`1.066,2 WU²` (`105,8%` SELURUH MEDAN!)** | `423,8 WU²` (`42,0%` medan; `367%` spawn) | **Pada `r = 0.35`: hard non-overlap MUSTAHIL secara geometris di seluruh medan!** Pada `r = 0.22`: muat di medan, tetapi terkompresi di sabuk spawn & di dekat Wall. | Berat bila tanpa cell cap; terkendali `O(M)` dengan Two-Tier Hybrid (`~50 KB` buffer) | `4x` speed dibatasi oleh `MAX_STEPS_PER_FRAME = 4` & CPU nyata; interaksi Wall wajib mencegah barisan belakang mendorong barisan depan keluar batas `y = 28.0`. |
+| **`3.700` monster** *(Wave 99 Goblin worst-case)* | **`1.597,8 WU²` (`158,5%` SELURUH MEDAN; `1.383%` SPAWN!)** | `634,9 WU²` (`63,0%` medan; `550%` spawn) | **Pada `r = 0.35`: hard non-overlap MUSTAHIL secara geometris!** Bahkan pada `r = 0.22`, serentak di tick 0 melebihi luas sabuk spawn `5,5×` → **Bounded Compression WAJIB didefinisikan secara eksplisit!** | Kritis di 4 GB Celeron & Android: wajib zero per-tick heap allocation (`~64 KB` flat arrays) + Two-Tier Hybrid (`O(M)`). | Tanpa bounded compression & clamp dorongan: risiko deadlock/starvation di Wall atau osilasi `10 Hz`. Dengan Two-Tier Hybrid + clamp + same-runtime Jacobi: deterministik berulang, zero NaN, `wall_pos` ter-clamp aman, dan `1x/2x/4x` memakai urutan step `0.1 s` identik. |
+
+> [!IMPORTANT]
+> **Implikasi Penting Bukti Geometri Wave 99**:
+> 1. Radius lama `r_Basic = 0.35 WU` membuat `3.700` Goblin mustahil dimuat tanpa tumpang-tindih di medan `36 × 28 = 1.008 WU²` (`1.597,8 > 1.008`).
+> 2. Oleh karena itu, developer perlu meninjau **DUA parameter terkait** (§17.1.A): (a) **kalibrasi radius lebih proporsional** (kandidat: `Basic 0.22 / Elite 0.30 / Boss 0.45 WU` — yang juga membuat `Boss + Boss = 0.90 < 1.00 WU` sehingga `3×3` pada `1.0 WU` menjadi 100% lengkap secara matematis!), dan (b) **persetujuan eksplisit mode Bounded Compression** saat kepadatan lokal melampaui kapasitas ruang geometris (seperti 3.700 Goblin serentak di sabuk spawn `115.5 WU²`).
+
+---
+
+#### E. Audit Domain Collision (`GROUND` vs `AIR`) — Pemisahan Status Eksplisit
+
+- **Developer-Approved Requirement (`APPROVED`)**: Physical monster-to-monster collision wajib aktif (§2.9).
+- **Proposed Technical Behavior (`PROPOSED — NOT YET APPROVED`)**: `MOVEMENT_GROUND` hanya ber-collision dengan `MOVEMENT_GROUND` dan `MOVEMENT_AIR` (`Bat`, `Bloodwing Bat`) hanya ber-collision dengan `MOVEMENT_AIR` (monster terbang tidak terhalang fisik oleh monster darat, selaras dengan elevasi visual udara dan metadata `MOVEMENT_AIR` Phase 8B).
+- **Pending Gameplay Decision (`PENDING DEVELOPER APPROVAL` — §17.1.A #4)**: Karena aturan Phase 8 yang ada belum secara eksplisit mengunci apakah monster udara boleh menembus footprint monster darat secara fisik, perilaku pemisahan domain ini **dipertahankan sebagai usulan** hingga disetujui developer (alternatifnya: semua monster ber-collision satu sama lain tanpa membedakan `GROUND`/`AIR`).
+
+---
+
+#### F. Perbandingan Algoritma Praktis untuk GDScript (`3.700` Monster, Laptop 4 GB Celeron/Pentium, Android)
+
+*(Seluruh angka kompleksitas dan memori di bawah adalah **estimasi teoritis/arsitektural — BUKAN hasil benchmark terukur**. Pengukuran nyata dilakukan pada tahap benchmark MV2/M5.)*
+
+| Kriteria | 1. Uniform Spatial Hash + First-K Jacobi Separation *(Aproksimasi)* | 2. Spatial Hash + Bounded Nearest-Neighbor Resolution | 3. **Two-Tier Hybrid Deterministic Spatial Hash (Exact Local + Zero-Alloc Density-Gradient Compression)** *(Direkomendasikan)* | 4. RVO / ORCA *(Benchmark / Referensi Saja)* |
+| :--- | :--- | :--- | :--- | :--- |
+| **Kelengkapan Broad-Phase** | Tidak lengkap pada `3×3 @ 1.0 WU` jika `r_A + r_B > 1.0`; lengkap jika `C_col ≥ 2·r_max` atau pass Boss `5×5`. | **100% lengkap** dengan broad-phase yang memenuhi `ceil((r_A+r_B)/C)` (mis. `r ≤ 0.45` @ `1.0 WU` atau asymmetric Boss `5×5`). | **100% lengkap** pada broad-phase (`3×3` @ `1.0 WU` untuk `r_max ≤ 0.45 WU` atau asymmetric Boss `5×5` untuk `r_Boss = 0.65 WU`). | Bergantung broad-phase yang sama; tidak menggantikan spatial grid. |
+| **Worst-Case Candidate Count** | Terbatas keras `K` (`8`) per monster — **tapi bisa melewatkan tabrakan terdekat**. | `O(C_cell)` scan penuh per monster; pada `C_cell = 500` bisa mencapai `250.000` evaluasi jarak dalam 1 sel! | Terbatas ketat: **exact semua pasangan** saat `cell_count ≤ CAP_EXACT` (`16`); saat `> CAP_EXACT`, beralih ke **gradien densitas sel `O(1)` + bounded strided sample (`K = 8`)** sehingga worst-case tetap **`O(M)`**! | `O(M × k × iter)` dengan `k = 10–30` + solver linear programming per agen. |
+| **Biaya Resolusi Collision *(Teoritis)*** | Rendah (`O(M × K)`), tetapi kualitas pemisahan buruk di sel padat. | Sedang pada `≤ 500` monster; **berisiko spike berat** di sel padat Wave 99 (`3.700`). | **Stabil & prediktif**: rendah pada `100–500` (exact) dan tetap terikat `O(M)` pada `2.467–3.700` (bounded compression) tanpa spike kuadratik. | Sangat tinggi di GDScript 4 untuk `3.700` agen pada Celeron/Android. |
+| **Kebutuhan Memori *(Teoritis)*** | `~64 KB` reusable flat `PackedInt32Array`/`PackedFloat32Array` (`0` alloc/tick). | `~64 KB` + buffer top-K statis `~16 KB` (`0` alloc/tick). | **`~72 KB` total** (`cell_head[1008]`, `cell_count[1008]`, `entity_next[M]`, `disp_x[M]`, `disp_y[M]`, reusable; **target `0` per-tick heap allocation**). | Ratusan KB–beberapa MB buffer ORCA lines & velocity states; tekanan GC tinggi di GDScript. |
+| **Determinisme** | Same-runtime deterministik (Jacobi double-buffer), tetapi sensitif terhadap urutan linked-list saat terpotong `K`. | Same-runtime deterministik penuh (canonical tie-break `entity_id` bila jarak sama). | **Same-runtime deterministik penuh**: exact Jacobi saat `≤ CAP_EXACT`, dan gradien kepadatan sel + deterministik stride saat `> CAP_EXACT`. | Sensitif terhadap urutan half-plane & toleransi LP; sulit distabilkan di GDScript. |
+| **Keterbatasan pada Kerumunan Ekstrem (`3.700`)** | Monster bisa saling menembus total (`0.01 WU`) karena First-K melewatkan tetangga terdekat. | Lonjakan CPU `O(C_cell²)` jika ratusan Goblin terkumpul dalam 1 sel. | Pada sel ekstrem (`> 16` monster/sel, mis. sabuk spawn Wave 99), beralih transparan ke **Bounded Compression** (overlap parsial terkendali hingga kerumunan menyebar ke area lebih luas). | Solver LP sering *infeasible* di kerumunan ekstrem + terlalu berat di CPU low-end. |
+
+---
+
+#### G. Kriteria Penerimaan Collision yang Jujur & Terukur (`PENDING DEVELOPER APPROVAL`)
+
+Tanpa melemahkan kebutuhan **Physical Collision Enabled (`APPROVED`)**, kriteria penerimaan dibedakan jujur antara **Rezim Kepadatan Normal** (di mana ruang geometris mencukupi) dan **Rezim Kepadatan Ekstrem** (di mana prinsip sarang merpati membuat *hard non-overlap* mustahil):
+
+1. **Non-Pass-Through (Rezim Normal)**: Dua monster yang bergerak saling berpapasan atau menuju tujuan sama pada kepadatan normal (`cell_count ≤ CAP_EXACT`) **tidak** saling menembus ke koordinat identik; deteksi 100% lengkap (termasuk pasangan Boss + Elite / Boss + Boss).
+2. **Minimum Separation Distance**:
+   - *Rezim Normal (`≤ 500` monster tersebar / `cell_count ≤ CAP_EXACT`)*: setelah stabilisasi (≤ 5 fixed ticks), jarak antar pusat pasangan `>= 0.90 × (r_A + r_B)` (*soft separation* yang cepat konvergen menuju non-overlap penuh).
+   - *Rezim Kompresi Ekstrem (`1.000–3.700` di sabuk spawn/choke)*: `Bounded Compression` aktif — pusat monster tetap menerima dorongan menyebar ke luar dan tidak runtuh menjadi 1 titik tunggal (`dist > 0.0` dengan penyebaran kerumunan terukur seiring meluasnya area), tanpa mengklaim *hard non-overlap* yang mustahil secara geometris.
+3. **Zero `NaN` / `INF` & Zero Bounds Violation**: `100%` entitas tetap memiliki koordinat finite di dalam `[0.0, 36.0] × [0.0, 28.0]` pada seluruh skenario `100..3.700`.
+4. **Wall Contact Behavior & Zero Deadlock**: Dorongan collision **tidak** boleh melempar monster menembus `y > 28.0` maupun membuat barisan depan terpental keluar-masuk `attack_range_wu` Wall setiap tick; monster di dekat Wall tetap dapat menyerang Wall secara stabil dengan 1 otoritas HP (`FortressModel.take_wall_damage()`).
+5. **Same-Runtime Repeatable Determinism**: Dua run berulang dengan seed & input sama pada runtime yang sama menghasilkan posisi akhir collision yang identik (termasuk lintas kecepatan `1x / 2x / 4x` untuk jumlah fixed step sama).
+6. **Performance & Zero-Alloc Target (`3.700` Monster)**: Zero per-tick heap allocation untuk buffer grid/displacement; biaya CPU & memori diukur eksplisit pada `100 / 500 / 1.000 / 2.467 / 3.700` di Desktop Headless (MV2) dan diverifikasi nyata pada **Laptop 4 GB Celeron/Pentium & Android** (M5).
+
+---
+
+#### H. Perbandingan Tahap Implementasi Collision: MV1 vs MV2 (`PENDING DEVELOPER APPROVAL — NOT LOCKED`)
+
+| Kriteria Perbandingan | Option A — Implementasi Collision di **MV1** *(bersama continuous movement)* | Option B — Implementasi Collision di **MV2** *(bersama spatial grid & navigation)* — **Rekomendasi Teknis** |
+| :--- | :--- | :--- |
+| **Ketergantungan Spatial Hash** | Memaksa MV1 membangun flat uniform spatial hash grid sendiri sebelum `NavigationMap2D` / grid navigasi ada. | Berbagi infrastruktur grid `36 × 28` dan harness benchmark `100..3.700` yang memang menjadi deliverable utama MV2. |
+| **Cakupan & Kompleksitas MV1** | Meningkatkan kompleksitas MV1 dari **`5/10` → `8/10`**; mencampur risiko regresi fixed timestep `10 Hz` + cadence combat `10:1` dengan risiko crowd-compression & collision tuning. | Menjaga MV1 tetap ramping (**`5/10`**): fokus penuh pada koordinat WU, `36 × 28`, spawn `0.5–4.0 WU`, fixed timestep `10 Hz`, dan paritas 44 suite existing. |
+| **Kompatibilitas M1–M4A** | Memperbesar permukaan diff MV1 sehingga isolasi penyebab bila ada test M3/Phase 6–8 gagal menjadi lebih sulit. | Isolasi sangat bersih: 1 commit atomik MV1 memverifikasi 100% paritas M1–M4A & Phase 1–8 sebelum interaksi fisik antar-entitas masuk di MV2. |
+| **Kemampuan Uji Independen** | Dapat diuji di unit test MV1, tetapi belum memiliki obstacle peta atau whole-Wall multi-cell goal untuk menguji interaksi Wall/obstacle. | Dapat diuji secara unit-test independen **dan** langsung diuji terintegrasi terhadap whole-Wall multi-cell goal, obstacle peta, serta benchmark `100..3.700` di MV2! |
+| **Risiko Implementasi Ganda (*Double Work*)** | **Tinggi**: pada MV1 monster masih bergerak di rel lane lama (belum ada obstacle atau whole-Wall goal); clamping collision terhadap obstacle & garis Wall berisiko harus ditulis ulang saat MV2 masuk. | **Minimal**: collision langsung dirancang sekali menyatu dengan `NavigationMap2D`, whole-Wall clamping, dan domain Ground/Air di MV2. |
+
+- **Rekomendasi Teknis (`PENDING DEVELOPER APPROVAL — NOT LOCKED`)**: **Option B — Implementasikan Physical Monster Collision pada MV2** (sehingga MV1 tetap ramping, berisiko rendah, dan tidak memicu kerja ulang saat navigasi & obstacle masuk). Developer tetap bebas memilih Option A apabila ingin pemisahan fisik dasar langsung aktif pada MV1.
 
 ---
 
@@ -906,11 +1017,16 @@ Seluruh item di bawah berstatus **`PENDING DEVELOPER APPROVAL`** dan **TIDAK BOL
 
 ### 17.1 Keputusan Desain & Gameplay yang Masih Terbuka — `PENDING DEVELOPER APPROVAL`
 
-#### A. Algoritma & Penjadwalan Monster-to-Monster Physical Collision — `PENDING DEVELOPER APPROVAL`
-*(Kebutuhan tingkat tinggi **Collision Enabled** sudah **`APPROVED`** pada §2.9; detail algoritma ringan & penjadwalan berikut menunggu persetujuan developer sebelum implementasi)*:
-1. **Pemilihan Algoritma (§7.4)**: Konfirmasi penggunaan strategi rekomendasi **Zero-Allocation Flat Uniform Spatial Hash Grid (`36 × 28 @ 1.0 WU`, `1.008` sel) + Deterministic Bounded-Neighbor Jacobi Soft Position-Based Separation** (same-domain `GROUND↔GROUND` dan `AIR↔AIR`, zero `NavigationAgent2D`, zero full RVO/ORCA default).
-2. **Parameter Awal Data-Driven**: Konfirmasi kandidat awal `collision_radius_wu` (Basic `0.35`, Elite `0.45`, Boss `0.65`), `K_MAX_NEIGHBORS = 8`, `SEPARATION_STIFFNESS = 0.5`, `MAX_COLLISION_PUSH_WU = 0.20 WU/tick` (diuji & dituning lewat benchmark).
-3. **Batas Tahap Implementasi (MV1 vs MV2)**: Konfirmasi apakah modul collision ringan ini dibangun langsung pada **MV1** (bersama continuous movement foundation) atau diaktifkan pada **MV2** (bersama shared spatial grid & benchmark 3.700 monster).
+#### A. Tabel Keputusan Collision yang Masih Menunggu Persetujuan Developer — `PENDING DEVELOPER APPROVAL`
+*(Kebutuhan tingkat tinggi **Physical Monster Collision Enabled** sudah **`APPROVED`** pada §2.9; 5 pilihan desain/teknis collision di bawah memerlukan keputusan eksplisit developer sebelum implementasi)*:
+
+| # | Keputusan Collision Terbuka | Opsi yang Dibandingkan | Rekomendasi Teknis | Status |
+| :-: | :--- | :--- | :--- | :---: |
+| **C1** | **Algoritma Collision (§7.4.F)** | (1) First-K Jacobi *(aproksimasi)* vs (2) Full Nearest-K vs (3) **Two-Tier Hybrid Deterministic Spatial Hash (Exact Local `≤ CAP_EXACT` + Zero-Alloc Density-Gradient Compression)** vs (4) RVO/ORCA *(referensi saja)* | **Opsi (3) Two-Tier Hybrid** — 100% exact pada kepadatan normal & `O(M)` aman di `3.700` monster (`~72 KB`, target `0` alloc/tick) | `PENDING DEVELOPER APPROVAL` |
+| **C2** | **Broad-Phase & Kalibrasi Radius (§7.4.B & D)** | (A) Radius lama `0.35/0.45/0.65 WU` + asymmetric `3×3` regular / `5×5` Boss *(membutuhkan `1.598 WU² > 1.008 WU²` di Wave 99!)* vs (B) **Radius proporsional `0.22/0.30/0.45 WU` + `3×3` @ `1.0 WU`** *(100% lengkap secara matematis untuk semua pasangan termasuk Boss+Boss `0.90 < 1.00`, dan muat `63%` medan di Wave 99)* | **Opsi (B) `0.22 / 0.30 / 0.45 WU` + `3×3` @ `1.0 WU`** *(atau Opsi A + asymmetric `5×5` Boss bila radius besar diinginkan)* | `PENDING DEVELOPER APPROVAL` |
+| **C3** | **Kebijakan Kompresi Kerumunan Ekstrem (§7.4.A, D, G)** | Hard non-overlap mutlak *(terbukti mustahil secara geometris di sabuk spawn `115.5 WU²` untuk `3.700` monster)* vs **Two-Regime Acceptance (Exact Non-Pass-Through normal + Bounded Compression ekstrem)** | **Two-Regime Acceptance (§7.4.G)** — jujur secara matematis tanpa melemahkan non-pass-through normal | `PENDING DEVELOPER APPROVAL` |
+| **C4** | **Domain Collision `GROUND` vs `AIR` (§7.4.E)** | (A) **Domain-Separated** (`GROUND↔GROUND` & `AIR↔AIR`; monster terbang melintas di atas darat) vs (B) Cross-Domain (semua monster ber-collision satu sama lain) | **Opsi (A) Domain-Separated** *(usulan teknis; belum terkunci di aturan Phase 8)* | `PENDING DEVELOPER APPROVAL` |
+| **C5** | **Tahap Implementasi Collision (§7.4.H)** | (A) Di **MV1** bersama continuous movement vs (B) **Di MV2** bersama spatial grid, obstacle, whole-Wall goal, & benchmark `100..3.700` | **Opsi (B) — Implementasi di MV2** *(menjaga MV1 ramping `5/10` & mencegah double-work)* | `PENDING DEVELOPER APPROVAL` |
 
 #### B. Keputusan Gameplay Terbuka Lainnya (MV2–MV4) — `PENDING DEVELOPER APPROVAL`
 
@@ -943,7 +1059,7 @@ Arsitektur Movement, Navigation, Pathfinding & Target Selection baru hanya dinya
 1. Seluruh koordinat, jarak, kecepatan, dan jangkauan simulasi menggunakan **World Unit (`WU`)** di ruang **`36.0 × 28.0 WU`**; tidak ada angka WU yang ditampilkan kepada pemain di UI normal; simulasi 100% independen dari piksel dan resolusi layar.
 2. Seluruh monster reguler & delayed Boss `Dullahan` spawn secara deterministik dalam wilayah **`y ∈ [0.5, 4.0] WU`** + kolom lane awal dengan margin `0.5 WU` (`APPROVED Option A`).
 3. Simulasi berjalan pada fixed timestep **`SIM_HZ = 10` (`SIM_DT = 0.1 s`)** dengan determinisme same-runtime / repeated-run penuh (terpisah dari real-time frame pump) dan lolos seluruh pengujian anti-tunneling, stabilitas, serta paritas cadence combat `10:1` (§6.4, §11.1–§11.2).
-4. Monster bergerak 2D kontinu melintasi seluruh 6 zona taktis dan `OUTER_FIELD` tanpa teleport batas zona; `lane` dan `tactical_zone` terbarui otomatis sebagai klasifikasi turunan akurat; **physical monster-to-monster collision aktif** memenuhi seluruh kriteria terukur §7.4.C.
+4. Monster bergerak 2D kontinu melintasi seluruh 6 zona taktis dan `OUTER_FIELD` tanpa teleport batas zona; `lane` dan `tactical_zone` terbarui otomatis sebagai klasifikasi turunan akurat; **physical monster-to-monster collision aktif** memenuhi seluruh kriteria terukur §7.4.G.
 5. Pemilihan target mengevaluasi seluruh Soldier/Hero hidup terjangkau lintas zona terhadap **seluruh garis Wall valid (`y = 28.0 WU`)** berdasarkan traversable path distance (tanpa batas jarak aggro; Ground & Air terpisah); unit player menang terhadap Wall dalam toleransi **`0.05 WU`**; seri antar unit player dipilih secara **seeded deterministic random** tanpa per-tick reroll.
 6. `RETREAT` menerapkan **`R4 — State-Based Retreat Exclusion + retreat_epoch`** dan meloloskan seluruh 7 skenario pengujian §10.3.
 7. Seluruh kontrak M1–M4A tetap 100% terjaga (`MonsterEntity` individual, Option A, Wall-only HP, batas tampilan 512 + full-population exact `entity_id` lookup, 6 zona taktis tanpa kartu Gate/Fortress, hidden-tab gating, reward 1×/kematian).
@@ -960,8 +1076,9 @@ Arsitektur Movement, Navigation, Pathfinding & Target Selection baru hanya dinya
 | **Phase 9B — M1, M2, M3** | **`DEVELOPER APPROVED`** (`dfce87e`) | Selesai & dikunci; tidak boleh ditulis ulang. |
 | **Phase 9B — M4A (Snapshot & Debug UI)** | **`DEVELOPER APPROVED`** (`9627e4f`, CLOSED) | Selesai & dikunci (Manual Godot Verification PASS). |
 | **Movement Architecture Decisions (§2.1–§2.9)** | **`APPROVED`** (`15 December 2026`) | Free 2D WU, `R4`, `S1`, `10 Hz`, Player > Wall (`0.05 WU`), `36 × 28 WU`, Spawn `0.5–4.0 WU`, Whole-Wall Goal, & **Collision Enabled** terkunci. |
-| **Collision Algorithm & Staging (§7.4 & §17.1.A)** | **`PENDING DEVELOPER APPROVAL`** | Developer memilih/menyetujui algoritma collision ringan (rekomendasi: Flat Uniform Spatial Hash + Bounded Jacobi Separation) & penempatan MV1 vs MV2. |
-| **MV1 Implementation Specification (§13)** | **`PENDING DEVELOPER APPROVAL`** *(Specification Only)* | **HARD GATE**: Developer harus menyetujui §13 dan §17.1.A secara eksplisit sebelum 1 baris kode MV1 ditulis. |
+| **Physical Collision Requirement (§2.9)** | **`APPROVED`** (`15 December 2026`) | Kebutuhan fisik collision antar-monster terkunci. |
+| **Collision Algorithm, Domain & Stage (§7.4 & §17.1.A C1–C5)** | **`PENDING DEVELOPER APPROVAL`** | Developer memilih/menyetujui C1 (algoritma Two-Tier Hybrid), C2 (broad-phase & radius), C3 (bounded compression), C4 (`GROUND`/`AIR` domain), dan C5 (MV1 vs MV2). |
+| **MV1 Implementation Specification (§13)** | **`SPECIFICATION ONLY — PENDING DEVELOPER APPROVAL`** | **HARD GATE**: Developer harus menyetujui §13 dan keputusan C5 (apakah collision di MV1 atau MV2) secara eksplisit sebelum 1 baris kode MV1 ditulis. |
 | **MV2 (Navigation Service & Wall Multi-Cell Goal)** | **`NOT STARTED`** | Membutuhkan MV1 `DEVELOPER APPROVED` + keputusan **§17.1.B (D3, D4, D6)**. |
 | **MV3 (Global Path Targeting & Tie-Break)** | **`NOT STARTED`** | Membutuhkan MV2 `DEVELOPER APPROVED` + keputusan **§17.1.B (D2, D5, D7)**. |
 | **MV4 (Retreat R4)** | **`NOT STARTED`** | Membutuhkan MV3 `DEVELOPER APPROVED` + keputusan **§17.1.B (D1)** (definisi *Retreat selesai*). |
